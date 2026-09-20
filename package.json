@@ -33,6 +33,8 @@
     "youtube:test": "node --env-file=.env.local --import tsx scripts/youtube-quality-test.ts",
     "search:test": "node --env-file=.env.local --import tsx scripts/search-rank-test.ts",
     "memory:kitchen": "node --env-file=.env.local --import tsx scripts/memory-fix-kitchen.ts",
+    "memory:scan": "node --env-file=.env.local --import tsx scripts/memory-recovery-scan.ts",
+    "memory:slots:test": "node --env-file=.env.local --import tsx scripts/memory-slots-test.ts",
     "map": "node --env-file=.env.local scripts/system-map.mjs",
     "cleanup:language": "node --env-file=.env.local --import tsx scripts/cleanup-language.ts",
     "diagram": "node scripts/agent-diagram.mjs",

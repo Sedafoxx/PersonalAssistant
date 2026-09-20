@@ -245,6 +245,118 @@ export async function getActiveFacts(topicId?: string): Promise<MemoryFact[]> {
   }
 }
 
+// --- the vocabulary the extractor has to REUSE -------------------------------
+
+/**
+ * The measured defect this exists for (2026-09-20): the extractor prompt told the
+ * model to "reuse an existing topic when one fits" and to reuse an existing key
+ * instead of inventing a near-duplicate — while never showing it either one. So it
+ * coined "Küche" beside "Küche & Vorräte" and a second key for a spice rack that
+ * already had one; the duplicates had to be cleaned by hand, and that cleanup then
+ * destroyed 14 rows (plans/data-loss-2026-09-20.md).
+ *
+ * The block is deliberately two halves:
+ *   - EVERY topic title. Topics are few (62), short, and a duplicate topic is the
+ *     expensive kind of duplicate: it carries its own summary and its own
+ *     retrieval bucket.
+ *   - only the keys that share a word with THIS exchange. The full key list is
+ *     ~8 KB per call, and a key can only collide with a fact about the same
+ *     subject, so the exchange's own words are the right filter.
+ */
+const SLOT_STOPWORDS = new Set([
+  "der", "die", "das", "und", "aber", "oder", "ich", "nicht", "noch", "mit",
+  "für", "von", "auf", "ein", "eine", "einen", "ist", "bin", "war", "habe",
+  "hat", "mehr", "kann", "dass", "auch", "schon", "the", "and", "but", "for",
+  "with", "that", "this", "have", "has", "was", "were", "are", "you", "your",
+  "not", "more", "can", "from", "about", "what", "when", "how", "why",
+]);
+
+/** Fold umlauts, so "gewürze" / "gewuerze" / "gewurze" are one token. */
+function foldSlot(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/ä/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u")
+    .replace(/ß/g, "ss")
+    .replace(/ae/g, "a")
+    .replace(/oe/g, "o")
+    .replace(/ue/g, "u");
+}
+
+/** Tokens of an exchange worth matching against slot names. */
+export function slotWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of foldSlot(text).split(/[^a-z0-9]+/)) {
+    if (w.length >= 3 && !SLOT_STOPWORDS.has(w)) out.add(w);
+  }
+  return out;
+}
+
+/**
+ * Is a slot about something the exchange mentions? A hit on either side counts
+ * ("gewürze" matches the key "gewürze_vorrat"), because slot names are short and
+ * often compound. Over-matching is cheap here: a hint line is not a fact.
+ */
+export function slotMatches(words: Set<string>, ...names: string[]): boolean {
+  for (const name of names) {
+    for (const token of foldSlot(name).split(/[^a-z0-9]+/)) {
+      if (token.length < 3 || SLOT_STOPWORDS.has(token)) continue;
+      for (const w of words) {
+        if (w === token || token.includes(w) || w.includes(token)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const SLOT_BUDGET_CHARS = 3000;
+
+/**
+ * The block handed to the extractor: the topics that exist, and the keys of the
+ * facts this exchange could plausibly be updating. Returns "" when the store is
+ * empty, so the prompt is unchanged on a fresh install.
+ */
+export async function slotVocabulary(text: string, maxKeys = 40): Promise<string> {
+  const [topics, facts] = await Promise.all([getTopics(), getActiveFacts()]);
+  if (topics.length === 0) return "";
+  const titleOf = new Map(topics.map((t) => [t.id, t.title]));
+  const words = slotWords(text);
+
+  // Keys, grouped by topic, in the store's own order (pinned then newest).
+  const byTopic = new Map<string, string[]>();
+  let used = 0;
+  for (const f of facts) {
+    if (used >= maxKeys) break;
+    if (!slotMatches(words, f.key)) continue;
+    const list = byTopic.get(f.topic_id) ?? [];
+    if (list.includes(f.key)) continue;
+    list.push(f.key);
+    byTopic.set(f.topic_id, list);
+    used++;
+  }
+
+  const parts: string[] = [
+    "EXISTING SLOTS — reuse these. A twin is worse than an imperfect fit: two keys",
+    "for one thing split a truth, and two topics for one area split a whole summary.",
+    `Topics (${topics.length}), exactly as spelled: ${topics.map((t) => t.title).join(" · ")}`,
+    "If the fact you are writing is about one of these areas, use THAT topic title.",
+  ];
+  if (byTopic.size > 0) {
+    const lines = [...byTopic.entries()].map(
+      ([id, keys]) => `${titleOf.get(id) ?? "?"} › ${keys.join(", ")}`
+    );
+    parts.push(`Keys this exchange touches (${used}): ${lines.join("; ")}`);
+    parts.push("Use one of those keys verbatim when the subject is the same.");
+  } else {
+    parts.push("No existing key in the store matches this exchange by name.");
+  }
+  const block = parts.join("\n");
+  return block.length <= SLOT_BUDGET_CHARS
+    ? block
+    : `${block.slice(0, SLOT_BUDGET_CHARS)}\n(truncated)`;
+}
+
 // Active AND superseded facts for one topic, so the UI can show what changed.
 export async function getFactsIncludingHistory(
   topicId: string

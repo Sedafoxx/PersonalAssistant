@@ -22,6 +22,7 @@ import {
   upsertFact,
   curateTopic,
   factText,
+  slotVocabulary,
   type MemoryFact,
   type FactKind,
 } from "./memory";
@@ -520,6 +521,10 @@ export async function extractMemories(
   opts: { sourceRef?: string | null } = {}
 ): Promise<MemoryFact[]> {
   const exchange = `User: ${userText}\n\nCoach: ${assistantText}`.slice(0, 4000);
+  // What is already in the store, so "reuse an existing key" is an instruction the
+  // model can actually follow instead of a hope. Best-effort: without the block the
+  // extraction is exactly what it was before, so a read failure must not cost a turn.
+  const vocabulary = await slotVocabulary(`${userText}\n${assistantText}`).catch(() => "");
   const res = await llm().chat.completions.create({
     model: MODEL,
     response_format: { type: "json_object" },
@@ -529,7 +534,7 @@ export async function extractMemories(
     // match on.
     temperature: 0,
     messages: [
-      { role: "system", content: MEMORY_SYSTEM },
+      { role: "system", content: vocabulary ? `${MEMORY_SYSTEM}\n\n${vocabulary}` : MEMORY_SYSTEM },
       { role: "user", content: exchange },
     ],
   });

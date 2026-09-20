@@ -12,8 +12,9 @@
 //   2. FACTS KNOW WHAT KIND OF TRUTH THEY ARE. `durable` never expires; `state`
 //      gets a verify date, sooner in a topic that rots (kitchen/stock).
 //   3. A STALE FACT IS LABELLED, NOT DELETED. The pantry fact that says "none
-//      left" three weeks later must reach the prompt as "may be stale — ask, do
-//      not assert", and must still exist.
+//      left" three weeks later must reach the prompt marked "[stale]" — with the
+//      marker's meaning defined in the system prompt, not repeated in the block —
+//      and must still exist.
 //   4. THE CONSOLIDATION PASS IS SAFE BY DEFAULT. A dry run proposes and writes
 //      nothing, and the mapper is pure, so what the model returns is validated
 //      without an API call — including the rule that a note the model neither uses
@@ -39,6 +40,7 @@ import {
   type LegacyNote,
 } from "../src/lib/memory-consolidate";
 import { extractMemories } from "../src/lib/coach";
+import { assistantSystemPrompt } from "../src/lib/chat";
 
 const db = createServiceClient();
 const unique = `memtest-${Date.now()}`;
@@ -237,12 +239,25 @@ async function main(): Promise<void> {
     );
 
     const read = await retrieveMemory(`what is in the kitchen, is there tofu`);
+    // The contract since the block was put on a diet (2026-09-20): the fact carries
+    // the SHORT marker "[stale]" and the meaning of the marker is defined ONCE in
+    // the system prompt instead of repeated in the block on every turn. Checking
+    // only the old wording in the block missed the point: a marker without a legend
+    // is worse than no marker, and a legend without a marker is dead text. So both
+    // halves are checked.
+    const labelled = /\[stale\]/.test(read.block);
     check(
-      "3b. the retrieved block labels it 'may be stale — ask, do not assert'",
-      read.block.includes("may be stale"),
-      read.block.includes("may be stale")
-        ? "labelled"
-        : "NOT labelled — a stale fact would be asserted as current"
+      "3b. the retrieved block marks the stale fact with [stale]",
+      labelled,
+      labelled ? "marked" : "NOT marked — a stale fact would be asserted as current"
+    );
+    const legend = assistantSystemPrompt("");
+    check(
+      "3b2. and the prompt that reads the block defines [stale] (a marker needs a legend)",
+      legend.includes("[stale]") && /\(3d\)|\(5d\)/.test(legend),
+      legend.includes("[stale]")
+        ? "legend present"
+        : "NO legend — the marker would be meaningless to the model"
     );
     const stillThere = await db
       .from("memory_facts")
