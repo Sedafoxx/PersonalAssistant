@@ -5,3 +5,9 @@ finances/data/
 transactions_*.csv
 finance-plan.md
 plans/
+
+# Database backups — a full dump of every table. The 2026-09-20 deploy uploaded
+# 18.7 MB of them to Vercel before this line existed, because .gitignore does NOT
+# apply to a Vercel upload. Never again.
+backups/
+backups-test/

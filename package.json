@@ -12,6 +12,8 @@
     "db:backup:check": "node --env-file=.env.local scripts/db-backup.mjs --check",
     "db:restore": "node --env-file=.env.local scripts/db-backup.mjs --restore",
     "db:backup:test": "node --env-file=.env.local --import tsx scripts/db-backup-test.ts",
+    "db:backup:cloud": "node --env-file=.env.local scripts/db-backup.mjs --cloud",
+    "db:restore:cloud": "node --env-file=.env.local scripts/db-backup.mjs --restore --cloud",
     "suggestions": "node --env-file=.env.local scripts/suggestions.mjs",
     "ask:prepare": "node --env-file=.env.local scripts/prepare-skill.mjs",
     "ask:smoke": "node --env-file=.env.local --import tsx scripts/alexa-smoke.ts",

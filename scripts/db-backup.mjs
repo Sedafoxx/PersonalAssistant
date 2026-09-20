@@ -34,6 +34,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { mkdirSync, writeFileSync, readdirSync, rmSync, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync, gunzipSync } from "node:zlib";
 
 const args = process.argv.slice(2);
 const has = (name) => args.includes(name);
@@ -48,6 +49,16 @@ const VERBOSE = has("--verbose");
 const KEEP = Number(value("--keep", "14"));
 const PAGE = 1000;
 const BACKUP_ROOT = value("--out", "backups");
+
+// --cloud points the same commands at the snapshots Vercel writes to Supabase
+// Storage (src/app/api/backup/route.ts). Those exist so the daily backup does not
+// depend on this machine being switched on; --cloud back up also uploads a copy of a
+// manual run, so the full-fidelity dump is not confined to one disk.
+const CLOUD = has("--cloud");
+const BUCKET = "backups";
+const PREFIX = "daily";
+/** Set when --cloud brings a snapshot down, so check/restore read that instead. */
+let cloudDir = null;
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -120,10 +131,61 @@ function listBackups() {
 
 /** A FULL path (not a bare directory name — that mistake was made and caught here). */
 function newestBackup() {
+  if (cloudDir) return cloudDir;
   const explicit = value("--dir", null);
   if (explicit) return explicit;
   const all = listBackups();
   return all.length ? join(BACKUP_ROOT, all[0]) : null;
+}
+
+// --- the cloud copy ---------------------------------------------------------
+
+async function cloudSnapshots() {
+  const { data, error } = await db.storage.from(BUCKET).list(PREFIX, { limit: 200 });
+  if (error) throw new Error(`storage list: ${error.message}`);
+  return (data ?? [])
+    .map((f) => f.name)
+    .filter((n) => n.endsWith(".json.gz"))
+    .sort()
+    .reverse();
+}
+
+/**
+ * Fetch the newest cloud snapshot and unpack it into the same layout the local
+ * backups use, so `--check` and `--restore` need no cloud-specific code at all — and
+ * so a cloud backup is not a write-only artefact. Downloading is cached: a restore you
+ * re-run does not re-download 5 MB to do it.
+ */
+async function cloudMaterialize() {
+  const files = await cloudSnapshots();
+  if (files.length === 0) {
+    throw new Error(
+      `no snapshot in ${BUCKET}/${PREFIX} yet — trigger /api/backup, or run npm run db:backup -- --cloud`
+    );
+  }
+  const newest = files[0];
+  const dir = join(BACKUP_ROOT, "cloud", newest.replace(/\.json\.gz$/, ""));
+  if (!existsSync(join(dir, "manifest.json"))) {
+    const { data, error } = await db.storage.from(BUCKET).download(`${PREFIX}/${newest}`);
+    if (error) throw new Error(`storage download: ${error.message}`);
+    const parsed = JSON.parse(gunzipSync(Buffer.from(await data.arrayBuffer())).toString("utf8"));
+    mkdirSync(dir, { recursive: true });
+    for (const [table, rows] of Object.entries(parsed.tables ?? {})) {
+      writeFileSync(join(dir, `${table}.json`), JSON.stringify(rows));
+    }
+    writeFileSync(
+      join(dir, "manifest.json"),
+      JSON.stringify(
+        { ...parsed.manifest, source: `storage://${BUCKET}/${PREFIX}/${newest}`, unpacked_at: new Date().toISOString() },
+        null,
+        2
+      )
+    );
+    log(`Downloaded ${newest} → ${dir}`);
+  } else {
+    log(`Using the already-downloaded ${newest} (${dir})`);
+  }
+  return dir;
 }
 
 // --- backup -----------------------------------------------------------------
@@ -158,6 +220,25 @@ async function runBackup() {
     }
   }
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
+
+  if (CLOUD) {
+    // The local snapshot is the primary here; this puts a copy somewhere other than
+    // this disk, which is the only thing that makes a local backup worth anything.
+    const tables = {};
+    for (const name of Object.keys(manifest.tables)) {
+      tables[name] = JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"));
+    }
+    const body = gzipSync(Buffer.from(JSON.stringify({ manifest, tables })));
+    const remote = `${PREFIX}/${stamp()}.json.gz`;
+    const { error } = await db.storage
+      .from(BUCKET)
+      .upload(remote, body, { contentType: "application/gzip" });
+    log(
+      error
+        ? `  ! cloud upload failed: ${error.message}`
+        : `  cloud copy: ${BUCKET}/${remote} (${(body.length / 1048576).toFixed(1)} MB, gzipped)`
+    );
+  }
 
   const failed = Object.keys(manifest.errors).length;
   log(
@@ -375,9 +456,14 @@ async function runRestore() {
   return 1;
 }
 
-const mode =
-  MODE === "check" ? runCheck() : MODE === "restore" ? runRestore() : runBackup();
-mode
+async function main() {
+  if (CLOUD && MODE !== "backup") cloudDir = await cloudMaterialize();
+  if (MODE === "check") return runCheck();
+  if (MODE === "restore") return runRestore();
+  return runBackup();
+}
+
+main()
   .then((code) => {
     process.exitCode = code ?? 0;
   })
