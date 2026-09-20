@@ -27,6 +27,12 @@ finance-plan.md
 # (finances, goals, relationships). Not part of the app, so they stay local.
 plans/
 
+# database backups: a full dump of every table, so obviously personal. Written by
+# scripts/db-backup.mjs, kept on disk only. Losing these to a git mistake would be
+# worse than having no backup at all.
+backups/
+backups-test/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
