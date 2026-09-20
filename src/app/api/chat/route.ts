@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runAssistant } from "@/lib/chat";
 import { buildAssistantContext, extractMemories } from "@/lib/coach";
-import { logChatMessages, getConversation, getThread, getConversationTurns } from "@/lib/chat-log";
+import { logChatMessages, getThread, getConversationTurns } from "@/lib/chat-log";
 import { createConversation, getConversation as getConversationMeta, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
 
 // Chat contract: POST { message: string, conversation_id?: string, client_id?: string }.
