@@ -5,7 +5,8 @@
 //   - pdf-parse loads AND parses a real PDF
 // Runs against the real DB (needs .env.local). Usage:
 //   node --env-file=.env.local --import tsx scripts/feature-test.ts
-import { logChatMessages, getConversation } from "../src/lib/chat-log";
+import { logChatMessages, getConversationTurns } from "../src/lib/chat-log";
+import { createConversation } from "../src/lib/conversations";
 import { searchWeb, fetchPageText } from "../src/lib/web";
 import { createServiceClient } from "../src/lib/supabase";
 
@@ -16,25 +17,35 @@ async function main() {
     if (!cond) failures.push(label);
   };
 
-  // 1. Conversation memory round-trip + scoping
-  const cid = `test-${Date.now()}`;
+  // 1. Conversation round-trip + scoping, addressed by conversation_id.
+  //
+  // This used to assert scoping per CLIENT ID. That is the bug that left 946 rows in 14
+  // threads no other device could find: a browser id is not an identity. So the property
+  // checked here is the one that matters — a conversation is found by its id, from
+  // anywhere, and another conversation sees none of it.
+  const marker = `test-${Date.now()}`;
+  const conversation = await createConversation({ originClientId: marker });
   await logChatMessages(
     [
       { role: "user", content: "remember the code word zephyr" },
       { role: "assistant", content: "Got it, zephyr." },
     ],
-    cid
+    { conversationId: conversation.id, clientId: marker }
   );
-  const history = await getConversation(cid);
+  const history = await getConversationTurns(conversation.id);
   check(
-    "memory stores and retrieves turns",
+    "a conversation stores and retrieves its turns",
     history.some((m) => m.content.includes("zephyr"))
   );
-  const other = await getConversation(`definitely-not-${cid}`);
-  check("memory is scoped per client", other.length === 0);
-  // cleanup
+  // A VALID uuid that belongs to nothing. An invalid string would make Postgres reject the
+  // cast and the function throw, which would look like a failure of scoping instead of a
+  // failure of the test's own input.
+  const other = await getConversationTurns("00000000-0000-0000-0000-000000000000");
+  check("another conversation sees none of it", other.length === 0);
+  // cleanup: this test's own rows, then the conversation that held them
   const db = createServiceClient();
-  await db.from("chat_messages").delete().eq("client_id", cid);
+  await db.from("chat_messages").delete().eq("conversation_id", conversation.id);
+  await db.from("conversations").delete().eq("id", conversation.id);
 
   // 2. search_web is wired. The old assertion hard-required the "not configured"
   //    message, so it broke the day a Tavily key existed: it was testing the

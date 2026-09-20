@@ -58,14 +58,40 @@ function getBaseClientId(): string {
   }
 }
 
-// One thread, one key. The old coach thread (`<id>:coach`) is not abandoned:
-// the server reads BOTH ids and merges them, so nothing from either persona's
-// history is lost by collapsing them.
-const THREAD_KEY = "pa:clientId";
+// Which conversation this browser was last in — a CONVENIENCE, not the address.
+//
+// The conversation itself lives on the server now (see lib/conversations.ts), and this
+// pointer is always verified against the server's list before it is used. That is the
+// difference that matters: a stale pointer can cost you one click, but it can no longer
+// strand your history on the device that wrote it, which is what 14 separate browser ids
+// and 946 rows were doing.
+const LAST_CONVERSATION_KEY = "pa:conversationId";
 
-// The single rotatable thread id for this browser.
-function getThreadId(): string {
-  return getBaseClientId();
+interface ConversationRow {
+  id: string;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+  turns?: number;
+}
+
+/** Sidebar label: the first user message, or an honest placeholder. */
+function labelOf(c: ConversationRow): string {
+  if (c.title) return c.title;
+  return `New conversation · ${c.created_at.slice(0, 10)}`;
+}
+
+/** Coarse relative time — the sidebar wants "3h", not a timestamp. */
+function agoOf(iso: string): string {
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (!Number.isFinite(mins)) return "";
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days}d`;
+  return iso.slice(0, 10);
 }
 
 export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
@@ -78,8 +104,12 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const threadIdRef = useRef<string | null>(null);
   const [multiSel, setMultiSel] = useState<Record<number, string[]>>({});
+  // null means "the next message starts a new conversation": the id is assigned by the
+  // SERVER and comes back in a response header. The client never mints identity.
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ConversationRow[]>([]);
+  const [listOpen, setListOpen] = useState(false);
 
   const {
     recording,
@@ -117,51 +147,78 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     }
   }, []);
 
-  // Load the stored thread and render it, falling back to the welcome bubble when
-  // it is empty. Always runs inside an effect (never during render) so the server
-  // and first client render match. The server merges the legacy coach thread in,
-  // so this restores the whole history as one conversation.
-  const loadThread = useCallback(async () => {
-    const id = getThreadId();
-    threadIdRef.current = id;
-    // A pre-filled prompt (?prompt=reflection) means the user has already been
-    // put into a task: opening with a brief would talk over it.
-    let prefilled = false;
+  // The server's list of conversations. This is the thing that travels between devices:
+  // the list is authoritative, and everything below is a view onto it.
+  const loadConversations = useCallback(async (): Promise<ConversationRow[]> => {
     try {
-      prefilled =
-        new URLSearchParams(window.location.search).get("prompt") === "reflection";
-    } catch {
-      // no query string available
-    }
-    try {
-      const res = await fetch(`/api/chat?client_id=${encodeURIComponent(id)}`);
+      const res = await fetch("/api/conversations");
       const data = await res.json();
-      const rows: { role: string; content: string }[] = Array.isArray(data?.messages)
-        ? data.messages
+      const rows: ConversationRow[] = Array.isArray(data?.conversations)
+        ? data.conversations
         : [];
-      const restored: Message[] = rows
-        .filter((r) => r.role === "user" || r.role === "assistant")
-        .map((r) => ({ role: r.role as "user" | "assistant", content: r.content }));
-      setMessages(restored.length > 0 ? restored : [WELCOME]);
-      // Only a genuinely empty thread gets a brief, and never alongside a
-      // pre-filled prompt. Fire-and-forget: the chat renders immediately either
-      // way, and a failure simply shows no bubble.
-      if (restored.length === 0 && !prefilled) {
-        void loadBrief();
-      } else {
+      setConversations(rows);
+      return rows;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  /**
+   * Open a conversation and render its stored turns. Passing null means "start a new
+   * one" — the screen clears and the server assigns an id on the first message.
+   *
+   * `allowBrief` is only true when the user is genuinely landing in an empty conversation
+   * (mount with no history, or an explicit New chat). Opening an old empty conversation
+   * should not fire the daily brief as if the day had restarted.
+   */
+  const openConversation = useCallback(
+    async (id: string | null, opts: { allowBrief?: boolean } = {}) => {
+      setConversationId(id);
+      setMultiSel({});
+      if (!id) {
+        setMessages([WELCOME]);
+        setBrief(null);
+        if (opts.allowBrief) void loadBrief();
+        return;
+      }
+      try {
+        try {
+          localStorage.setItem(LAST_CONVERSATION_KEY, id);
+        } catch {
+          // storage unavailable: the list is on the server, so nothing is lost
+        }
+        const res = await fetch(`/api/chat?conversation_id=${encodeURIComponent(id)}`);
+        const data = await res.json();
+        const rows: { role: string; content: string }[] = Array.isArray(data?.messages)
+          ? data.messages
+          : [];
+        const restored: Message[] = rows
+          .filter((r) => r.role === "user" || r.role === "assistant")
+          .map((r) => ({ role: r.role as "user" | "assistant", content: r.content }));
+        setMessages(restored.length > 0 ? restored : [WELCOME]);
+        // Only a genuinely empty conversation gets a brief. Fire-and-forget: the chat
+        // renders immediately either way, and a failure simply shows no bubble.
+        if (restored.length === 0 && opts.allowBrief) {
+          void loadBrief();
+        } else {
+          setBrief(null);
+        }
+      } catch {
+        // History is best-effort; show the welcome on failure. No brief either: an
+        // unknown history is not a fresh chat.
+        setMessages([WELCOME]);
         setBrief(null);
       }
-    } catch {
-      // History is best-effort; show the welcome on failure. No brief either:
-      // an unknown history is not a fresh chat.
-      setMessages([WELCOME]);
-      setBrief(null);
-    }
-    setMultiSel({});
-  }, [loadBrief]);
+    },
+    [loadBrief]
+  );
 
-  // Restore history on mount. `?mode=` deep links still work but no longer select
-  // anything: there is only one conversation.
+  // Restore the conversation list, then land in the right conversation.
+  //
+  // Which one? The last one this browser was in, IF the server still lists it — and
+  // otherwise the most recent. Never trusting the pointer blind is the whole point: an id
+  // left over from another device, or a conversation that is gone, must not leave you
+  // staring at an empty screen while your history sits one click away in the sidebar.
   //
   // `?prompt=…` is how notifications hand over: the evening reflection nudge and
   // the weekly goal check-in both open the conversation with their opener
@@ -170,45 +227,60 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // the `messages` of this render — so it would wipe the conversation it had just
   // loaded. Prefilling also lets you edit the opener before sending.
   useEffect(() => {
-    loadThread();
-    try {
-      const q = new URLSearchParams(window.location.search).get("prompt");
-      if (q === "reflection") setInput("I want to do my evening reflection.");
-      if (q === "goals") setInput("I want to do my weekly goal check-in.");
-    } catch {
-      // no query string available
-    }
-  }, [loadThread]);
+    let cancelled = false;
+    (async () => {
+      const rows = await loadConversations();
+      if (cancelled) return;
+      let wanted: string | null = null;
+      try {
+        wanted = localStorage.getItem(LAST_CONVERSATION_KEY);
+      } catch {
+        wanted = null;
+      }
+      const pick =
+        wanted && rows.some((c) => c.id === wanted) ? wanted : (rows[0]?.id ?? null);
+      let prefilled = false;
+      try {
+        prefilled =
+          new URLSearchParams(window.location.search).get("prompt") === "reflection";
+      } catch {
+        // no query string available
+      }
+      await openConversation(pick, { allowBrief: !prefilled });
+      if (cancelled) return;
+      try {
+        const q = new URLSearchParams(window.location.search).get("prompt");
+        if (q === "reflection") setInput("I want to do my evening reflection.");
+        if (q === "goals") setInput("I want to do my weekly goal check-in.");
+      } catch {
+        // no query string available
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadConversations, openConversation]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Manual reset: mint a fresh thread id, store it, and clear the transcript.
-  // The previous rows stay in the database — a reset stops the thread, it does
-  // not delete history.
+  // A new conversation. Nothing is deleted and the old one stays in the sidebar, so this
+  // needs no confirmation any more — it is a door, not a shredder. (It used to mint a
+  // fresh browser id, which is precisely how conversations became unfindable elsewhere.)
   function newChat() {
     if (loading) return;
-    const ok = window.confirm(
-      "Start a new chat? This conversation will be cleared from the screen. Your previous messages are kept in history."
-    );
-    if (!ok) return;
-    try {
-      const fresh = randomId();
-      localStorage.setItem(THREAD_KEY, fresh);
-      threadIdRef.current = fresh;
-    } catch {
-      // storage unavailable — still clear the visible transcript below
-      threadIdRef.current = randomId();
-    }
+    setConversationId(null);
     setMessages([WELCOME]);
     setMultiSel({});
     setAttachedFile(null);
     setFileError(null);
     // A new chat is the daily case this brief exists for: show today's again
-    // rather than leaving a stale one from the previous thread on screen.
+    // rather than leaving a stale one from the previous conversation on screen.
     setBrief(null);
     void loadBrief();
+    void loadConversations();
+    inputRef.current?.focus();
   }
 
   function send() {
@@ -281,17 +353,35 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     setLoading(true);
 
     try {
-      // Server reconstructs the conversation from per-client memory, so we only
-      // send the new message + the active thread id. Each mode keeps its own
-      // namespace so the two personas stay separate.
-      const threadId = threadIdRef.current ?? getThreadId();
+      // We send only the new message + which conversation it belongs to. The server owns
+      // the history, so this is what makes the same conversation continue on another
+      // device. `client_id` still goes along as provenance ("this thread started on that
+      // browser"), but it addresses nothing.
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, client_id: threadId }),
+        body: JSON.stringify({
+          message,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
+          client_id: getBaseClientId(),
+        }),
       });
 
       if (!res.body) throw new Error("No response body");
+
+      // Adopt the server's conversation id. On the first message of a new chat this is
+      // where we learn it; afterwards it is the same id and only the list needs a refresh
+      // (the new title, and the new ordering).
+      const assigned = res.headers.get("X-Conversation-Id");
+      if (assigned && assigned !== conversationId) {
+        setConversationId(assigned);
+        try {
+          localStorage.setItem(LAST_CONVERSATION_KEY, assigned);
+        } catch {
+          // storage unavailable — the server's list is the authority anyway
+        }
+      }
+      void loadConversations();
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -354,18 +444,72 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     }
   }
 
+  const current = conversations.find((c) => c.id === conversationId) ?? null;
+
   return (
-    <div className="flex flex-col h-full">
-      {/* One identity, plus the manual reset */}
+    <div className="flex h-full">
+      {/* Conversations. The list comes from the server, so it is the SAME list on every
+          device — that is what makes "continue on my phone" work. Collapsed by default on
+          small screens (the ☰ toggle in the header), always visible from md up. */}
+      <aside
+        className={`${listOpen ? "flex" : "hidden"} md:flex flex-col w-56 shrink-0 border-r border-white/5 bg-white/[0.02]`}
+      >
+        <div className="px-3 py-2 border-b border-white/5 flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-wide text-gray-500">
+            Conversations
+          </span>
+          <button
+            onClick={newChat}
+            disabled={loading}
+            title="Start a new conversation (this one stays in the list)"
+            className="text-sm text-gray-400 hover:text-gray-200 disabled:opacity-40"
+          >
+            ✚
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto py-1">
+          {conversations.length === 0 && (
+            <p className="px-3 py-2 text-[11px] text-gray-600">Nothing yet.</p>
+          )}
+          {conversations.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => {
+                void openConversation(c.id);
+                setListOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2 transition-colors hover:bg-white/5 ${
+                c.id === conversationId ? "bg-indigo-600/20" : ""
+              }`}
+            >
+              <div className="text-[12px] text-gray-300 leading-snug">{labelOf(c)}</div>
+              <div className="text-[10px] text-gray-600">
+                {agoOf(c.updated_at)}
+                {typeof c.turns === "number" ? ` · ${c.turns} turns` : ""}
+              </div>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      <div className="flex flex-col flex-1 min-w-0">
+      {/* Where you are, plus the two ways out: list (small screens) and new chat */}
       <div className="px-4 pt-3 border-b border-white/5">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-gray-500">
-            Nova · one conversation
+          <button
+            onClick={() => setListOpen((v) => !v)}
+            title="Conversations"
+            className="md:hidden text-sm text-gray-400 hover:text-gray-200"
+          >
+            ☰
+          </button>
+          <p className="text-xs text-gray-500 truncate">
+            Nova · {current ? labelOf(current) : "new conversation"}
           </p>
           <button
             onClick={newChat}
             disabled={loading}
-            title="Start a new chat (keeps previous messages in history)"
+            title="Start a new conversation (this one stays in the list)"
             className="px-3 py-1 rounded-md text-xs font-medium text-gray-400 hover:text-gray-200 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             ✚ New chat
@@ -561,6 +705,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           {(voiceError ?? fileError) ??
             "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file"}
         </p>
+      </div>
       </div>
     </div>
   );

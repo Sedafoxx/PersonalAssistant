@@ -33,6 +33,7 @@ const TESTS = [
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
   { file: "memory-slots-test.ts", tier: "cheap", what: "the slot vocabulary the extractor reuses (topics + matching keys)" },
   { file: "db-backup-test.ts", tier: "cheap", what: "the backup restores a destroyed row and never overwrites a newer one" },
+  { file: "conversations-test.ts", tier: "cheap", what: "a conversation is found by its id alone, so a chat follows you between devices" },
   { file: "memory-test.ts", tier: "llm", what: "commitments ledger, loops lifecycle, capture check" },
   { file: "memory-oneshop-test.ts", tier: "llm", what: "one write path (facts only) + consolidation safety" },
   { file: "review-test.ts", tier: "llm", what: "nightly review: one row per run, it reports and changes nothing" },

@@ -1,18 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runAssistant } from "@/lib/chat";
 import { buildAssistantContext, extractMemories } from "@/lib/coach";
-import { logChatMessages, getConversation, getThread } from "@/lib/chat-log";
+import { logChatMessages, getConversation, getThread, getConversationTurns } from "@/lib/chat-log";
+import { createConversation, getConversation as getConversationMeta, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
 
-// Chat contract: POST { message: string, client_id?: string, mode?: "assistant"|"coach" }.
-// The client sends only the NEW user message; the server reconstructs the
-// conversation from per-client history (conversation memory) and answers with
-// full context. Memory is scoped by client_id, which the browser persists.
-// `mode` is accepted but ignored: the assistant and the coach are now one
-// persona and one conversation.
+// Chat contract: POST { message: string, conversation_id?: string, client_id?: string }.
+//
+// The client sends only the NEW user message; the server reconstructs the conversation
+// from history and answers with full context. History is addressed by `conversation_id`,
+// which the SERVER owns — that is what lets the same conversation continue on another
+// device. `client_id` is still accepted (a browser that has not reloaded yet keeps sending
+// it) and stored as provenance, but it addresses nothing.
+//
+// `mode` is gone: there is one persona and one conversation.
 export async function POST(req: NextRequest) {
-  // No `mode`. There is one persona, so there is nothing to select — a client
-  // sending one is ignored by this destructuring, and no client does.
-  const { message, client_id } = await req.json();
+  const { message, conversation_id, client_id } = await req.json();
+
+  // Resolve the conversation BEFORE the stream is created, so its id can go out in a
+  // response header. The client needs that id to keep talking to the same thread, and a
+  // header reaches it even though the body is a stream.
+  //
+  // An unknown id is not an error: it is a stale tab, a link from an older install, or a
+  // brand-new chat. Making a conversation here is friendlier than failing the turn, and
+  // the header tells the client what to use from now on.
+  const requested = typeof conversation_id === "string" && conversation_id ? conversation_id : null;
+  let conversationId: string;
+  try {
+    const known = requested ? await getConversationMeta(requested) : null;
+    conversationId = known
+      ? known.id
+      : (await createConversation({ originClientId: client_id ? String(client_id) : null })).id;
+  } catch (err) {
+    return NextResponse.json(
+      { error: `could not resolve the conversation: ${(err as Error).message}` },
+      { status: 500 }
+    );
+  }
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -20,26 +43,16 @@ export async function POST(req: NextRequest) {
       try {
         const userText = String(message ?? "").trim();
 
-        // Load recent turns for this conversation and build full context. The
-        // Assistant and the Coach used to be two threads (the legacy coach id
-        // was `${client_id}:coach`); merge them chronologically so neither
-        // history is abandoned, then keep the newest 40 for the model window.
-        const primaryId = client_id ? String(client_id) : undefined;
-        const legacyCoachId = primaryId ? `${primaryId}:coach` : undefined;
-        const [primary, legacy] = primaryId
-          ? await Promise.all([
-              getConversation(primaryId, 40),
-              legacyCoachId
-                ? getConversation(legacyCoachId, 40).catch(() => [])
-                : Promise.resolve([]),
-            ])
-          : [[] as Awaited<ReturnType<typeof getConversation>>, [] as Awaited<ReturnType<typeof getConversation>>];
-        const history = [...primary, ...legacy]
-          .sort(
-            (a, b) =>
-              new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-          )
-          .slice(-40);
+        // The newest 40 turns of THIS conversation are the model's window. The merge with
+        // `${id}:coach` that used to happen here is gone: that history is genuinely part of
+        // the conversation now (migration 0031 folded it in), so there is nothing to merge
+        // at read time.
+        let history: { role: string; content: string; created_at: string }[] = [];
+        try {
+          history = await getConversationTurns(conversationId, 40);
+        } catch {
+          history = []; // an unreadable history must not cost the user their answer
+        }
         const context: { role: "user" | "assistant"; content: string }[] = [
           ...history.map((m) => ({
             role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
@@ -74,8 +87,16 @@ export async function POST(req: NextRequest) {
             ...(userText ? [{ role: "user" as const, content: userText }] : []),
             ...(reply ? [{ role: "assistant" as const, content: reply }] : []),
           ],
-          client_id ? String(client_id) : undefined
+          { conversationId, clientId: client_id ? String(client_id) : null }
         );
+
+        // Title it from the first user message (only if it is still untitled), and mark it
+        // as the most recent conversation so the sidebar orders by activity. Both are
+        // best-effort: a turn must never fail because a label did not stick.
+        if (userText) {
+          await setTitleIfEmpty(conversationId, userText);
+        }
+        await touchConversation(conversationId);
 
         // Extract durable memory from the exchange so the assistant remembers what
         // was discussed (best-effort). The user message's row id is passed as
@@ -98,17 +119,33 @@ export async function POST(req: NextRequest) {
   });
 
   return new Response(stream, {
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      // How the client learns which conversation it is in — including right after "New
+      // chat", where the id does not exist until the first message is sent.
+      "X-Conversation-Id": conversationId,
+    },
   });
 }
 
-// GET /api/chat?client_id=<id> -> { messages: ChatMessageRow[] }.
-// The panel calls this on mount to restore the visible thread.
-// A missing client_id is not an error: an anonymous browser simply has no
-// history, so we answer with an empty list and 200.
+// GET /api/chat?conversation_id=<id> -> { messages, conversation_id }
+//
+// The panel calls this to restore the visible thread, on any device. A missing id — or a
+// conversation that does not exist — is not an error: it answers with an empty list and
+// 200, because "you have no history yet" is a normal state, not a failure.
+//
+// The legacy `?client_id=` branch below is kept for a tab that is already open (it keeps
+// sending its old id until it reloads). Nothing else should use it.
 export async function GET(req: NextRequest) {
   try {
-    const clientId = new URL(req.url).searchParams.get("client_id");
+    const params = new URL(req.url).searchParams;
+    const conversationId = params.get("conversation_id");
+    if (conversationId) {
+      const messages = await getConversationTurns(conversationId, 200).catch(() => []);
+      return NextResponse.json({ messages, conversation_id: conversationId });
+    }
+
+    const clientId = params.get("client_id");
     if (!clientId) return NextResponse.json({ messages: [] });
 
     // Merge the legacy coach thread into the restored view exactly as the POST

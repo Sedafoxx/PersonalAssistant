@@ -12,6 +12,7 @@
     "db:backup:check": "node --env-file=.env.local scripts/db-backup.mjs --check",
     "db:restore": "node --env-file=.env.local scripts/db-backup.mjs --restore",
     "db:backup:test": "node --env-file=.env.local --import tsx scripts/db-backup-test.ts",
+    "conversations:test": "node --env-file=.env.local --import tsx scripts/conversations-test.ts",
     "db:backup:cloud": "node --env-file=.env.local scripts/db-backup.mjs --cloud",
     "db:restore:cloud": "node --env-file=.env.local scripts/db-backup.mjs --restore --cloud",
     "suggestions": "node --env-file=.env.local scripts/suggestions.mjs",
@@ -44,6 +45,7 @@
     "map": "node --env-file=.env.local scripts/system-map.mjs",
     "cleanup:language": "node --env-file=.env.local --import tsx scripts/cleanup-language.ts",
     "diagram": "node scripts/agent-diagram.mjs",
+    "map:code": "node scripts/code-map.mjs",
     "test:fast": "node scripts/test-all.mjs",
     "test:all": "node scripts/test-all.mjs --tier all",
     "test:llm": "node scripts/test-all.mjs --tier llm"
