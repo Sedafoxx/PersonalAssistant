@@ -20,7 +20,7 @@
 // Run: npm run checkmark:test
 import { createServiceClient } from "../src/lib/supabase";
 import { createItem, getItems, updateItem, deleteItem } from "../src/lib/db";
-import { updateDayTask, getDay, resolveFinishedTodos, localDay } from "../src/lib/day";
+import { updateDayTask, getDay, resolveFinishedTodos, addDayTask, localDay } from "../src/lib/day";
 
 const db = createServiceClient();
 const marker = `checkmark-${Date.now()}`;
@@ -183,6 +183,30 @@ async function main(): Promise<void> {
     swept >= 1 && afterRevive.resolved_at != null,
     `${swept} re-resolved, resolved_at=${String(afterRevive.resolved_at)}`
   );
+
+  // --- 6. the day a task belongs to is planned_for, NOT a tag --------------
+  // addDayTask used to stamp tags: ["today"], and nothing ever read it (the Today view is
+  // a planned_for query). So it only accumulated: 84 rows carried it, 74 of them from days
+  // that were over, still showing a "today" chip in the item detail while sitting in the
+  // backlog. Scrubbing the data without removing the writer would have brought it back
+  // tomorrow, so the writer is what this guards.
+  const added = await addDayTask({ title: `${marker} added to the day`, planned_for: today });
+  check(
+    "adding a task to the day sets planned_for",
+    added.planned_for === today,
+    String(added.planned_for)
+  );
+  check(
+    "…and stamps NO `today` tag (a label the app writes and nobody reads only misleads)",
+    !(added.tags ?? []).includes("today"),
+    JSON.stringify(added.tags)
+  );
+  const dayByPlannedFor = await getDay(today);
+  check(
+    "the day view finds it by planned_for alone",
+    dayByPlannedFor.today.some((i) => i.id === added.id)
+  );
+  await deleteItem(added.id);
 
   await deleteItem(item.id);
   console.log(`\n${checks - failures}/${checks} checks passed`);

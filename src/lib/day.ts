@@ -266,6 +266,13 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
   const dayOrder = (await maxDayOrder(day)) + 1;
 
   // A real todo — the same row the user sees in the todo list.
+  //
+  // NO `today` TAG (removed 2026-09-21). The day a task belongs to is `planned_for`; the
+  // tag was a second, weaker copy of that same fact, and NOTHING ever read it — the Today
+  // view is a planned_for query. So it only accumulated: a task kept the tag forever, and
+  // yesterday's leftovers still wore a "today" chip in the item detail while sitting in the
+  // backlog. That is what made it look like the same task lived in two places. A label the
+  // app writes and nobody reads is a label that only misleads.
   return createItem({
     type: "todo",
     title: input.title,
@@ -276,7 +283,6 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
     goal_id: input.goal_id,
     milestone_id: input.milestone_id,
     day_order: dayOrder,
-    tags: ["today"],
   });
 }
 
