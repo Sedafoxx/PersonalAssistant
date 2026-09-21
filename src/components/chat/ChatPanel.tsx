@@ -67,32 +67,10 @@ function getBaseClientId(): string {
 // and 946 rows were doing.
 const LAST_CONVERSATION_KEY = "pa:conversationId";
 
-interface ConversationRow {
-  id: string;
-  title: string | null;
-  created_at: string;
-  updated_at: string;
-  turns?: number;
-}
-
-/** Sidebar label: the first user message, or an honest placeholder. */
-function labelOf(c: ConversationRow): string {
-  if (c.title) return c.title;
-  return `New conversation · ${c.created_at.slice(0, 10)}`;
-}
-
-/** Coarse relative time — the sidebar wants "3h", not a timestamp. */
-function agoOf(iso: string): string {
-  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  if (!Number.isFinite(mins)) return "";
-  if (mins < 1) return "now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days}d`;
-  return iso.slice(0, 10);
-}
+// There is NO conversations list in this UI, on purpose: the current conversation loads by
+// itself on every device, and a history browser is noise in something you use daily. The
+// conversations still exist in the database (grouped, titled, recoverable) — they are just
+// not a screen.
 
 export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // One identity: there is no mode to pick any more.
@@ -108,8 +86,6 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // null means "the next message starts a new conversation": the id is assigned by the
   // SERVER and comes back in a response header. The client never mints identity.
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [conversations, setConversations] = useState<ConversationRow[]>([]);
-  const [listOpen, setListOpen] = useState(false);
 
   const {
     recording,
@@ -147,21 +123,25 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     }
   }, []);
 
-  // The server's list of conversations. This is the thing that travels between devices:
-  // the list is authoritative, and everything below is a view onto it.
-  const loadConversations = useCallback(async (): Promise<ConversationRow[]> => {
-    try {
-      const res = await fetch("/api/conversations");
-      const data = await res.json();
-      const rows: ConversationRow[] = Array.isArray(data?.conversations)
-        ? data.conversations
-        : [];
-      setConversations(rows);
-      return rows;
-    } catch {
-      return [];
-    }
-  }, []);
+  /**
+   * The server's list of conversations — fetched at startup and never rendered.
+   *
+   * It is still what makes "my current conversation is always loaded" work on a device
+   * that has never seen this history: the newest entry in this list IS the conversation
+   * you were just in. No list in the UI needed.
+   */
+  const loadConversations = useCallback(
+    async (): Promise<{ id: string; updated_at: string }[]> => {
+      try {
+        const res = await fetch("/api/conversations");
+        const data = await res.json();
+        return Array.isArray(data?.conversations) ? data.conversations : [];
+      } catch {
+        return [];
+      }
+    },
+    []
+  );
 
   /**
    * Open a conversation and render its stored turns. Passing null means "start a new
@@ -218,7 +198,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // Which one? The last one this browser was in, IF the server still lists it — and
   // otherwise the most recent. Never trusting the pointer blind is the whole point: an id
   // left over from another device, or a conversation that is gone, must not leave you
-  // staring at an empty screen while your history sits one click away in the sidebar.
+  // staring at an empty screen when your conversation is one query away.
   //
   // `?prompt=…` is how notifications hand over: the evening reflection nudge and
   // the weekly goal check-in both open the conversation with their opener
@@ -265,11 +245,19 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // A new conversation. Nothing is deleted and the old one stays in the sidebar, so this
-  // needs no confirmation any more — it is a door, not a shredder. (It used to mint a
-  // fresh browser id, which is precisely how conversations became unfindable elsewhere.)
+  // A new conversation. Nothing is deleted — but since past conversations are not shown
+  // anywhere in the app, this is the one action that can lose your place on screen, so it
+  // asks first and says plainly where the old one went.
+  //
+  // (It used to mint a fresh browser id, which is precisely how conversations became
+  // unreachable from other devices. It no longer mints anything: the server assigns the id
+  // on the first message.)
   function newChat() {
     if (loading) return;
+    const ok = window.confirm(
+      "Start a new chat? This conversation is kept in your history, but it will not be shown in the app."
+    );
+    if (!ok) return;
     setConversationId(null);
     setMessages([WELCOME]);
     setMultiSel({});
@@ -279,7 +267,6 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     // rather than leaving a stale one from the previous conversation on screen.
     setBrief(null);
     void loadBrief();
-    void loadConversations();
     inputRef.current?.focus();
   }
 
@@ -370,8 +357,8 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       if (!res.body) throw new Error("No response body");
 
       // Adopt the server's conversation id. On the first message of a new chat this is
-      // where we learn it; afterwards it is the same id and only the list needs a refresh
-      // (the new title, and the new ordering).
+      // where we learn it; afterwards it is the same id, and nothing needs refreshing —
+      // there is no list on screen to keep in sync.
       const assigned = res.headers.get("X-Conversation-Id");
       if (assigned && assigned !== conversationId) {
         setConversationId(assigned);
@@ -381,7 +368,6 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           // storage unavailable — the server's list is the authority anyway
         }
       }
-      void loadConversations();
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -444,72 +430,19 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     }
   }
 
-  const current = conversations.find((c) => c.id === conversationId) ?? null;
-
   return (
-    <div className="flex h-full">
-      {/* Conversations. The list comes from the server, so it is the SAME list on every
-          device — that is what makes "continue on my phone" work. Collapsed by default on
-          small screens (the ☰ toggle in the header), always visible from md up. */}
-      <aside
-        className={`${listOpen ? "flex" : "hidden"} md:flex flex-col w-56 shrink-0 border-r border-white/5 bg-white/[0.02]`}
-      >
-        <div className="px-3 py-2 border-b border-white/5 flex items-center justify-between">
-          <span className="text-[10px] uppercase tracking-wide text-gray-500">
-            Conversations
-          </span>
-          <button
-            onClick={newChat}
-            disabled={loading}
-            title="Start a new conversation (this one stays in the list)"
-            className="text-sm text-gray-400 hover:text-gray-200 disabled:opacity-40"
-          >
-            ✚
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto py-1">
-          {conversations.length === 0 && (
-            <p className="px-3 py-2 text-[11px] text-gray-600">Nothing yet.</p>
-          )}
-          {conversations.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => {
-                void openConversation(c.id);
-                setListOpen(false);
-              }}
-              className={`w-full text-left px-3 py-2 transition-colors hover:bg-white/5 ${
-                c.id === conversationId ? "bg-indigo-600/20" : ""
-              }`}
-            >
-              <div className="text-[12px] text-gray-300 leading-snug">{labelOf(c)}</div>
-              <div className="text-[10px] text-gray-600">
-                {agoOf(c.updated_at)}
-                {typeof c.turns === "number" ? ` · ${c.turns} turns` : ""}
-              </div>
-            </button>
-          ))}
-        </div>
-      </aside>
-
-      <div className="flex flex-col flex-1 min-w-0">
-      {/* Where you are, plus the two ways out: list (small screens) and new chat */}
+    <div className="flex flex-col h-full">
+      {/* One identity, plus the manual reset. No list of past conversations here: the
+          current one loads by itself on every device, which is the part that matters. */}
       <div className="px-4 pt-3 border-b border-white/5">
         <div className="flex items-center justify-between gap-2">
-          <button
-            onClick={() => setListOpen((v) => !v)}
-            title="Conversations"
-            className="md:hidden text-sm text-gray-400 hover:text-gray-200"
-          >
-            ☰
-          </button>
-          <p className="text-xs text-gray-500 truncate">
-            Nova · {current ? labelOf(current) : "new conversation"}
+          <p className="text-xs text-gray-500">
+            Nova · one conversation
           </p>
           <button
             onClick={newChat}
             disabled={loading}
-            title="Start a new conversation (this one stays in the list)"
+            title="Start a new chat (the current one stays in your history)"
             className="px-3 py-1 rounded-md text-xs font-medium text-gray-400 hover:text-gray-200 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             ✚ New chat
@@ -705,7 +638,6 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           {(voiceError ?? fileError) ??
             "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file"}
         </p>
-      </div>
       </div>
     </div>
   );
