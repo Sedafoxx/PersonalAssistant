@@ -58,7 +58,15 @@ function prettyDate(day: string): string {
   });
 }
 
-export function TodayPanel() {
+export function TodayPanel({
+  refreshKey,
+  onItemsChange,
+}: {
+  /** Bumped by any other view that changed an item, so this one can refetch. */
+  refreshKey: number;
+  /** Tell the other views (the always-mounted Items list) that an item changed. */
+  onItemsChange: () => void;
+}) {
   const [view, setView] = useState<DayView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -109,10 +117,12 @@ export function TodayPanel() {
     }
   }, [date]);
 
+  // refreshKey is a dependency so a change made in another view (the Items list, the chat)
+  // shows up here too — both directions, not just the convenient one.
   useEffect(() => {
     fetchDay();
     fetchMilestones();
-  }, [fetchDay, fetchMilestones]);
+  }, [fetchDay, fetchMilestones, refreshKey]);
 
   async function patchDay(body: Record<string, unknown>): Promise<boolean> {
     try {
@@ -122,6 +132,10 @@ export function TodayPanel() {
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      // Every day mutation funnels through here (tick, triage, reschedule, reorder), so
+      // this is the one place that has to tell the other views: the Items list is mounted
+      // the whole time and would otherwise keep showing the pre-click state.
+      onItemsChange();
       return true;
     } catch (err) {
       setError((err as Error).message);
@@ -151,6 +165,7 @@ export function TodayPanel() {
       setPriority(3);
       setRequired(true);
       await fetchDay();
+      onItemsChange();
     } catch (err) {
       setError((err as Error).message);
     } finally {

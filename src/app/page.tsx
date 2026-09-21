@@ -38,6 +38,20 @@ export default function Home() {
   });
   const [tab, setTab] = useState<Tab>("chat");
 
+  // ONE refresh signal for every view that can change an item.
+  //
+  // Why it is needed at all (the "one checkmark" bug, 2026-09-21): the data was never
+  // duplicated — both the Today tab and the Items list write `items.status` through the
+  // same function. But the VIEWS never told each other. The sidebar lives in the <aside>,
+  // so it stays mounted while the tabs come and go, and it only refetches when this key
+  // changes. Ticking a task in Today therefore updated the database and Today, and the
+  // Items list went on showing the old checkmark until something unrelated forced a
+  // refetch — the user saw a task that was done in one view and open in the other.
+  //
+  // With every panel bumping the same key, both directions are covered: Today → list and
+  // list → Today.
+  const refreshItems = () => setRefreshKey((k) => k + 1);
+
   useEffect(() => {
     setupNotifications();
     // Honor deep links from notifications, e.g. /?tab=journal
@@ -62,7 +76,7 @@ export default function Home() {
           sidebarOpen ? "w-72" : "w-0"
         } flex-shrink-0 border-r border-white/5 overflow-hidden transition-all duration-200`}
       >
-        <ItemsSidebar refreshKey={refreshKey} />
+        <ItemsSidebar refreshKey={refreshKey} onItemsChange={refreshItems} />
       </aside>
 
       {/* Main chat area */}
@@ -104,9 +118,9 @@ export default function Home() {
 
         <div className="flex-1 overflow-hidden">
           {tab === "chat" ? (
-            <ChatPanel onItemsChange={() => setRefreshKey((k) => k + 1)} />
+            <ChatPanel onItemsChange={refreshItems} />
           ) : tab === "today" ? (
-            <TodayPanel />
+            <TodayPanel refreshKey={refreshKey} onItemsChange={refreshItems} />
           ) : tab === "feed" ? (
             <FeedPanel />
           ) : tab === "lists" ? (

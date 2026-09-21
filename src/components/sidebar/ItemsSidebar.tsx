@@ -17,7 +17,17 @@ const FILTERS: { label: string; value: Filter }[] = [
 
 type XpView = { level: number; totalXp: number; xpIntoLevel: number; xpForNextLevel: number };
 
-export function ItemsSidebar({ refreshKey }: { refreshKey: number }) {
+export function ItemsSidebar({
+  refreshKey,
+  onItemsChange,
+}: {
+  refreshKey: number;
+  /**
+   * Tell the other views an item changed. The reverse direction (Today → this list) is
+   * handled by `refreshKey`; this is the list → Today half of the "one checkmark" fix.
+   */
+  onItemsChange: () => void;
+}) {
   const [items, setItems] = useState<Item[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<SortKey>("created_at");
@@ -103,11 +113,13 @@ export function ItemsSidebar({ refreshKey }: { refreshKey: number }) {
       fetchStats();
     }
     fetchItems(search || undefined);
+    onItemsChange();
   }
 
   async function handleDelete(id: string) {
     await fetch(`/api/items/${id}`, { method: "DELETE" });
     fetchItems(search || undefined);
+    onItemsChange();
   }
 
   async function handleSave(id: string, patch: ItemEdit) {
@@ -117,6 +129,7 @@ export function ItemsSidebar({ refreshKey }: { refreshKey: number }) {
       body: JSON.stringify(patch),
     });
     fetchItems(search || undefined);
+    onItemsChange();
   }
 
   const todoCount = items.filter((i) => i.type === "todo" && i.status === "active").length;
