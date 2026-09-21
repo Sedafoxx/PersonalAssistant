@@ -230,10 +230,20 @@ function titleKey(title: string): string {
 }
 
 /**
- * An OPEN todo already planned for this day under the same title, if there is
- * one. The assistant plans a turn at a time and can propose a title it already
- * scheduled a minute earlier: on 2026-09-18 that produced three duplicate pairs
- * ("Santi treffen", "Essen mitnehmen in die Arbeit", "Morning Workout").
+ * A todo already planned for this day under the same title, if there is one —
+ * whatever its status, as long as it was not dropped.
+ *
+ * WHY NOT "active only" (fixed 2026-09-21). This used to match open tasks only, so the
+ * guard forgot a task the moment it was ticked: plan "Frühstück" in the morning, tick it,
+ * plan the day again in the evening, and the same task was written a SECOND time under the
+ * same title on the same day. That is where every duplicate pair in this store came from —
+ * measured: 7 pairs on 18./19.09, and every one of them is a pair of DONE rows of a
+ * recurring daily item (Frühstück, Einkaufen, Workout, Abend-Reflexion). The intent has
+ * always been "never a second copy of the same task on the same day"; this now enforces it
+ * for the whole day rather than for the part of it before the first tick.
+ *
+ * `archived` is excluded on purpose: that status means "dropped without doing it", and a
+ * dropped task may legitimately be rescheduled.
  */
 export async function findDayTaskByTitle(
   day: string,
@@ -245,7 +255,7 @@ export async function findDayTaskByTitle(
       .from("items")
       .select(TODO_COLS)
       .eq("type", "todo")
-      .eq("status", "active")
+      .neq("status", "archived")
       .eq("planned_for", day);
     if (error) throw new Error(error.message);
     const key = titleKey(title);

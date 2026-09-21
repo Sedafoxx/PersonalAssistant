@@ -15,6 +15,7 @@
     "conversations:test": "node --env-file=.env.local --import tsx scripts/conversations-test.ts",
     "checkmark:test": "node --env-file=.env.local --import tsx scripts/same-checkmark-test.ts",
     "fix:today-tags": "node --env-file=.env.local --import tsx scripts/fix-today-tags.ts",
+    "dedupe:day-tasks": "node --env-file=.env.local --import tsx scripts/dedupe-day-tasks.ts",
     "db:backup:cloud": "node --env-file=.env.local scripts/db-backup.mjs --cloud",
     "db:restore:cloud": "node --env-file=.env.local scripts/db-backup.mjs --restore --cloud",
     "suggestions": "node --env-file=.env.local scripts/suggestions.mjs",

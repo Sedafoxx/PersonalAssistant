@@ -208,6 +208,39 @@ async function main(): Promise<void> {
   );
   await deleteItem(added.id);
 
+  // --- 7. a task already DONE today is not planned again today -------------
+  // This is the duplicate mechanism, and it was subtle: findDayTaskByTitle matched OPEN
+  // tasks only, so the "never a second copy on the same day" guard forgot a task the moment
+  // it was ticked. Plan the day, tick "Frühstück", plan again → the same task, same day,
+  // twice. Measured in the store: 7 pairs, every one a pair of DONE rows of a recurring
+  // daily item. The window is the whole day now.
+  const recurring = `${marker} recurring item`;
+  const first = await addDayTask({ title: recurring, planned_for: today });
+  await updateDayTask(first.id, { status: "done" });
+  const second = await addDayTask({ title: recurring, planned_for: today });
+  check(
+    "re-planning a task that is already DONE today returns the same row, not a twin",
+    second.id === first.id,
+    `first=${first.id.slice(0, 8)} second=${second.id.slice(0, 8)}`
+  );
+  const { count: sameTitle } = await db
+    .from("items")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "todo")
+    .ilike("title", recurring);
+  check("and exactly one row carries that title", (sameTitle ?? 0) === 1, `${sameTitle} row(s)`);
+
+  // `archived` means "dropped without doing it", so it is the ONE status the guard must
+  // ignore — otherwise a dropped task could never be scheduled again.
+  await db.from("items").update({ status: "archived" }).eq("id", first.id);
+  const afterDrop = await addDayTask({ title: recurring, planned_for: today });
+  check(
+    "a DROPPED (archived) task can still be scheduled again the same day",
+    afterDrop.id !== first.id,
+    "the dropped row came back, so a cancelled task would be unrecoverable"
+  );
+  await db.from("items").delete().like("title", `${recurring}%`);
+
   await deleteItem(item.id);
   console.log(`\n${checks - failures}/${checks} checks passed`);
   if (failures > 0) process.exitCode = 1;
