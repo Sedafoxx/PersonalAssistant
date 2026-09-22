@@ -2,8 +2,26 @@ import { createServiceClient } from "./supabase";
 
 export type GoalStatus = "active" | "done" | "archived";
 
+/**
+ * `tree` — progress comes from milestones (a real ordered path).
+ * `habit` — progress is DERIVED from the evidence ledger: how many distinct days it happened.
+ *
+ * Not a cosmetic difference: it decides which reader owns `progress`, and a habit whose number
+ * is counted by the journal instead sits at 0 forever — which is exactly what the archived
+ * evening-reflection goal did. See lib/habits.ts.
+ */
+export type GoalKind = "tree" | "habit";
+
+export type EvidenceSource =
+  | "task"
+  | "journal"
+  | "reflection"
+  | "checklist"
+  | "checkin"
+  | "manual";
+
 const GOAL_COLS =
-  "id,title,description,cadence,target,progress,status,created_at,updated_at";
+  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,created_at,updated_at";
 
 export interface Goal {
   id: string;
@@ -13,6 +31,14 @@ export interface Goal {
   target: number | null;
   progress: number;
   status: GoalStatus;
+  kind: GoalKind;
+  /** Which kinds of evidence prove this habit. Ignored when kind = 'tree'. */
+  habit_sources: EvidenceSource[];
+  /**
+   * The reflection checklist item that proves this habit, if one does ("move", "water", …).
+   * This is why a morning workout without a task still counts: he ticked the box that night.
+   */
+  habit_checklist: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -22,6 +48,9 @@ export interface CreateGoalInput {
   description?: string;
   cadence?: string;
   target?: number;
+  kind?: GoalKind;
+  habit_sources?: EvidenceSource[];
+  habit_checklist?: string | null;
 }
 
 export interface UpdateGoalInput {
@@ -31,6 +60,9 @@ export interface UpdateGoalInput {
   target?: number;
   progress?: number;
   status?: GoalStatus;
+  kind?: GoalKind;
+  habit_sources?: EvidenceSource[];
+  habit_checklist?: string | null;
 }
 
 export async function getGoals(status?: GoalStatus): Promise<Goal[]> {
@@ -103,6 +135,16 @@ export async function incrementGoalProgress(
   const { goalHasMilestones } = await import("./milestones");
   if (await goalHasMilestones(id)) {
     // Derived goal → the journal-driven bump is a no-op; return unchanged.
+    return (await getGoalById(id)) as Goal;
+  }
+
+  // A habit's progress is derived from its evidence ledger, so a journal mention must not
+  // also count it — otherwise one day could be counted twice (once as evidence, once here),
+  // which is precisely the class of drift the ledger exists to prevent.
+  const { data: kindRow } = await db.from("goals").select("kind").eq("id", id).maybeSingle();
+  if ((kindRow as { kind?: string } | null)?.kind === "habit") {
+    const { syncHabitProgress } = await import("./habits");
+    await syncHabitProgress(id).catch(() => undefined);
     return (await getGoalById(id)) as Goal;
   }
 

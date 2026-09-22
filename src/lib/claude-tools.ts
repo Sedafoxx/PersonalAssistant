@@ -13,7 +13,10 @@ import {
   getGoals,
   updateGoal,
   type GoalStatus,
+  type GoalKind,
+  type EvidenceSource,
 } from "./goals";
+import { getHabitSummaries, habitLine } from "./habits";
 import {
   addDayTask,
   carryOver,
@@ -389,6 +392,27 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             type: "number",
             description:
               "Optional numeric target (e.g. 12 books, 100 workouts). Goal auto-completes when progress reaches it.",
+          },
+          kind: {
+            type: "string",
+            enum: ["tree", "habit"],
+            description:
+              "Use 'habit' for something done repeatedly where the number that matters is a STREAK (morning exercise, reading, evening reflection) and 'tree' for a goal with ordered milestones. A habit's progress is derived from its evidence, so its counter can never sit dead at 0. ASK the user which one it is when it is not obvious.",
+          },
+          habit_checklist: {
+            type: "string",
+            enum: ["journal", "plan", "screens", "move", "water", "gratitude"],
+            description:
+              "For kind='habit': the evening-reflection checklist item that proves it, when one does (e.g. 'move' for a sport habit — that way a day without a workout task still counts).",
+          },
+          habit_sources: {
+            type: "array",
+            items: {
+              type: "string",
+              enum: ["task", "journal", "reflection", "checklist", "checkin", "manual"],
+            },
+            description:
+              "For kind='habit': every kind of evidence that proves it. Defaults to task + journal; a reflection habit uses reflection.",
           },
         },
         required: ["title"],
@@ -1008,6 +1032,9 @@ export async function executeTool(
         description: input.description as string | undefined,
         cadence: input.cadence as string | undefined,
         target: input.target as number | undefined,
+        kind: input.kind as GoalKind | undefined,
+        habit_checklist: (input.habit_checklist as string | null | undefined) ?? undefined,
+        habit_sources: input.habit_sources as EvidenceSource[] | undefined,
       });
       return JSON.stringify({ success: true, goal });
     }
@@ -1016,7 +1043,31 @@ export async function executeTool(
       const goals = await getGoals(
         (input.status as GoalStatus | undefined) ?? "active"
       );
-      return JSON.stringify({ goals });
+      // A habit's number is a streak, not a progress bar. Whatever the model decides to suggest
+      // is read off this, so it needs the streak and where the evidence comes from — a bare
+      // integer is what made a kept habit look dead.
+      const habitIds = goals.filter((g) => g.kind === "habit").map((g) => g.id);
+      const habitSummaries = await getHabitSummaries(habitIds).catch(() => new Map());
+      return JSON.stringify({
+        goals: goals.map((g) => {
+          if (g.kind !== "habit") return g;
+          const summary = habitSummaries.get(g.id);
+          return {
+            ...g,
+            habit: summary
+              ? {
+                  streak: summary.streak,
+                  last7: summary.last7,
+                  last30: summary.last30,
+                  total: summary.total,
+                  lastDay: summary.lastDay,
+                  bySource: summary.bySource,
+                  line: habitLine(summary),
+                }
+              : null,
+          };
+        }),
+      });
     }
 
     case "update_goal": {

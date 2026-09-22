@@ -1,0 +1,201 @@
+// Checks for HABIT GOALS and the evidence ledger behind their streaks.
+//
+// The bug this comes from (2026-09-22): a habit's counter sat at 0 forever because its proof
+// lived in a table nothing counted. The answer he gave — "every source should be tracked" —
+// means the streak is the UNION of every kind of evidence, so the properties worth locking are:
+//   1. one day from two sources counts once (the union, not a sum);
+//   2. recording the same event twice is harmless (the ledger is idempotent);
+//   3. a mis-tick takes the evidence back;
+//   4. the streak follows the same "ending today or yesterday" rule as the reflection streak;
+//   5. progress is DERIVED from the ledger, so it can never drift from the days it counts.
+//
+// Run: npm run habits:test
+import { createServiceClient } from "../src/lib/supabase";
+import {
+  recordEvidence,
+  removeEvidence,
+  getHabitDays,
+  getHabitSummary,
+  streakFrom,
+  daysInWindow,
+  shiftDay,
+} from "../src/lib/habits";
+import { createGoal, updateGoal, getGoals, deleteGoal } from "../src/lib/goals";
+import { upsertReflection } from "../src/lib/reflection";
+import { logicalDay } from "../src/lib/dates";
+
+const db = createServiceClient();
+const marker = `habit-test-${Date.now()}`;
+
+let checks = 0;
+let failures = 0;
+
+function check(name: string, ok: boolean, detail = ""): void {
+  checks++;
+  if (ok) {
+    console.log(`  PASS  ${name}`);
+    return;
+  }
+  failures++;
+  console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
+}
+
+async function main(): Promise<void> {
+  console.log("habit streaks + evidence\n");
+
+  const today = logicalDay();
+  const y = shiftDay(today, -1);
+  const d2 = shiftDay(today, -2);
+  const d4 = shiftDay(today, -4);
+
+  // --- 1. the streak rule (pure) -------------------------------------------
+  check("no evidence is no streak", streakFrom([], today) === 0);
+  check(
+    "three days ending today is a streak of three",
+    streakFrom([today, y, d2], today) === 3,
+    String(streakFrom([today, y, d2], today))
+  );
+  check(
+    "it counts today OR yesterday as the end, so a habit kept last night is not broken",
+    streakFrom([y, d2, d4 === d2 ? y : d2], today) === 2,
+    String(streakFrom([y, d2], today))
+  );
+  check(
+    "two silent days break it",
+    streakFrom([shiftDay(today, -2), shiftDay(today, -3)], today) === 0
+  );
+  check(
+    "a gap counts only the tail",
+    streakFrom([today, y, d4], today) === 2,
+    String(streakFrom([today, y, d4], today))
+  );
+  check("daysInWindow(7) ignores older days", daysInWindow([today, y, shiftDay(today, -30)], 7, today) === 2);
+
+  // --- 2. live: una habit goal and a ledger --------------------------------
+  const habit = await createGoal({
+    title: `${marker} sport`,
+    kind: "habit",
+    habit_sources: ["task", "journal", "reflection", "checklist"],
+    habit_checklist: "move",
+  });
+  const tree = await createGoal({ title: `${marker} tree` });
+
+  check("a habit goal keeps its kind and its sources", habit.kind === "habit" && habit.habit_sources.includes("task"));
+
+  const idA = `${marker}-task-a`;
+  const first = await recordEvidence({ goalId: habit.id, source: "task", sourceRef: idA, day: today });
+  check("recording evidence works", first === true);
+
+  const replay = await recordEvidence({ goalId: habit.id, source: "task", sourceRef: idA, day: today });
+  check("recording the SAME event again is a no-op, not a second day", replay === false);
+
+  await recordEvidence({ goalId: habit.id, source: "journal", sourceRef: `${marker}-entry`, day: today });
+  let summary = await getHabitSummary(habit.id, today);
+  check(
+    "two sources on one day count as ONE day (the union)",
+    summary.total === 1 && summary.bySource.task === 1 && summary.bySource.journal === 1,
+    `${summary.total} day(s), sources ${JSON.stringify(summary.bySource)}`
+  );
+  check("and the streak is 1, not 2", summary.streak === 1);
+
+  await recordEvidence({ goalId: habit.id, source: "task", sourceRef: `${marker}-task-b`, day: y });
+  summary = await getHabitSummary(habit.id, today);
+  check("a day with evidence yesterday extends the streak", summary.streak === 2, String(summary.streak));
+
+  // --- 3. progress is DERIVED ---------------------------------------------
+  const stored = (await getGoals("active")).find((g) => g.id === habit.id);
+  check(
+    "the stored progress equals the number of days, not the number of events",
+    stored?.progress === 2,
+    `progress=${stored?.progress}`
+  );
+
+  // --- 4. a mis-tick takes the evidence back ------------------------------
+  const removed = await removeEvidence({ goalId: habit.id, source: "task", sourceRef: `${marker}-task-b` });
+  summary = await getHabitSummary(habit.id, today);
+  check(
+    "removing the evidence for a day removes the day from the streak",
+    removed === true && summary.streak === 1 && summary.total === 1,
+    `removed=${removed} streak=${summary.streak} days=${summary.total}`
+  );
+
+  // --- 5. the checklist source, recorded by the reflection writer ----------
+  // A synthetic past day, deleted at the end: upsertReflection is keyed by day, and clobbering
+  // a real reflection to test the ledger would be a fine way to lose his evening.
+  //
+  // TWO habits, because the previous version of this check failed for a good reason: `habit`
+  // also declares `reflection` as a source, so its day legitimately survives on the reflection
+  // even after the box is un-ticked. The scoping property is only testable on a habit whose
+  // ONLY proof is the box.
+  const testDay = "2020-01-05";
+  const moveOnly = await createGoal({
+    title: `${marker} move only`,
+    kind: "habit",
+    habit_sources: ["checklist"],
+    habit_checklist: "move",
+  });
+
+  await upsertReflection({
+    day: testDay,
+    completed: true,
+    checklist: [{ id: "move", label: "Moved my body", done: true }],
+  });
+  const habitDays = await getHabitDays(habit.id);
+  const moveDays = await getHabitDays(moveOnly.id);
+  check(
+    "a ticked checklist item becomes evidence for every habit that names it",
+    habitDays.includes(testDay) && moveDays.includes(testDay),
+    `habit=${habitDays.join(",")} moveOnly=${moveDays.join(",")}`
+  );
+
+  await upsertReflection({
+    day: testDay,
+    completed: true,
+    checklist: [{ id: "move", label: "Moved my body", done: false }],
+  });
+  const afterUntick = await getHabitDays(moveOnly.id);
+  check(
+    "un-ticking it takes the day back for the habit whose ONLY proof is that box",
+    !afterUntick.includes(testDay),
+    afterUntick.join(", ")
+  );
+
+  // …while a habit that also counts the reflection keeps the day, because the reflection was
+  // still completed. Two sources, one day — and dropping one does not drop the other.
+  const stillThere = await getHabitDays(habit.id);
+  const { data: checklistRows } = await db
+    .from("goal_evidence")
+    .select("id")
+    .eq("goal_id", habit.id)
+    .eq("source", "checklist")
+    .eq("day", testDay);
+  check(
+    "for the habit that counts both sources the day remains, but the checklist evidence is gone",
+    stillThere.includes(testDay) && (checklistRows ?? []).length === 0,
+    `days=[${stillThere.join(",")}] checklistRows=${(checklistRows ?? []).length}`
+  );
+
+  // --- 6. it stays scoped to the goal -------------------------------------
+  const treeSummary = await getHabitSummary(tree.id, today);
+  check("an unrelated goal has no evidence", treeSummary.total === 0, String(treeSummary.total));
+
+  // --- cleanup -------------------------------------------------------------
+  await db.from("daily_reflections").delete().eq("day", testDay);
+  await deleteGoal(habit.id);
+  await deleteGoal(tree.id);
+  await deleteGoal(moveOnly.id);
+  const { count: orphans } = await db
+    .from("goal_evidence")
+    .select("id", { count: "exact", head: true })
+    .eq("goal_id", habit.id);
+  check("cleanup removed the test goal and its evidence (cascade)", (orphans ?? 0) === 0);
+
+  console.log(`\n${checks - failures}/${checks} checks passed`);
+  if (failures > 0) process.exitCode = 1;
+}
+
+main().catch(async (err) => {
+  console.error(err);
+  await db.from("goals").delete().like("title", `${marker}%`);
+  process.exitCode = 1;
+});

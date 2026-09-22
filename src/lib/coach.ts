@@ -30,6 +30,7 @@ import { embedMany } from "./embeddings";
 import { listLoops, staleLoops, type OpenLoop } from "./loops";
 import { listCommitments } from "./commitments";
 import { getBacklog, formatBacklogForContext } from "./backlog";
+import { getHabitSummaries, habitLine } from "./habits";
 
 // --- types ------------------------------------------------------------------
 
@@ -191,10 +192,23 @@ export async function buildAssistantContext(
   const parts: string[] = [];
 
   if (goals.length) {
+    // Habits carry a STREAK, not a milestone tree. The model reasons about progress, so it gets
+    // the number a habit actually has — derived from the evidence ledger — instead of the
+    // counted progress that used to sit at 0 forever when a habit's proof lived elsewhere.
+    const habitIds = goals.filter((g) => g.kind === "habit").map((g) => g.id);
+    const habitSummaries = await getHabitSummaries(habitIds).catch(() => new Map());
     parts.push(
       `## Active goals\n` +
         goals
-          .map((g) => `- ${g.title}${g.description ? ` — ${g.description}` : ""} [${g.progress}${g.target ? `/${g.target}` : ""}]${g.cadence ? ` (${g.cadence})` : ""}`)
+          .map((g) => {
+            const summary = g.kind === "habit" ? habitSummaries.get(g.id) : null;
+            const metric = summary
+              ? `[${habitLine(summary)}]`
+              : `[${g.progress}${g.target ? `/${g.target}` : ""}]`;
+            const kind = g.kind === "habit" ? " {habit}" : "";
+            const cadence = g.cadence ? ` (${g.cadence})` : "";
+            return `- ${g.title}${g.description ? ` — ${g.description}` : ""} ${metric}${cadence}${kind}`;
+          })
           .join("\n")
     );
   }

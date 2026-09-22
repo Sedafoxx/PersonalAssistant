@@ -426,6 +426,30 @@ export async function updateItem(
     }
   }
 
+  // Habit evidence: a DONE todo linked to a goal is proof the habit happened. Recorded here
+  // because this function is the single choke point for every status change — the sidebar, the
+  // Today window and the coach tools all end up here, so no caller can forget it.
+  //
+  // Un-ticking REMOVES the evidence again: a habit is not done because it was once recorded,
+  // and a mis-tick has to be undoable (the same reason un-ticking is allowed at all).
+  if (row.type === "todo" && row.goal_id && input.status !== undefined) {
+    try {
+      const { recordEvidence, removeEvidence } = await import("./habits");
+      if (row.status === "done") {
+        await recordEvidence({
+          goalId: row.goal_id,
+          source: "task",
+          sourceRef: row.id,
+          ...(row.planned_for ? { day: row.planned_for } : {}),
+        });
+      } else {
+        await removeEvidence({ goalId: row.goal_id, source: "task", sourceRef: row.id });
+      }
+    } catch {
+      // best-effort: the task change still applies and the ledger stays derivable
+    }
+  }
+
   return { ...row, xpGained };
 }
 

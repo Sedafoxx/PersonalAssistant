@@ -20,6 +20,16 @@ interface Milestone {
   created_at: string;
 }
 
+/** A habit's number: a streak computed from the evidence ledger (lib/habits.ts). */
+interface HabitSummaryView {
+  streak: number;
+  last7: number;
+  last30: number;
+  total: number;
+  lastDay: string | null;
+  bySource?: Record<string, number>;
+}
+
 interface GoalWithMilestones {
   id: string;
   title: string;
@@ -28,6 +38,8 @@ interface GoalWithMilestones {
   target: number | null;
   progress: number;
   status: string;
+  /** 'habit' goals have no milestone tree — their progress is the number of evidence days. */
+  kind?: "tree" | "habit";
   created_at: string;
   updated_at: string;
   milestones: Milestone[];
@@ -48,6 +60,8 @@ interface Overview {
   journalStreak: number;
   reflectionStreak: number;
   goals: GoalWithMilestones[];
+  /** Habit streaks by goal id — absent means no habit goals exist yet. */
+  habits?: Record<string, HabitSummaryView>;
   taskTrend: { day: string; planned: number; done: number }[];
   mood: { day: string; mood: number | null }[];
   today: { planned: number; done: number };
@@ -272,6 +286,7 @@ export function StatsPanel() {
                 <GoalCard
                   key={goal.id}
                   goal={goal}
+                  habit={data.habits?.[goal.id] ?? null}
                   onChanged={fetchOverview}
                 />
               ))}
@@ -519,9 +534,11 @@ function Metric({ label, value }: { label: string; value: number }) {
 
 function GoalCard({
   goal,
+  habit,
   onChanged,
 }: {
   goal: GoalWithMilestones;
+  habit: HabitSummaryView | null;
   onChanged: () => Promise<void> | void;
 }) {
   const [input, setInput] = useState("");
@@ -530,6 +547,7 @@ function GoalCard({
   const [editTitle, setEditTitle] = useState("");
   const [editDate, setEditDate] = useState("");
 
+  const isHabit = goal.kind === "habit";
   const total = goal.target && goal.target > 0 ? goal.target : goal.milestones.length;
   const progress = goal.progress ?? 0;
   const pct = total > 0 ? Math.min(100, Math.round((progress / total) * 100)) : 0;
@@ -602,19 +620,40 @@ function GoalCard({
   return (
     <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
       <div className="flex items-start justify-between gap-2">
-        <h4 className="text-sm font-medium text-gray-200 leading-snug">{goal.title}</h4>
+        <h4 className="text-sm font-medium text-gray-200 leading-snug">
+          {goal.title}
+          {isHabit && (
+            <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200">
+              habit
+            </span>
+          )}
+        </h4>
         <span className="text-xs text-gray-500 tabular-nums flex-shrink-0">
-          {progress}/{total}
+          {isHabit ? `${habit?.streak ?? 0}d` : `${progress}/${total}`}
         </span>
       </div>
-      <div className="mt-2 h-2 rounded-full bg-white/10 overflow-hidden">
-        <div
-          className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
 
-      {goal.milestones.length > 0 && (
+      {/* A habit's number is a STREAK, derived from the evidence ledger — the days it actually
+          happened. A progress bar would imply a finish line, which is the same category error
+          as the dead evening-reflection counter this replaced. */}
+      {isHabit ? (
+        <p className="mt-2 text-[11px] text-gray-500">
+          {habit && habit.total > 0
+            ? `🔥 ${habit.streak}-day streak · ${habit.last30}/30 days · ${habit.total} total · from ${
+                Object.keys(habit.bySource ?? {}).length
+              } source(s)`
+            : "No evidence yet — a done task, the reflection, or its checklist item counts."}
+        </p>
+      ) : (
+        <div className="mt-2 h-2 rounded-full bg-white/10 overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
+
+      {!isHabit && goal.milestones.length > 0 && (
         <ul className="mt-3 space-y-1">
           {goal.milestones.map((m) => (
             <li key={m.id} className="rounded-lg bg-white/[0.03] px-2 py-1.5">
@@ -706,22 +745,26 @@ function GoalCard({
         </ul>
       )}
 
-      <div className="mt-3 flex gap-2 items-center">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && addMilestone()}
-          placeholder="Add a milestone…"
-          className="flex-1 min-w-0 h-10 bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none border border-white/10 rounded-lg px-3 focus:border-indigo-500/50"
-        />
-        <button
-          onClick={addMilestone}
-          disabled={!input.trim() || busy}
-          className="flex-shrink-0 h-10 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-medium text-white transition-colors"
-        >
-          Add
-        </button>
-      </div>
+      {/* No milestone box on a habit: milestones are the tree's business, and a habit with a
+          tree is how the two ways of counting progress got mixed up in the first place. */}
+      {!isHabit && (
+        <div className="mt-3 flex gap-2 items-center">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && addMilestone()}
+            placeholder="Add a milestone…"
+            className="flex-1 min-w-0 h-10 bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none border border-white/10 rounded-lg px-3 focus:border-indigo-500/50"
+          />
+          <button
+            onClick={addMilestone}
+            disabled={!input.trim() || busy}
+            className="flex-shrink-0 h-10 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+          >
+            Add
+          </button>
+        </div>
+      )}
     </div>
   );
 }

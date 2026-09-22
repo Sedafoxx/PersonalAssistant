@@ -81,7 +81,68 @@ export async function upsertReflection(
     .select(REFLECTION_COLS)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data as DailyReflection;
+
+  const saved = data as DailyReflection;
+
+  // Habit evidence for the reflection itself.
+  //
+  // This is the source that was structurally EXCLUDED before: the evening reflection lands in
+  // this table, while a goal's progress only ever moved on a journal entry or a milestone. So a
+  // habit whose proof is the reflection could never move — it sat at 0 while the habit was kept
+  // every night. Recording it here closes that hole for good.
+  //
+  // Only habits that DECLARE 'reflection' as one of their sources get credited: a completed
+  // reflection is proof of the reflection habit, not of someone's tennis habit.
+  try {
+    const { recordEvidence, removeEvidence } = await import("./habits");
+    const { data: habitGoals } = await db
+      .from("goals")
+      .select("id,habit_sources,habit_checklist")
+      .eq("kind", "habit")
+      .eq("status", "active");
+    const habits = (habitGoals ?? []) as {
+      id: string;
+      habit_sources: string[] | null;
+      habit_checklist: string | null;
+    }[];
+
+    for (const goal of habits) {
+      // (a) a habit proven by the reflection itself being completed
+      if ((goal.habit_sources ?? []).includes("reflection")) {
+        if (saved.completed) {
+          await recordEvidence({
+            goalId: goal.id,
+            source: "reflection",
+            sourceRef: saved.id,
+            day: saved.day,
+          });
+        } else {
+          await removeEvidence({ goalId: goal.id, source: "reflection", sourceRef: saved.id });
+        }
+      }
+
+      // (b) a habit proven by ONE checklist item — the case that made a kept habit look
+      // broken: a morning workout with no task of its own, but "Moved my body" ticked here.
+      // Recorded and removed symmetrically, so un-ticking the box takes the day back.
+      if (goal.habit_checklist) {
+        const item = (saved.checklist ?? []).find((c) => c.id === goal.habit_checklist);
+        if (item?.done) {
+          await recordEvidence({
+            goalId: goal.id,
+            source: "checklist",
+            sourceRef: saved.id,
+            day: saved.day,
+          });
+        } else {
+          await removeEvidence({ goalId: goal.id, source: "checklist", sourceRef: saved.id });
+        }
+      }
+    }
+  } catch {
+    // best-effort: saving the reflection must never fail because of the ledger
+  }
+
+  return saved;
 }
 
 // Most recent completed reflections (for the "recent" list).

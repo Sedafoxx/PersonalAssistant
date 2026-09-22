@@ -3,6 +3,7 @@ import { createServiceClient } from "./supabase";
 import { embed } from "./embeddings";
 import { getGoals, incrementGoalProgress, type Goal } from "./goals";
 import { STAT_KEYS, type StatKey, type Stats } from "./stats";
+import { logicalDay } from "./dates";
 
 // Re-export so existing server-side imports of these from "@/lib/journal" keep
 // working. The values themselves live in the client-safe ./stats module.
@@ -466,6 +467,23 @@ export async function createJournalEntry(
       advancedGoals.push(await incrementGoalProgress(goal.id));
     } catch {
       // non-fatal — entry already saved
+    }
+  }
+
+  // Habit evidence for the goals this entry moved, keyed to the ENTRY so the same entry can
+  // never be counted twice. This is also the link the old design never stored: "which entry
+  // advanced this goal?" used to be unanswerable, because the write added 1 and forgot why.
+  for (const goal of advancedGoals) {
+    try {
+      const { recordEvidence } = await import("./habits");
+      await recordEvidence({
+        goalId: goal.id,
+        source: "journal",
+        sourceRef: (data as { id: string }).id,
+        day: logicalDay(new Date((data as { created_at: string }).created_at)),
+      });
+    } catch {
+      // non-fatal — the entry is saved and the progress bump already happened
     }
   }
 

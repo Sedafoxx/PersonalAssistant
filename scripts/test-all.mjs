@@ -35,6 +35,7 @@ const TESTS = [
   { file: "db-backup-test.ts", tier: "cheap", what: "the backup restores a destroyed row and never overwrites a newer one" },
   { file: "conversations-test.ts", tier: "cheap", what: "a conversation is found by its id alone, so a chat follows you between devices" },
   { file: "same-checkmark-test.ts", tier: "cheap", what: "one item, one checkmark: both views write one field, resolution stays separate" },
+  { file: "habits-test.ts", tier: "cheap", what: "habit streaks: the union of every source, idempotent, derived progress" },
   { file: "memory-test.ts", tier: "llm", what: "commitments ledger, loops lifecycle, capture check" },
   { file: "memory-oneshop-test.ts", tier: "llm", what: "one write path (facts only) + consolidation safety" },
   { file: "review-test.ts", tier: "llm", what: "nightly review: one row per run, it reports and changes nothing" },

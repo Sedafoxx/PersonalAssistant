@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getLifeStats, getJournalStreak, type LifeStats } from "@/lib/journal";
 import { getReflectionStreak } from "@/lib/reflection";
 import { getGoals, type Goal } from "@/lib/goals";
+import { getHabitSummaries, type HabitSummary } from "@/lib/habits";
 import {
   getMilestonesByGoal,
   getMilestoneTaskCounts,
@@ -40,6 +41,14 @@ export async function GET() {
     const reflectionStreak = num(await getReflectionStreak().catch(() => 0));
 
     const activeGoals: Goal[] = await getGoals("active").catch(() => []);
+
+    // Habit streaks: derived from the evidence ledger, not from progress or milestones — see
+    // lib/habits.ts. One query for all habit goals, and best-effort like every other source, so
+    // a missing table can never blank the Stats tab.
+    const habitIds = activeGoals.filter((g) => g.kind === "habit").map((g) => g.id);
+    const habitSummaries = await getHabitSummaries(habitIds).catch(
+      () => new Map<string, HabitSummary>()
+    );
 
     let goalsWithMilestones: (Goal & { milestones: Milestone[] })[] = [];
     let milestoneTasks: Record<string, { open: number; done: number }> = {};
@@ -102,6 +111,7 @@ export async function GET() {
       reflectionStreak,
       goals: goalsWithMilestones,
       milestoneTasks,
+      habits: Object.fromEntries(habitSummaries),
       taskTrend: taskTrend.map((t) => ({
         day: t.day,
         planned: num(t.planned),
