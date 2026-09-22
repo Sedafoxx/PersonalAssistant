@@ -657,17 +657,24 @@ async function testRouteAndCron(): Promise<void> {
     }
     const crons = parsed?.crons ?? [];
     const review = crons.find((c) => c.path === "/api/review");
-    const kept = [
+    const backup = crons.find((c) => c.path === "/api/backup");
+    const originals = [
       "/api/notifications/send",
       "/api/notifications/send/evening",
       "/api/notifications/send/goal-review",
       "/api/feed/refresh",
-    ].every((p) => crons.some((c) => c.path === p));
+    ];
+    const kept = originals.every((p) => crons.some((c) => c.path === p));
 
+    // THE COUNT IS THE POINT, and it earned its place on 2026-09-22: the daily-backup commit
+    // rewrote this file with a SINGLE cron, so the deployed app silently stopped running the
+    // morning brief, the evening reflection, the weekly goal check-in, the feed refresh and this
+    // review — a scheduled-work outage that nothing else in the codebase could have noticed.
+    // Adding a cron means APPENDING to this list, which is exactly what a count check enforces.
     check(
       "structural",
-      "6c. vercel.json is valid JSON with FIVE crons, the original four kept",
-      parsed !== null && crons.length === 5 && kept,
+      "6c. vercel.json is valid JSON with SIX crons, the original four kept",
+      parsed !== null && crons.length === 6 && kept,
       `crons=${crons.length}, originals kept=${kept}`
     );
     check(
@@ -675,6 +682,27 @@ async function testRouteAndCron(): Promise<void> {
       "6d. the fifth cron is /api/review at 0 2 * * *",
       review?.schedule === "0 2 * * *",
       `path=/api/review schedule=${review?.schedule ?? "(missing)"}`
+    );
+    check(
+      "structural",
+      "6e. the sixth cron is the daily backup at 0 20 * * *",
+      backup?.schedule === "0 20 * * *",
+      `path=/api/backup schedule=${backup?.schedule ?? "(missing)"}`
+    );
+    // A half-written entry (a path with no schedule, a 4-field schedule) is invalid to Vercel and
+    // easy to introduce by hand, so the shape is checked as well as the membership.
+    check(
+      "structural",
+      "6f. every cron has an absolute path and a 5-field schedule",
+      crons.length > 0 &&
+        crons.every(
+          (c) =>
+            typeof c.path === "string" &&
+            c.path.startsWith("/") &&
+            typeof c.schedule === "string" &&
+            c.schedule.trim().split(/\s+/).length === 5
+        ),
+      crons.map((c) => `${c.path}@${c.schedule}`).join("  ")
     );
   } catch (err) {
     check("structural", "6c/6d. vercel.json", false, errText(err));

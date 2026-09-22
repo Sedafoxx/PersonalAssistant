@@ -202,12 +202,21 @@ export async function seedLoopsFromMemory(): Promise<number> {
     if (countErr) throw new Error(countErr.message);
     if ((count ?? 0) > 0) return 0;
 
+    // Which topic holds the threads? Matched by SLUG FIRST, because the display title moves and
+    // the slug is what survives a rename.
+    //
+    // This lookup used to know only the English names ("open loops", "loop"), and the 2026-09-20
+    // language cleanup renamed the topic to "Offene Fäden" — so the seed silently returned 0 on
+    // every run instead of failing. Found by memory-test check 6 on 2026-09-22, long after the
+    // rename: a lookup that can only fail quietly needs to be visible, which is why the German
+    // names are now listed explicitly and a loose match is the last resort rather than the hope.
     const topics = await getTopics();
-    const needle = "open loops";
     const topic =
-      topics.find((t) => t.title.toLowerCase().trim() === needle) ??
+      topics.find((t) => t.slug === "offene-faeden") ??
       topics.find((t) => t.slug === "open-loops") ??
-      topics.find((t) => t.title.toLowerCase().includes("loop"));
+      topics.find((t) => t.title.toLowerCase().trim() === "offene fäden") ??
+      topics.find((t) => t.title.toLowerCase().trim() === "open loops") ??
+      topics.find((t) => /loop|fäden|faeden/.test(t.title.toLowerCase()));
     if (!topic) return 0;
 
     const facts = await getActiveFacts(topic.id);
