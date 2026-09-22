@@ -62,8 +62,12 @@ const APPLY = process.argv.includes("--apply");
  * that, twice: first `Vorlieben › gewürze`, then `Küche & Vorräte › gewürze`.
  * Those rows are listed but left alone.
  */
+// A PLAN IS A SNAPSHOT TOO (added 2026-09-22). "next_dish = Linsen-Dal" was stored as
+// `durable`, so it got no verify date, was never flagged, and could be read back as a pending
+// dish weeks after it had been eaten — the same failure as the pantry notes, one key over. Any
+// key that can only mean "not done yet" belongs here.
 const SNAPSHOT_KEY =
-  /^(verr?äte|vorr?äte|vorrat|gekochtes|gekocht|geplantes_essen|fehlende gew|gewürze_vor|vorrat_fuer)/i;
+  /^(verr?äte|vorr?äte|vorrat|gekochtes|gekocht|geplantes_essen|geplant|next_dish|naechstes|nächstes|n[äa]chstes_gericht|fehlende gew|gewürze_vor|vorrat_fuer)/i;
 /** Ambiguous keys: reported, never re-classified. */
 const AMBIGUOUS_KEY = /^gewürze$/i;
 /** The keys that have carried the vegan constraint in this store. */
