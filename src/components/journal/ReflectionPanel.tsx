@@ -23,7 +23,6 @@ export function ReflectionPanel() {
   const [couldImprove, setCouldImprove] = useState("");
   const [completed, setCompleted] = useState(false);
   const [journaledToday, setJournaledToday] = useState(false);
-  const [journalStreak, setJournalStreak] = useState(0);
   const [reflectStreak, setReflectStreak] = useState(0);
   const [history, setHistory] = useState<DailyReflection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,7 +42,6 @@ export function ReflectionPanel() {
         setCompleted(!!data.today.completed);
       }
       setJournaledToday(!!data.journaledToday);
-      setJournalStreak(data.journalStreak ?? 0);
       setReflectStreak(data.reflectStreak ?? 0);
       setHistory(data.history ?? []);
     } catch {
@@ -82,9 +80,8 @@ export function ReflectionPanel() {
             >
               {journaledToday ? "✍️ Journaled today" : "✍️ Journal missing today"}
             </span>
-            <span className="text-[11px] px-2.5 py-1 rounded-full bg-indigo-600/15 border border-indigo-500/30 text-indigo-200">
-              🔥 Journal streak {journalStreak}
-            </span>
+            {/* No "Journal streak" chip: it counted journal_entries, which nothing writes any
+                more, so it sat next to "Journal missing today" as a permanent contradiction. */}
             <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200">
               🌙 Reflection streak {reflectStreak}
             </span>

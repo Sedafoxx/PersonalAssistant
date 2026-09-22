@@ -10,6 +10,7 @@
 //   5. progress is DERIVED from the ledger, so it can never drift from the days it counts.
 //
 // Run: npm run habits:test
+import { readFileSync } from "node:fs";
 import { createServiceClient } from "../src/lib/supabase";
 import {
   recordEvidence,
@@ -189,6 +190,40 @@ async function main(): Promise<void> {
     .select("id", { count: "exact", head: true })
     .eq("goal_id", habit.id);
   check("cleanup removed the test goal and its evidence (cascade)", (orphans ?? 0) === 0);
+
+  // --- 7. and the conversion is EXPRESSIBLE --------------------------------
+  //
+  // This is the bug the user hit on 2026-09-22: he asked for his reading goal to become a streak,
+  // and Nova answered "Umgestellt: …" while the database was untouched. `kind`, `habit_sources` and
+  // `habit_checklist` existed in the goals table, in GOAL_COLS and in UpdateGoalInput — but NOT in
+  // the update_goal tool SCHEMA, so the model could not express the change. Nothing in the system
+  // noticed, because a tool that is never called successfully is indistinguishable from a tool that
+  // worked. A field the data layer can write and the tool contract cannot express is a silent hole,
+  // so it is asserted here instead of trusted.
+  const toolsSrc = readFileSync(new URL("../src/lib/claude-tools.ts", import.meta.url), "utf8");
+  const schemaStart = toolsSrc.indexOf('name: "update_goal"');
+  const updateSchema = schemaStart === -1 ? "" : toolsSrc.slice(schemaStart, schemaStart + 2400);
+  check("the update_goal tool exists", schemaStart !== -1);
+  check(
+    "update_goal can express a habit conversion (kind)",
+    /kind: \{/.test(updateSchema) && /enum: \["tree", "habit"\]/.test(updateSchema),
+    "kind is missing from the tool schema — a conversion is impossible to ask for"
+  );
+  check(
+    "update_goal can express where a habit's evidence comes from (habit_sources)",
+    /habit_sources: \{/.test(updateSchema) && /"reflection"/.test(updateSchema),
+    "habit_sources is missing from the tool schema"
+  );
+  check(
+    "update_goal refuses unknown fields rather than reporting success",
+    /WRITABLE/.test(toolsSrc) && /error: `update_goal cannot change/.test(toolsSrc),
+    "an unsupported field would be silently ignored and the turn would claim success"
+  );
+  check(
+    "update_goal verifies the write and reports success:false when a value did not stick",
+    /const mismatched = Object\.entries\(rest\)/.test(toolsSrc) &&
+      /success: mismatched\.length === 0/.test(toolsSrc)
+  );
 
   console.log(`\n${checks - failures}/${checks} checks passed`);
   if (failures > 0) process.exitCode = 1;

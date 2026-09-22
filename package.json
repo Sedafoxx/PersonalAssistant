@@ -19,6 +19,7 @@
     "archive:reflection-goal": "node --env-file=.env.local --import tsx scripts/archive-reflection-goal.ts",
     "habits:sync": "node --env-file=.env.local --import tsx scripts/sync-habit-progress.ts",
     "habits:test": "node --env-file=.env.local --import tsx scripts/habits-test.ts",
+    "goal:habit": "node --env-file=.env.local --import tsx scripts/make-habit.ts",
     "habits:classify": "node --env-file=.env.local --import tsx scripts/classify-habits.ts",
     "memory:retire": "node --env-file=.env.local --import tsx scripts/retire-facts.ts",
     "memory:duplicates": "node --env-file=.env.local --import tsx scripts/memory-duplicates.ts",

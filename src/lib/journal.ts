@@ -514,14 +514,12 @@ export async function hasEntryToday(): Promise<boolean> {
   return (count ?? 0) > 0;
 }
 
-// Current journaling streak (consecutive days with an entry, ending today or
-// yesterday). Used by the reflection tab to link the habit together.
-export async function getJournalStreak(): Promise<number> {
-  const db = createServiceClient();
-  const { data, error } = await db.from("journal_entries").select("created_at");
-  if (error) throw new Error(error.message);
-  return computeStreak((data ?? []).map((r) => r.created_at));
-}
+// The journal STREAK used to live here. It is deleted (2026-09-22), not deprecated: it counted
+// consecutive days with a row in `journal_entries`, and nothing has written to that table since
+// the evening reflection replaced the journal — so it was a number that could never move again,
+// still rendered on the Stats screen and in the reflection header ("the journal streak is still in
+// the stats despite no journal existing"). The reflection streak (lib/reflection.ts) is the live
+// one. `computeStreak` stays: getLifeStats still uses it for the journal's own historical stats.
 
 export async function getLifeStats(): Promise<LifeStats> {
   const db = createServiceClient();

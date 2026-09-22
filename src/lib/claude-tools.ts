@@ -442,7 +442,10 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "update_goal",
       description:
-        "Update a goal by ID — edit fields, set progress, or mark done/archived. Get the ID from list_goals first.",
+        "Update a goal by ID — edit fields, set progress, CONVERT a goal into a habit, or mark done/archived. " +
+        "Get the ID from list_goals first. IMPORTANT: this returns success:false with an error when a field " +
+        "could not be changed. Only tell the user a change is done if this says success:true — claiming a " +
+        "change that did not happen is worse than saying you cannot do it.",
       parameters: {
         type: "object",
         properties: {
@@ -453,6 +456,31 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           target: { type: "number" },
           progress: { type: "number", description: "Set absolute progress value." },
           status: { type: "string", enum: ["active", "done", "archived"] },
+          kind: {
+            type: "string",
+            enum: ["tree", "habit"],
+            description:
+              "tree = the number comes from milestones; habit = the number is a STREAK counted from evidence, " +
+              "one per day, and milestones are ignored. Use 'habit' when the user wants a daily streak or a " +
+              "counter instead of a milestone tree — this is the field that converts an existing goal.",
+          },
+          habit_sources: {
+            type: "array",
+            items: {
+              type: "string",
+              enum: ["task", "journal", "reflection", "checklist", "checkin", "manual"],
+            },
+            description:
+              "Which evidence proves this habit, for kind='habit': ['task'] when a planned task proves it, " +
+              "['reflection'] when the evening reflection does, add 'checklist' when a reflection checklist " +
+              "item does. Ask the user if it is genuinely unclear rather than listing every source.",
+          },
+          habit_checklist: {
+            type: "string",
+            description:
+              "The reflection checklist item that proves this habit (e.g. 'move', 'water'), for kind='habit'. " +
+              "Pass an empty string to clear it.",
+          },
         },
         required: ["id"],
       },
@@ -1072,8 +1100,82 @@ export async function executeTool(
 
     case "update_goal": {
       const { id, ...rest } = input as { id: string } & Record<string, unknown>;
+
+      // A FIELD THE MODEL BELIEVES EXISTS AND DOES NOT IS THE WORST KIND OF BUG IN HERE, and it
+      // happened on 2026-09-22: `kind`/`habit_sources`/`habit_checklist` existed in the goals
+      // table, in GOAL_COLS and in UpdateGoalInput — but NOT in this tool's schema. "Turn my
+      // reading goal into a streak" was therefore impossible to express, and the turn ended with
+      // "Umgestellt: …" while the database was untouched. So: unknown fields are REFUSED out loud
+      // instead of being forwarded to supabase-js, which would ignore them and report success.
+      const WRITABLE = [
+        "title",
+        "description",
+        "cadence",
+        "target",
+        "progress",
+        "status",
+        "kind",
+        "habit_sources",
+        "habit_checklist",
+      ];
+      const rejected = Object.keys(rest).filter((k) => !WRITABLE.includes(k));
+      if (rejected.length) {
+        return JSON.stringify({
+          success: false,
+          error: `update_goal cannot change ${rejected.join(", ")}. Nothing was written.`,
+        });
+      }
+      // The schema cannot express null, so an empty string means "clear it".
+      if (rest.habit_checklist === "") rest.habit_checklist = null;
+
       const goal = await updateGoal(id, rest);
-      return JSON.stringify({ success: true, goal });
+
+      // A conversion changes what the number MEANS, so recompute it in its new terms before
+      // reporting: a habit's progress is a streak derived from its evidence ledger.
+      if (goal.kind === "habit") {
+        const { syncHabitProgress } = await import("./habits");
+        await syncHabitProgress(goal.id).catch(() => undefined);
+      }
+
+      // Read back rather than trusting the write: supabase-js silently ignores a column it does
+      // not know, and a value that did not stick must not be reported as applied.
+      let after = goal;
+      try {
+        const all = await getGoals();
+        after = all.find((g) => g.id === goal.id) ?? goal;
+      } catch {
+        // keep the row the update returned
+      }
+      const mismatched = Object.entries(rest)
+        .filter(([k, v]) => {
+          const got = (after as unknown as Record<string, unknown>)[k];
+          return JSON.stringify(got ?? null) !== JSON.stringify(v ?? null);
+        })
+        .map(([k]) => k);
+
+      let habit: unknown = null;
+      if (after.kind === "habit") {
+        const summaries = await getHabitSummaries([after.id]).catch(() => new Map());
+        const summary = summaries.get(after.id);
+        if (summary) habit = { streak: summary.streak, line: habitLine(summary) };
+      }
+
+      return JSON.stringify({
+        success: mismatched.length === 0,
+        ...(mismatched.length
+          ? { error: `these did not take the requested value: ${mismatched.join(", ")}` }
+          : {}),
+        goal: after,
+        ...(habit ? { habit } : {}),
+        ...(after.kind === "habit"
+          ? {
+              note:
+                "This goal is now a HABIT: its number is a streak counted from evidence, not from " +
+                "milestones or a progress field. Any milestones it still carries are ignored — say so " +
+                "if the user expects them gone, but you cannot delete a milestone with this tool.",
+            }
+          : {}),
+      });
     }
 
     case "ask_choice": {

@@ -57,7 +57,6 @@ interface Overview {
     tasksXp: number;
     tasksCompleted: number;
   };
-  journalStreak: number;
   reflectionStreak: number;
   goals: GoalWithMilestones[];
   /** Habit streaks by goal id — absent means no habit goals exist yet. */
@@ -199,15 +198,12 @@ export function StatsPanel() {
           </div>
         </section>
 
-        {/* Streaks */}
-        <section className="grid grid-cols-2 gap-3">
-          <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4 text-center">
-            <p className="text-2xl">🔥</p>
-            <p className="text-2xl font-bold text-amber-300 tabular-nums">
-              {data.journalStreak}
-            </p>
-            <p className="text-[11px] text-gray-500 mt-0.5">Journal streak</p>
-          </div>
+        {/* The streak that is still real. "Journal streak" used to sit beside it: a counter over
+            journal_entries, and nothing has written to that table since the evening reflection
+            replaced the journal — so it was a number frozen at its last value, on a screen whose
+            own label ("no journal") contradicted it. Removed rather than repaired: there is no
+            journal left to keep a streak for. */}
+        <section className="grid grid-cols-1 gap-3">
           <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4 text-center">
             <p className="text-2xl">🌙</p>
             <p className="text-2xl font-bold text-indigo-300 tabular-nums">

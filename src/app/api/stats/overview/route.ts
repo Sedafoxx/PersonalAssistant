@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getLifeStats, getJournalStreak, type LifeStats } from "@/lib/journal";
+import { getLifeStats, type LifeStats } from "@/lib/journal";
 import { getReflectionStreak } from "@/lib/reflection";
 import { getGoals, type Goal } from "@/lib/goals";
 import { getHabitSummaries, type HabitSummary } from "@/lib/habits";
@@ -37,7 +37,8 @@ const num = (v: unknown): number => {
 export async function GET() {
   try {
     const life = await getLifeStats().catch(() => EMPTY_LIFE);
-    const journalStreak = num(await getJournalStreak().catch(() => 0));
+    // No journal streak here any more: nothing writes journal_entries since the reflection took
+    // over, so it was a frozen number. The reflection streak is the live one.
     const reflectionStreak = num(await getReflectionStreak().catch(() => 0));
 
     const activeGoals: Goal[] = await getGoals("active").catch(() => []);
@@ -107,7 +108,6 @@ export async function GET() {
         tasksXp: num(life.tasksXp),
         tasksCompleted: num(life.tasksCompleted),
       },
-      journalStreak,
       reflectionStreak,
       goals: goalsWithMilestones,
       milestoneTasks,

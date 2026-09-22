@@ -8,18 +8,16 @@ import {
   upsertReflection,
   type ChecklistItem,
 } from "@/lib/reflection";
-import { getJournalStreak, hasEntryToday } from "@/lib/journal";
+import { hasEntryToday } from "@/lib/journal";
 
 export async function GET() {
   try {
-    const [today, history, journaledToday, journalStreak, reflectStreak] =
-      await Promise.all([
-        getReflection(todayISO()),
-        getReflectionHistory(20),
-        hasEntryToday(),
-        getJournalStreak(),
-        getReflectionStreak(),
-      ]);
+    const [today, history, journaledToday, reflectStreak] = await Promise.all([
+      getReflection(todayISO()),
+      getReflectionHistory(20),
+      hasEntryToday(),
+      getReflectionStreak(),
+    ]);
 
     // Auto-sync the "journal" checklist item with whether an entry was logged.
     let checklist = today?.checklist ?? DEFAULT_CHECKLIST;
@@ -33,7 +31,6 @@ export async function GET() {
       today: today ? { ...today, checklist } : null,
       history,
       journaledToday,
-      journalStreak,
       reflectStreak,
     });
   } catch (err) {
