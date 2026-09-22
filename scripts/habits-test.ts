@@ -24,6 +24,7 @@ import {
 import { createGoal, updateGoal, getGoals, deleteGoal } from "../src/lib/goals";
 import { upsertReflection } from "../src/lib/reflection";
 import { logicalDay } from "../src/lib/dates";
+import { ensureHabitTodos } from "../src/lib/day";
 
 const db = createServiceClient();
 const marker = `habit-test-${Date.now()}`;
@@ -180,6 +181,62 @@ async function main(): Promise<void> {
   const treeSummary = await getHabitSummary(tree.id, today);
   check("an unrelated goal has no evidence", treeSummary.total === 0, String(treeSummary.total));
 
+  // --- 8. a manual day is evidence -----------------------------------------
+  //
+  // This runs BEFORE the cleanup below, because it needs the goal to still exist. It is the source
+  // the new log_streak_day tool writes, and it is a source the DATABASE has to accept — the same
+  // check constraint that silently rejected 'checklist' until migration 0034. The tool-contract
+  // checks (a schema AND a handler for each new tool) live in section 7, where the source is read.
+  const manualDay = "2026-01-02";
+  const manualOk = await recordEvidence({
+    goalId: habit.id,
+    source: "manual",
+    sourceRef: `${marker}-manual`,
+    day: manualDay,
+  });
+  const manualSummary = await getHabitSummary(habit.id, manualDay);
+  check(
+    "a MANUAL day is accepted and counts as evidence",
+    manualOk && manualSummary.total >= 1,
+    `recordEvidence=${manualOk} total=${manualSummary.total}`
+  );
+  const manualAgain = await recordEvidence({
+    goalId: habit.id,
+    source: "manual",
+    sourceRef: `${marker}-manual`,
+    day: manualDay,
+  });
+  check("logging the same manual day twice is a no-op, not a second day", manualAgain === false);
+
+  // The feature requested on 2026-09-22: "every time i plan my day with NOVA, i want a todo to be
+  // created for each streak". Checked on a day far in the past so it cannot disturb the real list,
+  // and cleaned up immediately — the counting rule (every streak, exactly once) is what matters.
+  const planTestDay = "2026-01-03";
+  const allHabitTitles = (await getGoals()).filter((g) => g.kind === "habit").map((g) => g.title);
+  const firstRun = await ensureHabitTodos(planTestDay);
+  const secondRun = await ensureHabitTodos(planTestDay);
+  check(
+    "planning a day creates one todo per streak, and a re-plan creates none",
+    firstRun.created === allHabitTitles.length && secondRun.created === 0,
+    `streaks=${allHabitTitles.length} first=${firstRun.created} second=${secondRun.created}`
+  );
+  const { data: madeRows } = await db
+    .from("items")
+    .select("title,goal_id,planned_for")
+    .eq("planned_for", planTestDay);
+  const rows = (madeRows ?? []) as { title: string; goal_id: string | null }[];
+  check(
+    "each streak todo carries its goal, so completing it advances that streak",
+    rows.length === allHabitTitles.length && rows.every((r) => r.goal_id),
+    `${rows.length} row(s), ${rows.filter((r) => !r.goal_id).length} without a goal`
+  );
+  await db.from("items").delete().eq("planned_for", planTestDay);
+  const { count: leftOver } = await db
+    .from("items")
+    .select("id", { count: "exact", head: true })
+    .eq("planned_for", planTestDay);
+  check("cleanup removed the test day's todos", (leftOver ?? 0) === 0, `${leftOver ?? "?"} left`);
+
   // --- cleanup -------------------------------------------------------------
   await db.from("daily_reflections").delete().eq("day", testDay);
   await deleteGoal(habit.id);
@@ -223,6 +280,28 @@ async function main(): Promise<void> {
     "update_goal verifies the write and reports success:false when a value did not stick",
     /const mismatched = Object\.entries\(rest\)/.test(toolsSrc) &&
       /success: mismatched\.length === 0/.test(toolsSrc)
+  );
+
+  // The capabilities added on 2026-09-22, when the user asked for "more power". A capability
+  // disappears SILENTLY in exactly one place — the tool contract: a description with no handler
+  // throws on the turn, a handler with no description is invisible to the model, and a FIELD the
+  // library supports but the schema omits is the update_goal bug that started all of this.
+  for (const name of [
+    "update_milestone",
+    "delete_milestone",
+    "log_streak_day",
+    "get_overview",
+    "ensure_streak_todos",
+  ]) {
+    check(
+      `tool "${name}" has a schema AND a handler`,
+      toolsSrc.includes(`name: "${name}"`) && toolsSrc.includes(`case "${name}": {`)
+    );
+  }
+  check(
+    "update_item can RESCHEDULE and link a goal (fields the library always had)",
+    toolsSrc.includes("planned_for: {") && toolsSrc.includes("goal_id: {"),
+    "planned_for/goal_id are missing from the update_item schema"
   );
 
   console.log(`\n${checks - failures}/${checks} checks passed`);

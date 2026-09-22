@@ -296,6 +296,49 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
   });
 }
 
+/**
+ * Give every active STREAK a todo for a given day.
+ *
+ * Requested 2026-09-22: "every time i plan my day with NOVA, i want a todo to be created for each
+ * streak". It lives here, as one function, because planning happens on MORE THAN ONE PATH — the day
+ * plan that gets applied, and tasks the model writes one at a time in the conversation — and a habit
+ * that is on the list only when the model happened to remember it is a habit that gets forgotten.
+ * (That is not theory: the rows of the morning plan of 2026-09-22 carry no `dayplan` tag, so that
+ * plan did not come through applyPlan at all.)
+ *
+ * Idempotent through findDayTaskByTitle, which matches any non-archived status, so a re-plan — or a
+ * block the model already wrote with the same title — returns the existing row instead of a twin.
+ *
+ * The goal's own title is the todo title, so the same streak always reads the same on the list, and
+ * the todo carries the `goal_id`, which is what makes COMPLETING it record evidence (see updateItem
+ * in db.ts) and therefore advance the streak. Day order sits after the plan's blocks on purpose.
+ */
+export async function ensureHabitTodos(day: string): Promise<{ created: number; titles: string[] }> {
+  const created: string[] = [];
+  try {
+    const habits = (await getGoals("active")).filter((g) => g.kind === "habit");
+    for (const [index, habit] of habits.entries()) {
+      if (await findDayTaskByTitle(day, habit.title)) continue;
+      await createItem({
+        type: "todo",
+        title: habit.title,
+        content: `Streak — ${habit.title}`,
+        priority: 3,
+        due_date: day,
+        tags: ["dayplan", "habit"],
+        planned_for: day,
+        day_order: 100 + index,
+        required: true,
+        goal_id: habit.id,
+      });
+      created.push(habit.title);
+    }
+  } catch {
+    // one streak that cannot be written must not cost the rest of the day
+  }
+  return { created: created.length, titles: created };
+}
+
 export interface UpdateDayTaskInput {
   title?: string;
   planned_for?: string | null;

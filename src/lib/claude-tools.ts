@@ -16,7 +16,7 @@ import {
   type GoalKind,
   type EvidenceSource,
 } from "./goals";
-import { getHabitSummaries, habitLine } from "./habits";
+import { getHabitSummaries, habitLine, recordEvidence, syncHabitProgress } from "./habits";
 import {
   addDayTask,
   carryOver,
@@ -26,16 +26,25 @@ import {
   localDay,
   isDayString,
   getDay,
+  ensureHabitTodos,
 } from "./day";
 import {
   getMilestones,
   getMilestonesByGoal,
   createMilestone,
   toggleMilestone,
+  updateMilestone,
+  deleteMilestone,
   type Milestone,
 } from "./milestones";
-import { getReflection, upsertReflection, DEFAULT_CHECKLIST } from "./reflection";
+import {
+  getReflection,
+  getReflectionStreak,
+  upsertReflection,
+  DEFAULT_CHECKLIST,
+} from "./reflection";
 import { saveCheckin } from "./coach";
+import { getLifeStats } from "./journal";
 import {
   getList,
   addToList,
@@ -313,7 +322,11 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "update_item",
-      description: "Update an existing item by ID.",
+      description:
+        "Update an existing item by ID: retitle it, change its priority or status, RESCHEDULE it to " +
+        "another day (planned_for + planned_time), or link it to a goal or milestone. The planned_for " +
+        "day is what puts a todo on a day's list. Returns success:false when a field could not be " +
+        "changed — never tell the user a change is done unless this says success:true.",
       parameters: {
         type: "object",
         properties: {
@@ -325,6 +338,31 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           tags: { type: "array", items: { type: "string" } },
           due_date: { type: "string" },
           notification_time: { type: "string" },
+          planned_for: {
+            type: "string",
+            description:
+              "The local day a todo belongs to, 'YYYY-MM-DD'. THIS is what puts a task on a day's " +
+              "list, so use it to move a task to another day (with planned_time for its slot). Send " +
+              "an empty string to take it off the calendar.",
+          },
+          planned_time: {
+            type: "string",
+            description: "HH:MM slot inside planned_for, e.g. '17:00'.",
+          },
+          goal_id: {
+            type: "string",
+            description:
+              "Link the item to a goal (get the id from list_goals). An empty string clears the link.",
+          },
+          milestone_id: {
+            type: "string",
+            description:
+              "Link the item to a milestone (get the id from list_milestones). An empty string clears it.",
+          },
+          required: {
+            type: "boolean",
+            description: "Whether the day counts this task as required (default true).",
+          },
         },
         required: ["id"],
       },
@@ -912,6 +950,95 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "update_milestone",
+      description:
+        "Edit a milestone: rename it, change its target date, or move it in the order. Get the id from " +
+        "list_milestones first — it is identified by id alone, because rewriting the wrong step is worse " +
+        "than one extra call. Creating and completing a milestone existed; editing one did not.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "The milestone UUID from list_milestones." },
+          title: { type: "string", description: "The new title, when renaming." },
+          target_date: {
+            type: "string",
+            description: "New target day 'YYYY-MM-DD', or an empty string to clear it.",
+          },
+          position: { type: "number", description: "New order within its goal (0-based)." },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_milestone",
+      description:
+        "Delete a milestone — the only irreversible action in this tool set. Use it ONLY when the user has " +
+        "clearly asked for that step to be gone, and never for a milestone they have COMPLETED (a done " +
+        "milestone is a record of something they did). Identify it by id from list_milestones and say which " +
+        "one you removed.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "The milestone UUID from list_milestones." },
+        },
+        required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "log_streak_day",
+      description:
+        "Record that the user kept a STREAK on a given day, when nothing else proves it. Use this when they " +
+        "say they did it (including 'yesterday') and no task or reflection covers that day — a streak only " +
+        "moves on evidence, and 'I actually did it' IS evidence. The goal must already be a streak " +
+        "(kind=habit); use update_goal to convert it first if it is not.",
+      parameters: {
+        type: "object",
+        properties: {
+          goal: { type: "string", description: "The goal TITLE of the streak." },
+          day: { type: "string", description: "Local day 'YYYY-MM-DD'. Defaults to today." },
+          note: { type: "string", description: "Short note of what they said, for the record." },
+        },
+        required: ["goal"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_overview",
+      description:
+        "Read the user's real numbers: level and XP, tasks completed, the reflection streak, every streak with " +
+        "its current count, and what today looks like. Use it whenever they ask how they are doing, how a " +
+        "streak stands, or what is on today — instead of guessing and instead of asking them.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "ensure_streak_todos",
+      description:
+        "Make sure every active STREAK has a todo on a given day (default today). Call this whenever you " +
+        "plan someone's day in conversation — a streak only advances when its todo for the day is " +
+        "completed, so a streak without a todo is a streak that breaks by omission. Safe to call more " +
+        "than once: an existing todo for the same streak is never duplicated.",
+      parameters: {
+        type: "object",
+        properties: {
+          day: { type: "string", description: "Local day 'YYYY-MM-DD'. Defaults to today." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "save_reflection",
       description:
         "Save the user's evening reflection for today. Call this once a reflection conversation has covered what they wanted to say: it marks today's reflection COMPLETE, which advances their streak, and records the mood numerically so their mood history and stats stay accurate. Infer the mood from how they described the day rather than asking them to score it. Only pass what was actually said; empty values never overwrite what is already saved.",
@@ -1036,8 +1163,55 @@ export async function executeTool(
 
     case "update_item": {
       const { id, ...rest } = input as { id: string } & Record<string, unknown>;
-      const item = await updateItem(id, rest);
-      return JSON.stringify({ success: true, item });
+
+      // Same rule as update_goal, for the same reason. `planned_for`, `planned_time`, `goal_id` and
+      // `milestone_id` were ALL already supported by the library (UpdateItemInput) — the tool simply
+      // never offered them, so "move that to tomorrow" or "tie this to my reading goal" were things
+      // the assistant could not do, and a field it cannot write is a field it must not pretend to
+      // have written.
+      const WRITABLE = [
+        "type",
+        "title",
+        "content",
+        "priority",
+        "status",
+        "tags",
+        "due_date",
+        "notification_time",
+        "planned_for",
+        "planned_time",
+        "day_order",
+        "required",
+        "goal_id",
+        "milestone_id",
+      ];
+      const rejected = Object.keys(rest).filter((k) => !WRITABLE.includes(k));
+      if (rejected.length) {
+        return JSON.stringify({
+          success: false,
+          error: `update_item cannot change ${rejected.join(", ")}. Nothing was written.`,
+        });
+      }
+      // An empty string from the model means "clear it" — the schema cannot express null.
+      for (const k of ["planned_for", "planned_time", "goal_id", "milestone_id"]) {
+        if (rest[k] === "") rest[k] = null;
+      }
+
+      const item = await updateItem(id, rest as Parameters<typeof updateItem>[1]);
+
+      const mismatched = Object.entries(rest)
+        .filter(([k, v]) => {
+          const got = (item as unknown as Record<string, unknown>)[k];
+          return JSON.stringify(got ?? null) !== JSON.stringify(v ?? null);
+        })
+        .map(([k]) => k);
+      return JSON.stringify({
+        success: mismatched.length === 0,
+        ...(mismatched.length
+          ? { error: `these did not take the requested value: ${mismatched.join(", ")}` }
+          : {}),
+        item,
+      });
     }
 
     case "delete_item": {
@@ -1551,6 +1725,136 @@ export async function executeTool(
 
       const milestone = await toggleMilestone(id, done);
       return JSON.stringify({ success: true, milestone });
+    }
+
+    case "update_milestone": {
+      const id = input.id as string | undefined;
+      if (!id) return JSON.stringify({ error: "an id is required — call list_milestones first." });
+      const milestone = await updateMilestone(id, {
+        ...(input.title !== undefined ? { title: input.title as string } : {}),
+        ...(input.target_date !== undefined
+          ? { target_date: (input.target_date as string) || null }
+          : {}),
+        ...(input.position !== undefined ? { position: input.position as number } : {}),
+      });
+      return JSON.stringify({ success: true, milestone });
+    }
+
+    case "delete_milestone": {
+      // The one irreversible action in this tool set, so the title is read BEFORE the delete — the
+      // answer can name what went instead of reporting "done".
+      const id = input.id as string | undefined;
+      if (!id) return JSON.stringify({ error: "an id is required — call list_milestones first." });
+      const all = await getMilestones();
+      const found = all.find((m) => m.id === id);
+      if (!found) {
+        return JSON.stringify({ error: `no milestone with id "${id}". Call list_milestones.` });
+      }
+      await deleteMilestone(id);
+      return JSON.stringify({ success: true, removed: { id, title: found.title, done: found.done } });
+    }
+
+    case "log_streak_day": {
+      // A streak moves on evidence, and until now the ONLY evidence was a completed task or a
+      // reflection — so the most natural sentence in the world ("I did it yesterday") had nowhere to
+      // go. This records a manual day in the ledger and then reports the RECOMPUTED streak, so the
+      // answer carries the real number rather than an optimistic one.
+      const goalTitle = (input.goal as string | undefined)?.trim();
+      if (!goalTitle) {
+        return JSON.stringify({ error: "a goal title is required — call list_goals first." });
+      }
+      const goals = await getGoals();
+      const match =
+        goals.find((g) => g.title.toLowerCase() === goalTitle.toLowerCase()) ??
+        goals.find((g) => g.title.toLowerCase().includes(goalTitle.toLowerCase()));
+      if (!match) {
+        return JSON.stringify({
+          error: `No goal matching "${goalTitle}". Call list_goals to see the real titles.`,
+        });
+      }
+      if (match.kind !== "habit") {
+        return JSON.stringify({
+          success: false,
+          error: `"${match.title}" is not a streak (kind=${match.kind}) — a tree goal's number comes from its milestones. Convert it with update_goal first if the user wants a streak.`,
+        });
+      }
+      const day = (input.day as string | undefined)?.trim() || localDay();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        return JSON.stringify({ error: "day must be 'YYYY-MM-DD'." });
+      }
+      await recordEvidence({
+        goalId: match.id,
+        source: "manual",
+        sourceRef: ((input.note as string | undefined)?.trim() || "logged in chat").slice(0, 200),
+        day,
+      });
+      await syncHabitProgress(match.id);
+      const summaries = await getHabitSummaries([match.id]).catch(() => null);
+      const s = summaries?.get(match.id);
+      return JSON.stringify({
+        success: true,
+        goal: match.title,
+        day,
+        habit: s ? { streak: s.streak, total: s.total, line: habitLine(s) } : null,
+      });
+    }
+
+    case "get_overview": {
+      // Every number here already existed; there was simply no tool that could hand them back, so
+      // "how am I doing?" was answered from the conversation rather than from the data. Read-only,
+      // and best-effort like every other source.
+      const [life, reflectionStreak, activeGoals, day] = await Promise.all([
+        getLifeStats().catch(() => null),
+        getReflectionStreak().catch(() => 0),
+        getGoals("active").catch(() => []),
+        getDay().catch(() => null),
+      ]);
+      const habits = activeGoals.filter((g) => g.kind === "habit");
+      const summaries = habits.length
+        ? await getHabitSummaries(habits.map((g) => g.id)).catch(() => null)
+        : null;
+      const today = day?.today ?? [];
+      return JSON.stringify({
+        level: life?.level ?? null,
+        xp: life?.totalXp ?? null,
+        tasksCompleted: life?.tasksCompleted ?? null,
+        reflectionStreak,
+        streaks: habits.map((g) => {
+          const s = summaries?.get(g.id);
+          return {
+            goal: g.title,
+            streak: s?.streak ?? 0,
+            last30: s?.last30 ?? 0,
+            total: s?.total ?? 0,
+            keptToday: s?.lastDay === localDay(),
+          };
+        }),
+        today: {
+          planned: today.length,
+          done: today.filter((i) => i.status === "done").length,
+          open: today.filter((i) => i.status !== "done").map((i) => i.title),
+        },
+      });
+    }
+
+    case "ensure_streak_todos": {
+      // The same guarantee the day plan applies, made callable — because planning also happens by
+      // talking, and the rule has one home (day.ts) whichever path arrives.
+      const day = (input.day as string | undefined)?.trim() || localDay();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        return JSON.stringify({ error: "day must be 'YYYY-MM-DD'." });
+      }
+      const { created, titles } = await ensureHabitTodos(day);
+      return JSON.stringify({
+        success: true,
+        day,
+        created,
+        titles,
+        note:
+          created === 0
+            ? "every streak already has its todo for that day"
+            : "each new todo carries its goal, so completing it advances that streak",
+      });
     }
 
     case "save_reflection": {

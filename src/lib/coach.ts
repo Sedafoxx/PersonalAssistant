@@ -1035,13 +1035,42 @@ export async function planDay(day = localDay()): Promise<DayPlan> {
       .catch(() => ""),
   ]);
 
+  // A habit's number is a STREAK from its evidence ledger, not progress toward a target. Without
+  // this the planner saw "Morgens Sport machen [10]" and could only read it as 10 of some unknown
+  // total — the same integer-instead-of-a-streak confusion that made a kept habit look dead in
+  // list_goals. It also needs to know whether today is already proven, so it does not schedule a
+  // second time what the reflection already counted.
+  const habitIds = goals.filter((g) => g.kind === "habit").map((g) => g.id);
+  const habitSummaries = habitIds.length
+    ? await getHabitSummaries(habitIds).catch(() => null)
+    : null;
+
   const parts: string[] = [];
   parts.push(`Today: ${day} (${new Date(day + "T00:00:00").toLocaleDateString("en-US", { weekday: "long" })}).`);
   if (events.length) parts.push(`## Fixed calendar events today\n${events.join("\n")}`);
   else parts.push("## Fixed calendar events today\n(none)");
   if (goals.length)
     parts.push(
-      `## Active goals\n${goals.map((g) => `- ${g.title} [${g.progress}${g.target ? `/${g.target}` : ""}]`).join("\n")}`
+      `## Active goals\n${goals
+        .map((g) => {
+          if (g.kind !== "habit")
+            return `- ${g.title} [progress ${g.progress}${g.target ? `/${g.target}` : ""}]`;
+          const s = habitSummaries?.get(g.id);
+          return `- ${g.title} [STREAK ${s?.streak ?? 0} day(s)${
+            s?.lastDay === day ? ", already kept today" : ""
+          }]`;
+        })
+        .join("\n")}`
+    );
+  // Say what a streak IS, and what keeps it: the planner otherwise treats a habit like a project
+  // and either ignores it or proposes a milestone-style push.
+  if (habitIds.length)
+    parts.push(
+      "## Streaks\nA STREAK is a daily thing, not a project: it advances when its todo for today is " +
+        "completed or the evening reflection proves it, and it breaks on the first silent day. Priorities " +
+        "in a streak are reliability, not volume — a small block that happens every day beats a big one " +
+        "that happens once. Today's streaks also get a todo each; give each one a slot if it needs one " +
+        "(type 'habit'), and do not invent extra habit blocks for the same streak."
     );
   try {
     const msLines: string[] = [];
@@ -1206,6 +1235,27 @@ export async function applyPlan(input: ApplyPlanInput): Promise<{ events: number
         // skip
       }
     }
+  }
+
+  // --- every streak gets a todo, every time the day is planned --------------
+  //
+  // Requested 2026-09-22: "every time i plan my day with NOVA, i want a todo to be created for each
+  // streak". Deliberately NOT left to the model: a habit that is not on the list is a habit that
+  // gets forgotten, and the number only moves when the day's todo is completed — completing an item
+  // linked to a goal records task evidence (see updateItem in lib/db.ts), which is exactly what the
+  // streak counts. So this is the closed loop: plan the day → the streak has a todo → tick it → the
+  // streak advances.
+  //
+  // Idempotent through findDayTaskByTitle, which matches any non-archived status, so a re-plan (or a
+  // block the model already wrote under the same title) returns the existing row instead of a twin.
+  // The goal's own title is the todo title, so the same habit always reads the same in the list.
+  if (input.asTodos) {
+    // The rule itself lives in day.ts (ensureHabitTodos), so that it holds for EVERY planning path
+    // and not only for this one. Imported inside the function body, the same way this file pulls in
+    // milestones, to keep the module graph flat.
+    const { ensureHabitTodos } = await import("./day");
+    const streaks = await ensureHabitTodos(input.day).catch(() => ({ created: 0, titles: [] }));
+    todos += streaks.created;
   }
 
   return { events, todos };
