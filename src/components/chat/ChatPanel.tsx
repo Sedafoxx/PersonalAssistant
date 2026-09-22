@@ -131,13 +131,19 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
    * you were just in. No list in the UI needed.
    */
   const loadConversations = useCallback(
-    async (): Promise<{ id: string; updated_at: string }[]> => {
+    async (): Promise<{
+      rows: { id: string; updated_at: string }[];
+      activeId: string | null;
+    }> => {
       try {
         const res = await fetch("/api/conversations");
         const data = await res.json();
-        return Array.isArray(data?.conversations) ? data.conversations : [];
+        return {
+          rows: Array.isArray(data?.conversations) ? data.conversations : [],
+          activeId: typeof data?.activeId === "string" ? data.activeId : null,
+        };
       } catch {
-        return [];
+        return { rows: [], activeId: null };
       }
     },
     []
@@ -209,7 +215,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const rows = await loadConversations();
+      const { rows, activeId } = await loadConversations();
       if (cancelled) return;
       let wanted: string | null = null;
       try {
@@ -217,8 +223,17 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       } catch {
         wanted = null;
       }
+      // THE SERVER'S ACTIVE CONVERSATION WINS. That is what "the same conversation on every
+      // device" means, and it is the fix for the 2026-09-22 bug where this laptop opened
+      // yesterday's thread because yesterday's id was the one it happened to have stored.
+      //
+      // The local pointer is only a fallback for the case where the server has no pointer yet
+      // (a fresh install, or the app_state table not migrated yet), and `rows[0]` — the newest by
+      // activity — is the last resort. Note the ordering is deliberate and narrow: the pointer can
+      // no longer OUTVOTE the server, which is precisely what it used to do.
       const pick =
-        wanted && rows.some((c) => c.id === wanted) ? wanted : (rows[0]?.id ?? null);
+        activeId ??
+        (wanted && rows.some((c) => c.id === wanted) ? wanted : (rows[0]?.id ?? null));
       let prefilled = false;
       try {
         prefilled =

@@ -101,6 +101,59 @@ export async function touchConversation(id: string): Promise<void> {
 }
 
 /**
+ * WHICH conversation is current — the one fact every device must agree on.
+ *
+ * This is the piece that was missing until 2026-09-22: the address of a conversation lived on the
+ * server but the CHOICE of which one to open lived in `localStorage`, per browser. A device that
+ * had last opened yesterday's thread therefore kept opening yesterday's thread forever, while the
+ * other device talked in today's. A server-owned pointer is what makes "the same conversation on
+ * every device" true rather than merely well-addressed (migration 0035).
+ */
+const ACTIVE_KEY = "active_conversation";
+
+/**
+ * The active conversation, or null when there is none.
+ *
+ * Null is a real answer and the caller must handle it (the client then falls back to its own
+ * pointer): a fresh install has no pointer yet, and a pointer can outlive the conversation it
+ * names. So the id is verified against the table before it is returned — pointing a device at a
+ * conversation that no longer exists would be worse than admitting there is no answer.
+ */
+export async function getActiveConversationId(): Promise<string | null> {
+  try {
+    const db = createServiceClient();
+    const { data, error } = await db
+      .from("app_state")
+      .select("value")
+      .eq("key", ACTIVE_KEY)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    const id = (data as { value?: string } | null)?.value ?? null;
+    if (!id) return null;
+    return (await getConversation(id)) ? id : null;
+  } catch {
+    // A read failure must not be the reason a device opens nothing: the caller falls back.
+    return null;
+  }
+}
+
+/** Claim the pointer for this conversation. Best-effort: a failed claim must never cost a turn. */
+export async function setActiveConversation(id: string): Promise<void> {
+  try {
+    const db = createServiceClient();
+    const { error } = await db
+      .from("app_state")
+      .upsert(
+        { key: ACTIVE_KEY, value: id, updated_at: new Date().toISOString() },
+        { onConflict: "key" }
+      );
+    if (error) throw new Error(error.message);
+  } catch {
+    // non-fatal
+  }
+}
+
+/**
  * Title it from the first thing the USER said — once.
  *
  * Only the first turn titles a conversation, and only if the title is still empty: a

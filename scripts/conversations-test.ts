@@ -10,8 +10,10 @@ import { createServiceClient } from "../src/lib/supabase";
 import { logChatMessages, getConversationTurns } from "../src/lib/chat-log";
 import {
   createConversation,
+  getActiveConversationId,
   getConversation,
   listConversations,
+  setActiveConversation,
   setTitleIfEmpty,
   touchConversation,
   conversationLabel,
@@ -123,11 +125,56 @@ async function main(): Promise<void> {
     `${orphanCount ?? "?"} row(s) with no conversation_id`
   );
 
+  // --- the active conversation: the one fact every device must agree on -----
+  //
+  // (2026-09-22) Migration 0031 made the ADDRESS of a conversation server-owned, but the CHOICE of
+  // which one to open was still made from a browser-local pointer — so a device that had last
+  // opened yesterday's thread kept opening yesterday's thread, day after day, while the phone
+  // talked in today's. This pointer is what makes the requirement true, so it is checked here:
+  // who owns it, what happens when it names something that is gone, and that the last writer wins.
+  //
+  // It is a SINGLE ROW shared by the whole app, so this test snapshots it and puts it back — a test
+  // that left the pointer on its own temporary conversation would make the real app open that
+  // conversation next time the user loaded the page.
+  const pointerBefore = await getActiveConversationId();
+
+  await setActiveConversation(conversation.id);
+  check(
+    "the server names the current conversation",
+    (await getActiveConversationId()) === conversation.id
+  );
+
+  await setActiveConversation(ABSENT);
+  check(
+    "a pointer naming a conversation that is gone resolves to null (the client then falls back)",
+    (await getActiveConversationId()) === null
+  );
+
+  await setActiveConversation(conversation.id);
+  check(
+    "the last writer wins",
+    (await getActiveConversationId()) === conversation.id
+  );
+
   // --- cleanup -------------------------------------------------------------
   await db.from("chat_messages").delete().eq("conversation_id", conversation.id);
   await db.from("conversations").delete().eq("id", conversation.id);
   const gone = await getConversation(conversation.id);
   check("cleanup removed the test conversation", gone === null);
+
+  // The conversation that pointer now names no longer exists, which is the second half of the
+  // verification above — and the reason the ordering matters.
+  check(
+    "deleting the conversation makes the pointer resolve to null, not to a ghost",
+    (await getActiveConversationId()) === null
+  );
+
+  if (pointerBefore) await setActiveConversation(pointerBefore);
+  check(
+    "the pointer this test borrowed is put back",
+    (await getActiveConversationId()) === pointerBefore,
+    `expected ${pointerBefore ?? "(none)"}, got ${await getActiveConversationId()}`
+  );
 
   console.log(`\n${checks - failures}/${checks} checks passed`);
   if (failures > 0) process.exitCode = 1;

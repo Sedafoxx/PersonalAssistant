@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { runAssistant } from "@/lib/chat";
 import { buildAssistantContext, extractMemories } from "@/lib/coach";
 import { logChatMessages, getThread, getConversationTurns } from "@/lib/chat-log";
-import { createConversation, getConversation as getConversationMeta, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
+import { createConversation, getConversation as getConversationMeta, setActiveConversation, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
 
 // Chat contract: POST { message: string, conversation_id?: string, client_id?: string }.
 //
@@ -36,6 +36,12 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+
+  // Claim the pointer: THIS is the conversation the user is in now, so every other device opens
+  // it instead of whatever thread that device happened to leave behind. Done before the stream so
+  // a turn that dies half-way still leaves the pointer correct — and harmless if it fails, because
+  // setActiveConversation is best-effort and the id also travels back in a header.
+  await setActiveConversation(conversationId);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
