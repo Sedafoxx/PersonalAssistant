@@ -22,6 +22,7 @@
     "habits:classify": "node --env-file=.env.local --import tsx scripts/classify-habits.ts",
     "memory:retire": "node --env-file=.env.local --import tsx scripts/retire-facts.ts",
     "memory:duplicates": "node --env-file=.env.local --import tsx scripts/memory-duplicates.ts",
+    "memory:merge": "node --env-file=.env.local --import tsx scripts/merge-memory-slots.ts",
     "db:backup:cloud": "node --env-file=.env.local scripts/db-backup.mjs --cloud",
     "db:restore:cloud": "node --env-file=.env.local scripts/db-backup.mjs --restore --cloud",
     "suggestions": "node --env-file=.env.local scripts/suggestions.mjs",
