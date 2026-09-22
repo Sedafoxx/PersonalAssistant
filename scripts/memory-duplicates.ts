@@ -17,6 +17,18 @@
 // Run: npm run memory:duplicates                 (within-topic pairs, the usual case)
 //      npm run memory:duplicates -- --cross      (also across topics — noisier)
 //      npm run memory:duplicates -- --threshold=0.75 --limit=40
+//      npm run memory:duplicates -- --norm       (what a STRICTER key_norm would collide)
+//
+// WHY --norm EXISTS: the cosine scan measures MEANING, so it reports pairs like
+// "frozen_mixed_vegetables" = "in stock" / "frozen mixed vegetables" = "in stock". Those are not
+// a judgment call — they are one slot with the separator spelled differently, and the unique
+// partial index memory_facts_active_key (topic_id, key_norm) should have made the second one
+// impossible. It did not, because key_norm is only lower(btrim(key)): it folds case and
+// surrounding whitespace, and nothing else. So --norm applies the norm the index WOULD need
+// (umlauts expanded, every run of non-alphanumerics collapsed to one underscore) and prints the
+// live facts that collapse onto each other. That is the exact set that has to be merged before
+// the index could be rebuilt, and it is the answer to "is tightening key_norm worth a migration,
+// or is it three rows?".
 import { createServiceClient } from "../src/lib/supabase";
 
 const args = process.argv.slice(2);
@@ -25,6 +37,7 @@ const flagValue = (name: string, fallback: number): number => {
   return hit ? Number(hit.split("=")[1]) : fallback;
 };
 const CROSS = args.includes("--cross");
+const NORM_ONLY = args.includes("--norm");
 const THRESHOLD = flagValue("threshold", 0.82);
 const LIMIT = flagValue("limit", 30);
 
@@ -93,8 +106,86 @@ function keysLookAlike(a: string, b: string): boolean {
 
 const one = (s: string, n = 70) => s.replace(/\s+/g, " ").slice(0, n);
 
+/**
+ * The norm `key_norm` WOULD need to catch separator variants: umlauts expanded to their ASCII
+ * spelling (so "nächstes_gericht" and "naechstes_gericht" agree) and every run of anything that
+ * is not a letter or a digit collapsed to a single underscore.
+ */
+function strictNorm(key: string): string {
+  return key
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/**
+ * --norm: read-only. Groups the live facts by strictNorm and prints the groups that already
+ * collide. The unique index is per (topic_id, key_norm), so that is the scope here; a duplicate
+ * ACROSS topics is a different, semantic problem and belongs to the cosine scan.
+ */
+async function normReport(db: ReturnType<typeof createServiceClient>): Promise<void> {
+  const { data: topicRows } = await db.from("memory_topics").select("id,title");
+  const titleOf = new Map(
+    ((topicRows ?? []) as { id: string; title: string }[]).map((t) => [t.id, t.title])
+  );
+
+  const { data, error } = await db
+    .from("memory_facts")
+    .select("id,topic_id,key,value,kind,pinned")
+    .eq("status", "active");
+  if (error) throw new Error(error.message);
+  const facts = (data ?? []) as Omit<Fact, "embedding">[];
+
+  console.log(`key_norm today is lower(btrim(key)) — ${facts.length} active fact(s).`);
+  console.log("Groups that would collide under the stricter norm (umlauts expanded, separators folded):\n");
+
+  const groups = new Map<string, Omit<Fact, "embedding">[]>();
+  for (const f of facts) {
+    const bucket = `${f.topic_id}|${strictNorm(f.key)}`;
+    const list = groups.get(bucket);
+    if (list) list.push(f);
+    else groups.set(bucket, [f]);
+  }
+
+  const collisions = [...groups.values()].filter((g) => g.length > 1);
+  let sameValue = 0;
+  let needsHuman = 0;
+  for (const g of collisions) {
+    const distinct = new Set(g.map((f) => f.value.trim().toLowerCase()));
+    const identical = distinct.size === 1;
+    if (identical) sameValue++;
+    else needsHuman++;
+    console.log(`  ${titleOf.get(g[0].topic_id)}`);
+    console.log(`    one slot: ${strictNorm(g[0].key)}`);
+    for (const f of g) {
+      console.log(
+        `      ${f.key} [${f.kind}${f.pinned ? ", pinned" : ""}] = ${one(f.value)}` +
+          (f.pinned ? "   <- pinned, never the loser" : "")
+      );
+    }
+    console.log(
+      `    ${identical ? "same value — mechanically mergeable" : "DIFFERENT values — a human picks the survivor"}\n`
+    );
+  }
+
+  const involved = collisions.reduce((n, g) => n + g.length, 0);
+  console.log(
+    `${collisions.length} colliding group(s) over ${involved} fact(s): ${sameValue} with the same value, ` +
+      `${needsHuman} needing a human decision.`
+  );
+  console.log("No writes. Merge these first; only then could the unique index move to the stricter norm.");
+}
+
 async function main(): Promise<void> {
   const db = createServiceClient();
+  if (NORM_ONLY) {
+    await normReport(db);
+    return;
+  }
   console.log(
     `duplicate-slot scan — threshold ${THRESHOLD}, ${CROSS ? "within AND across topics" : "within topics"}\n`
   );
