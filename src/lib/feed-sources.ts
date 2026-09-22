@@ -503,8 +503,34 @@ interface SpotifyToken {
 
 export interface PodcastSearch {
   candidates: Candidate[];
-  // Which path actually ran, so the caller/report can say so.
-  source: "spotify" | "itunes";
+  // Which path actually ran, so the caller/report can say so. "none" means Spotify was not usable
+  // and this run has NO podcast episodes — reported rather than quietly filled from a source whose
+  // links the user cannot play.
+  source: "spotify" | "none";
+}
+
+/**
+ * Is this link an Apple Podcasts episode?
+ *
+ * Checked at the pool's door as well as at the source, for two reasons. The source layer used to
+ * fall back to the keyless iTunes search whenever the Spotify token was refused — so Apple rows
+ * appeared exactly when the feed looked healthiest — and a STORED url outlives any source list, so
+ * the rule has to hold somewhere the source cannot escape it. The user cannot listen to these:
+ * "remove those, i cannot listen to them". Pure and exported so the rule is checkable with no
+ * database and no model call.
+ */
+export function isApplePodcastUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host === "podcasts.apple.com" ||
+      host.endsWith(".podcasts.apple.com") ||
+      host === "itunes.apple.com"
+    );
+  } catch {
+    // A URL that cannot be parsed is not provably Apple; the validator rejects it on its own terms.
+    return false;
+  }
 }
 
 /** The episode id inside a Spotify episode link, or null. Pure. */
@@ -626,43 +652,15 @@ async function spotifyEpisodes(query: string, token: string): Promise<Candidate[
   }
 }
 
-async function itunesEpisodes(query: string): Promise<Candidate[]> {
-  try {
-    const res = await fetch(
-      `https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&term=${encodeURIComponent(query)}&limit=5`
-    );
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      results?: {
-        trackName?: string;
-        collectionName?: string;
-        trackViewUrl?: string;
-        trackTimeMillis?: number;
-        releaseDate?: string;
-        description?: string;
-        artworkUrl600?: string;
-      }[];
-    };
-    return (data.results ?? [])
-      .filter((e) => e.trackViewUrl && e.trackName)
-      .map((e) => ({
-        url: canonicalUrl(String(e.trackViewUrl)),
-        kind: "podcast" as const,
-        platform: "apple",
-        title: clean(e.trackName),
-        creator: e.collectionName ? clean(e.collectionName) : null,
-        summary: e.description ? clean(e.description, 300) : null,
-        published_at: isoDate(e.releaseDate),
-        duration_seconds:
-          typeof e.trackTimeMillis === "number"
-            ? Math.round(e.trackTimeMillis / 1000)
-            : null,
-        image_url: e.artworkUrl600 ? String(e.artworkUrl600) : null,
-      }));
-  } catch {
-    return [];
-  }
-}
+// The Apple (iTunes) episode search that used to live here is DELETED, not disabled.
+//
+// It was the keyless fallback for podcasts, and it is why the feed showed Apple Podcasts links:
+// whenever SPOTIFY_CLIENT_ID/SECRET were missing or the token was refused, every podcast row came
+// from it. A fallback that fires precisely when the configured source is unavailable means the
+// broken case is the one the user actually sees — and these links are unplayable for him
+// ("remove those, i cannot listen to them"). Deleting the function is the difference between "no
+// podcasts that day" and "podcasts you cannot open"; isApplePodcastUrl() in this file keeps the
+// ones already stored from resurfacing too.
 
 // Is the Spotify path actually usable right now?
 //
@@ -686,7 +684,7 @@ export async function spotifyStatus(): Promise<{
     return {
       configured: false,
       token: "skipped",
-      detail: `${missing} not set — podcasts come from keyless Apple (iTunes)`,
+      detail: `${missing} not set — no podcast episodes will be added (the Apple fallback is gone)`,
     };
   }
   try {
@@ -702,7 +700,7 @@ export async function spotifyStatus(): Promise<{
       return {
         configured: true,
         token: "failed",
-        detail: `keys set but the token request returned HTTP ${res.status} — falling back to Apple`,
+        detail: `keys set but the token request returned HTTP ${res.status} — no podcast episodes this run`,
       };
     }
     const data = (await res.json()) as SpotifyToken;
@@ -723,12 +721,12 @@ export async function spotifyStatus(): Promise<{
     return {
       configured: true,
       token: "failed",
-      detail: "keys set but the token request could not be completed — falling back to Apple",
+      detail: "keys set but the token request could not be completed — no podcast episodes this run",
     };
   }
 }
 
-// Spotify when configured, keyless iTunes otherwise. Reports which one ran.
+// Spotify, or NOTHING. There is no second podcast source any more.
 //
 // The user's search phrase IS this source's only filter — deliberately. Ingest
 // does not pass through a word gate any more (see the note where the old one used
@@ -738,11 +736,16 @@ export async function spotifyStatus(): Promise<{
 // these — which is exactly what the "relevance smell" NOTE in feed-test watches.
 export async function searchPodcasts(query: string): Promise<PodcastSearch> {
   const token = await spotifyToken();
-  if (token) {
-    const episodes = await spotifyEpisodes(query, token);
-    return { candidates: episodes, source: "spotify" };
+  if (!token) {
+    // Say it out loud. A source that returned nothing must not look like a source that found
+    // nothing — the same distinction spotifyStatus() exists to make, and the reason "no podcasts
+    // today" now has a line in the log instead of a quiet substitution.
+    console.log(
+      "  [feed] podcasts: no Spotify token — skipping podcasts this run (there is no Apple fallback)"
+    );
+    return { candidates: [], source: "none" };
   }
-  return { candidates: await itunesEpisodes(query), source: "itunes" };
+  return { candidates: await spotifyEpisodes(query, token), source: "spotify" };
 }
 
 // --- AI news (all keyless) --------------------------------------------------

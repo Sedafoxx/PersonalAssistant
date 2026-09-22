@@ -23,6 +23,8 @@
     "memory:retire": "node --env-file=.env.local --import tsx scripts/retire-facts.ts",
     "memory:duplicates": "node --env-file=.env.local --import tsx scripts/memory-duplicates.ts",
     "memory:audit": "node --env-file=.env.local --import tsx scripts/memory-audit.ts",
+    "feed:apple:retire": "node --env-file=.env.local --import tsx scripts/retire-apple-podcasts.ts",
+    "feed:rules:test": "node --env-file=.env.local --import tsx scripts/feed-rules-test.ts",
     "memory:merge": "node --env-file=.env.local --import tsx scripts/merge-memory-slots.ts",
     "memory:hygiene:test": "node --env-file=.env.local --import tsx scripts/memory-hygiene-test.ts",
     "db:backup:cloud": "node --env-file=.env.local scripts/db-backup.mjs --cloud",

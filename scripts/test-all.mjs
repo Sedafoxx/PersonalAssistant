@@ -33,6 +33,7 @@ const TESTS = [
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
   { file: "memory-slots-test.ts", tier: "cheap", what: "the slot vocabulary the extractor reuses (topics + matching keys)" },
   { file: "memory-hygiene-test.ts", tier: "cheap", what: "one slot per truth, and nothing durable that is really about now" },
+  { file: "feed-rules-test.ts", tier: "cheap", what: "Apple links are refused, and a tap is translated before the ranker sees it" },
   { file: "db-backup-test.ts", tier: "cheap", what: "the backup restores a destroyed row and never overwrites a newer one" },
   { file: "conversations-test.ts", tier: "cheap", what: "a conversation is found by its id alone, so a chat follows you between devices" },
   { file: "same-checkmark-test.ts", tier: "cheap", what: "one item, one checkmark: both views write one field, resolution stays separate" },

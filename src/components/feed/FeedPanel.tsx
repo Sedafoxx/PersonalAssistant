@@ -439,7 +439,7 @@ export function FeedPanel() {
                       <li key={r.item.id}>
                         <FeedCard
                           ranked={r}
-                          onSave={() => send(r.item.id, "save")}
+                          onDone={() => send(r.item.id, "done")}
                           onDismiss={() => send(r.item.id, "not_for_me")}
                         />
                       </li>
@@ -470,7 +470,7 @@ export function FeedPanel() {
               <li key={r.item.id}>
                 <FeedCard
                   ranked={r}
-                  onSave={() => send(r.item.id, "save")}
+                  onDone={() => send(r.item.id, "done")}
                   onDismiss={() => send(r.item.id, "not_for_me")}
                 />
               </li>
@@ -492,38 +492,11 @@ export function FeedPanel() {
         </section>
 
         {/* Saved — finite on purpose. */}
-        {view && view.saved.length > 0 && (
-          <section>
-            <h3 className="text-[11px] uppercase tracking-wide text-gray-500 px-1 mb-2">
-              Saved
-            </h3>
-            <ul className="space-y-1.5">
-              {view.saved.map((item) => (
-                <li
-                  key={item.id}
-                  className="bg-[#1a1a1a] border border-white/10 rounded-xl px-3 py-2.5 flex items-center gap-3"
-                >
-                  <div className="flex-1 min-w-0">
-                    <span className="block text-sm text-gray-200 truncate">
-                      {item.title}
-                    </span>
-                    <span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-400">
-                      {chipLabel(item)}
-                    </span>
-                  </div>
-                  {/* Opens in the YouTube/Spotify APP on Android, in the browser
-                      everywhere else — see SmartLink. */}
-                  <SmartLink
-                    href={item.url}
-                    className="flex-shrink-0 h-9 px-3 flex items-center rounded-lg bg-white/5 text-gray-300 text-xs font-medium hover:bg-white/10 transition-colors"
-                  >
-                    Open
-                  </SmartLink>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {/* The "Saved" list is GONE, along with the Save button that filled it: he never wanted to
+            file things for later, he wanted to mark what he had FINISHED ("what does Save mean
+            here? i dont need that"). Nothing was deleted to do it — those rows still carry status
+            'saved' in the database and /api/feed still returns them; the screen that asked him to
+            maintain them is simply no longer rendered. */}
 
         {/* What I think you are into — quiet, and removable in one tap. */}
         {view && view.interests.length > 0 && (
@@ -591,11 +564,11 @@ export function FeedPanel() {
  */
 function FeedCard({
   ranked,
-  onSave,
+  onDone,
   onDismiss,
 }: {
   ranked: RankedItem;
-  onSave: () => void;
+  onDone: () => void;
   onDismiss: () => void;
 }) {
   const { item, reason, bucket, score } = ranked;
@@ -747,11 +720,16 @@ function FeedCard({
             {reading ? "Hide" : "About"}
           </button>
         )}
+        {/* DONE is the one-tap "I used this and it was worth it". It records the answer
+            permanently in feed_feedback, and the ranker reads it as the strongest positive signal
+            it has ("finished it and liked it"). It replaces Save, which asked him to file something
+            for later when the only thing he ever wanted to say was "I listened to it" — and there
+            is no saved list on screen to file it into. */}
         <button
-          onClick={onSave}
+          onClick={onDone}
           className="h-10 px-3 rounded-lg bg-indigo-600/20 text-indigo-200 border border-indigo-500/30 text-xs font-medium hover:bg-indigo-600/30 transition-colors"
         >
-          Save
+          Done
         </button>
         <button
           onClick={onDismiss}

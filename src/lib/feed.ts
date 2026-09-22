@@ -35,6 +35,7 @@ import {
   isNewsPlatform,
   type Candidate as SourceCandidate,
   type ItemKind,
+  isApplePodcastUrl,
 } from "./feed-sources";
 
 // --- types ------------------------------------------------------------------
@@ -1188,6 +1189,14 @@ export async function saveCandidates(
     const url = canonicalUrl(item.candidate.url);
     const key = url.toLowerCase();
     if (!url || seen.has(key)) continue;
+    // A podcast he cannot play never enters the pool. Enforced at the write path as well as in the
+    // source, because a source can be reconfigured while a stored row cannot be un-stored — the
+    // Apple rows already in the table are the proof. Logged, not silent: this is a decision, and a
+    // decision that leaves no trace is indistinguishable from a bug.
+    if (isApplePodcastUrl(url)) {
+      console.log(`  [feed] not stored: Apple Podcasts link (unplayable for this user) — ${url}`);
+      continue;
+    }
     seen.add(key);
     item.candidate.url = url;
     unique.push(item);
@@ -1655,6 +1664,26 @@ function candidateBlock(items: FeedItem[], interestText: Map<string, string>): s
     .join("");
 }
 
+/**
+ * How a one-tap answer is described to the ranker.
+ *
+ * The WORDING IS THE ALGORITHM: this string is the only place the model learns what the user meant
+ * by a tap, so "done" has to read as a completed, enjoyed item rather than as the bare token. Pure
+ * and exported so the wording can be checked without a model call.
+ */
+export function feedbackLabel(signal: string): string {
+  switch (signal) {
+    case "done":
+      return "finished it and liked it";
+    case "save":
+      return "saved for later";
+    case "not_for_me":
+      return "not for me";
+    default:
+      return signal;
+  }
+}
+
 // What the user has already answered, so the model can avoid recommending the
 // same thing again — and, just as importantly, so a "not for me" is remembered.
 async function feedbackBlock(): Promise<string> {
@@ -1677,10 +1706,17 @@ async function feedbackBlock(): Promise<string> {
       }
     }
     const lines = rows.map((r) => {
-      const label = r.signal === "not_for_me" ? "not for me" : r.signal;
-      return `- [${label}] ${r.item_id ? titles.get(r.item_id) ?? r.item_id : "(unknown)"}`;
+      return `- [${feedbackLabel(r.signal)}] ${r.item_id ? titles.get(r.item_id) ?? r.item_id : "(unknown)"}`;
     });
-    return `## The user's history\n${lines.join("\n")}`;
+    return (
+      "## What the user has already answered\n" +
+      "`finished it and liked it` is the STRONGEST positive signal available here: he read or\n" +
+      "listened to the whole thing and it was worth his time, so prefer more of that kind — same\n" +
+      "subject, same depth, same kind of source. `saved for later` is interest WITHOUT proof he\n" +
+      "used it, so treat it as weaker. `not for me` means never show that item again, nor another\n" +
+      "one matching it in shape or subject.\n" +
+      lines.join("\n")
+    );
   } catch {
     // No history is a valid state: the model ranks on the rubric alone.
     return "";
