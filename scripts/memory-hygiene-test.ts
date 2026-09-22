@@ -1,0 +1,207 @@
+// The two memory invariants that the 2026-09-22 cleanup kept repairing BY HAND, so that the next
+// session is TOLD when they break instead of having to rediscover them.
+//
+// 1. NOTHING CLAIMED AS `durable` IS REALLY ABOUT NOW. The extractor typed plans as durable
+//    ("täglich geplant, heute offen", next_dish = "Linsen-Dal"), and a durable fact never ages, so
+//    it came back as current truth — the same defect as the garlic failure of 2026-09-20. inferKind
+//    is the floor now, and these checks lock BOTH directions, including the false positive that
+//    would make the floor untrustworthy: "morgen-workout" is the name of a routine, not a plan for
+//    tomorrow, so a time word in a KEY must not count as evidence.
+//
+// 2. ONE SLOT PER TRUTH. key_norm is lower(btrim(key)), so "frozen mixed vegetables" and
+//    "frozen_mixed_vegetables" were two LIVE slots for one truth and the unique partial index could
+//    not see it. The merge fixed 12 groups; this is the RATCHET — it fails when a new one appears,
+//    instead of being a report a human has to remember to run.
+//
+// The allowlist is what a human deliberately left, with the reason. Anything else colliding fails.
+//
+// Run: npm run memory:hygiene:test
+import { createServiceClient } from "../src/lib/supabase";
+import { defaultVerifyAfter, inferKind, looksTransient } from "../src/lib/memory";
+
+let pass = 0;
+let fail = 0;
+
+function check(name: string, ok: boolean, detail = ""): void {
+  if (ok) {
+    pass++;
+    console.log(`  PASS  ${name}`);
+  } else {
+    fail++;
+    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+/**
+ * The norm the index WOULD need: umlauts expanded, every run of non-alphanumerics collapsed to one
+ * underscore. Deliberately a copy of strictNorm() in scripts/memory-duplicates.ts — a test that
+ * imports the measurement it is checking can pass while both are wrong.
+ */
+function strictNorm(key: string): string {
+  return key
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/** Pairs a human decided to leave alone. Adding to this list is a DECISION, not a fix. */
+const ALLOWED: { topic: string; norm: string; why: string }[] = [
+  {
+    topic: "Projekte",
+    norm: "jakob_app",
+    why: "an undated appointment against a durable identity — needs a human who knows whether it happened",
+  },
+  {
+    topic: "Küche & Vorräte",
+    norm: "curry_gewuerzmischung",
+    why: "the two values contradict and neither carries a date — merge after the pantry is checked",
+  },
+];
+
+function testKindFloor(): void {
+  console.log("1. the kind floor (inferKind / looksTransient)");
+
+  // The cases that caused the damage: every one of these was written as `durable`.
+  const mustBeState: [string, string][] = [
+    ["morning workout", "täglich geplant, heute offen"],
+    ["essen_mitnehmen", "heute geplant"],
+    ["jakob-app", "webcoden um 18:00"],
+    ["next_dish", "Linsen-Dal"],
+    ["viktoria_gespräch", "Heute hat Viktoria sich viel Zeit genommen"],
+    ["reste", "hat Tofu-Curry und Basmati vom 15.09. im Kühlschrank"],
+    ["frisches_gemüse", "unklar, Karotten und Paprika standen mal auf kaufen"],
+    ["soja-joghurt", "auf Einkaufsliste"],
+    ["abendreflexion", "tägliche Abendreflexion, geplant gegen 21:30"],
+    ["aktuelles_buch", "Secure, 10 Seiten pro Tag"],
+    ["ki-plan-slot", "17:00"],
+  ];
+  for (const [key, value] of mustBeState) {
+    check(
+      `durable is downgraded: ${key}`,
+      inferKind(key, value, "durable") === "state",
+      `got ${inferKind(key, value, "durable")} for "${value}"`
+    );
+  }
+
+  // The other direction matters just as much: a floor that demotes routines is a floor nobody
+  // trusts, and "morgen-workout" is exactly the trap (a time word inside a slot NAME).
+  const mustStayDurable: [string, string][] = [
+    ["morgen-workout", "täglich"],
+    ["morning_workout", "macht morgens Workout als tägliche Gewohnheit"],
+    ["kochstil", "kocht asiatisch-orientiert"],
+    ["pharmagruppe_mittagessen", "gehört zur Pharmagruppe bei der Arbeit und isst regelmäßig mit ihnen"],
+    ["frozen_mixed_vegetables", "in stock"],
+    ["peanut_butter", "nicht gewünscht"],
+    ["leadership_role", "step-by-step plan active, 5 steps"],
+    ["oliven", "vorhanden"],
+  ];
+  for (const [key, value] of mustStayDurable) {
+    check(
+      `durable survives: ${key}`,
+      inferKind(key, value, "durable") === "durable",
+      `got ${inferKind(key, value, "durable")} for "${value}"`
+    );
+  }
+
+  // state and derived are not second-guessed.
+  check("state passes through", inferKind("next_dish", "Linsen-Dal", "state") === "state");
+  check("derived passes through", inferKind("muster", "heute war zäh", "derived") === "derived");
+  check("the default claim is durable", inferKind("kochstil", "kocht asiatisch-orientiert") === "durable");
+  check("an empty value is not transient", looksTransient("wohnort", "") === false);
+
+  // WHY the floor matters, asserted directly: this is the difference between a plan that ages and a
+  // plan that lies. The garlic failure was a durable fact with no re-check date.
+  const asState = inferKind("next_dish", "Linsen-Dal", "durable") === "state" ? "state" : "durable";
+  check(
+    "a plan gets a re-check date once it is state",
+    defaultVerifyAfter("Küche & Vorräte", asState) !== null
+  );
+  check(
+    "…and none at all while it is durable",
+    defaultVerifyAfter("Küche & Vorräte", "durable") === null
+  );
+}
+
+interface Fact {
+  topic_id: string;
+  key: string;
+  value: string;
+  kind: string;
+}
+
+async function testOneSlotPerTruth(): Promise<void> {
+  console.log("\n2. one slot per truth (the strict-norm ratchet)");
+  const db = createServiceClient();
+
+  const { data: topicRows, error: tErr } = await db.from("memory_topics").select("id,title");
+  if (tErr) throw new Error(tErr.message);
+  const titleOf = new Map(
+    ((topicRows ?? []) as { id: string; title: string }[]).map((t) => [t.id, t.title])
+  );
+
+  const { data, error } = await db
+    .from("memory_facts")
+    .select("topic_id,key,value,kind")
+    .eq("status", "active");
+  if (error) throw new Error(error.message);
+  const facts = (data ?? []) as Fact[];
+
+  const groups = new Map<string, Fact[]>();
+  for (const f of facts) {
+    const bucket = `${f.topic_id}|${strictNorm(f.key)}`;
+    const list = groups.get(bucket);
+    if (list) list.push(f);
+    else groups.set(bucket, [f]);
+  }
+
+  const allowedKeys = new Set(ALLOWED.map((a) => `${a.topic}|${a.norm}`));
+  const collisions = [...groups.values()].filter((g) => g.length > 1);
+  const unexpected: Fact[][] = [];
+
+  for (const g of collisions) {
+    const topic = titleOf.get(g[0].topic_id) ?? "?";
+    const norm = strictNorm(g[0].key);
+    const known = ALLOWED.find((a) => a.topic === topic && a.norm === norm);
+    const keys = g.map((f) => `"${f.key}" = ${f.value.slice(0, 40)}`).join("  vs  ");
+    if (known) {
+      check(`allowlisted: ${topic} › ${norm}`, true);
+      console.log(`          (${known.why})`);
+    } else {
+      unexpected.push(g);
+      check(`NEW collision: ${topic} › ${norm}`, false, keys);
+    }
+  }
+
+  check(
+    `${facts.length} active fact(s), ${collisions.length} collision group(s), all accounted for`,
+    unexpected.length === 0,
+    unexpected.length ? `${unexpected.length} new group(s) — merge them (npm run memory:duplicates -- --norm)` : ""
+  );
+
+  // A stale entry in ALLOWED is also a defect: it hides nothing while it sits there, but it stops
+  // being a decision and becomes furniture. Failing on it keeps the list honest.
+  for (const a of ALLOWED) {
+    const stillThere = collisions.some(
+      (g) => titleOf.get(g[0].topic_id) === a.topic && strictNorm(g[0].key) === a.norm
+    );
+    check(`allowlist entry is still real: ${a.topic} › ${a.norm}`, stillThere);
+  }
+  check(`the allowlist is ${ALLOWED.length} entries (2 known, both reported)`, ALLOWED.length === 2);
+}
+
+async function main(): Promise<void> {
+  console.log("memory hygiene\n");
+  testKindFloor();
+  await testOneSlotPerTruth();
+  console.log(`\n${pass} pass / ${fail} fail`);
+  if (fail) process.exitCode = 1;
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

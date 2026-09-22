@@ -67,6 +67,93 @@ export function isStale(fact: { verify_after?: string | null }, now = Date.now()
 }
 
 /**
+ * The EVIDENCE that a value is about NOW rather than about how things are.
+ *
+ * Why this exists (2026-09-22): the extractor typed PLANS as `durable` — "täglich geplant, heute
+ * offen", "heute geplant", "webcoden um 18:00", next_dish = "Linsen-Dal" — and defaultVerifyAfter
+ * never ages a durable fact, so not one of them could ever be labelled stale. That is the same
+ * defect as the 2026-09-20 garlic failure ("you have no garlic", with chicken offered to a vegan),
+ * and it had already been repaired by hand three times (the kitchen fix, retire-facts,
+ * merge-memory-slots) — which is the definition of a rule that belongs in code.
+ *
+ * THE DOUBTFUL CASES ARE DECIDED BY ASYMMETRY: a durable fact wrongly demoted to `state` merely
+ * gains a re-check date, and if it ages it is LABELLED for the prompt ("may be stale — ask, do not
+ * assert"). A state fact wrongly kept durable is read back weeks later as current fact. So when the
+ * evidence is thin, the answer is `state`.
+ */
+const TRANSIENT_VALUE_EVIDENCE: { re: RegExp; why: string }[] = [
+  // A time word anchors the claim to a day — but a hyphen right after it means a compound NOUN
+  // ("Morgen-Workout", "Morgen-Checkliste"), which is a routine, not a plan for tomorrow.
+  {
+    re: /\b(heute|gestern|morgen|übermorgen|today|tomorrow|tonight)\b(?!\s*[-–])/i,
+    why: "a time word anchors it to a day",
+  },
+  // An explicit plan. Deliberately NOT "plant": "plant-based" is a preference, not a plan.
+  {
+    re: /\b(geplant|planned|planning|steht an|wartet|vorhat)\b/i,
+    why: "it says it is planned",
+  },
+  { re: /\bauf (der )?(einkaufsliste|kaufen)\b/i, why: "shopping-list phrasing" },
+  { re: /\b(noch )?offen\b/i, why: "it says something is still open" },
+  // A clock time. A dot separator needs the word "Uhr", because "3.000" is money and "22.09" is a
+  // date — the first version read both as clock times, which is how a salary anchor got a re-check
+  // date for the wrong reason.
+  { re: /\b\d{1,2}:\d{2}\b/, why: "it names a clock time" },
+  { re: /\b\d{1,2}\.\d{2}\s*(?:uhr|h)\b/i, why: "it names a clock time" },
+  // A date: a plausible day.month, and NOT a thousands separator — "(?!\d)" is what keeps
+  // "3.000 net" out, and the month range is what keeps "17.00" out.
+  {
+    re: /\b(?:3[01]|[12][0-9]|0?[1-9])\.(?:1[0-2]|0?[1-9])(?!\d)\.?/,
+    why: "it names a date (a snapshot of one moment)",
+  },
+];
+
+/**
+ * Keys that NAME a plan or a moving target. Time words are deliberately absent: "morgen-workout"
+ * is the name of a routine, and the morning is not what makes it true. A time word in a VALUE is
+ * evidence; a time word in a KEY is usually just part of a compound noun.
+ */
+const TRANSIENT_KEY =
+  /^(plan|geplant|geplantes|next_|naechst|nächst|aktuell|current|reminder|erinnerung|offen)/i;
+
+/**
+ * WHY a fact looks transient, with the words that matched.
+ *
+ * Returning the reason rather than a bare boolean is not decoration. Re-classifying the ~95
+ * already-stored facts this affects is only defensible if every single one can be read and
+ * justified — the same lesson as the merge script, where a dry run that did not say WHY would have
+ * hidden the fact that a "duplicate" was really a durable truth fighting a state value. It also
+ * makes the false positives (a routine that happens to mention "morgen") visible instead of silent.
+ */
+export function transientEvidence(
+  key: string,
+  value: string
+): { why: string; match: string } | null {
+  const inKey = TRANSIENT_KEY.exec(key.trim());
+  if (inKey) return { why: "the key names a plan or a moving target", match: inKey[0] };
+  for (const e of TRANSIENT_VALUE_EVIDENCE) {
+    const m = e.re.exec(value);
+    if (m) return { why: e.why, match: m[0] };
+  }
+  return null;
+}
+
+/** True when the evidence says this is a fact about NOW rather than about how things are. */
+export function looksTransient(key: string, value: string): boolean {
+  return transientEvidence(key, value) !== null;
+}
+
+/**
+ * The FLOOR on a fact's kind, applied at the one write path so that no caller can bypass it.
+ * `state` is already the cautious answer and `derived` is Nova's own conclusion, so both pass
+ * through untouched; a `durable` claim is downgraded when the evidence says it is really about now.
+ */
+export function inferKind(key: string, value: string, claimed: FactKind = "durable"): FactKind {
+  if (claimed !== "durable") return claimed;
+  return looksTransient(key, value) ? "state" : "durable";
+}
+
+/**
  * "5 days ago" for a summary heading, "" when it was written today. Pure and
  * exported so it can be checked without a database.
  *
@@ -482,7 +569,9 @@ export async function upsertFact(
 
   // M2: the semantics. A `state` fact gets a re-check date so it can age; a
   // `durable` fact never does.
-  const kind: FactKind = input.kind ?? "durable";
+  // The floor, not the claim. A plan typed `durable` gets no verify date and can never be labelled
+  // stale, which is precisely the failure this exists to stop — so the evidence has the last word.
+  const kind: FactKind = inferKind(key, value, input.kind ?? "durable");
   const verifyAfter =
     input.verify_after !== undefined
       ? input.verify_after
