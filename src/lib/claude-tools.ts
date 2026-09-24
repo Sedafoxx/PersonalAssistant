@@ -4,6 +4,7 @@ import {
   updateItem,
   deleteItem,
   getItems,
+  getItemSummary,
   type ItemType,
   type ItemStatus,
   type SortBy,
@@ -372,11 +373,22 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "delete_item",
-      description: "Permanently delete an item by ID.",
+      description:
+        "Delete an item by ID. Permanent — and NOT every second row is a duplicate: a COMPLETED task " +
+        "belonging to a finished day is the record that the work happened. The result says what was " +
+        "removed, and it refuses history unless confirm_history is set. So: if it returns " +
+        "success:false because the row is history, ASK the user whether the record should really go, " +
+        "and only then re-call with confirm_history:true. If the row carries a note, say so first.",
       parameters: {
         type: "object",
         properties: {
           id: { type: "string", description: "The item UUID." },
+          confirm_history: {
+            type: "boolean",
+            description:
+              "Set true ONLY to delete a completed item from a past day, and only after the user " +
+              "confirmed it — that is a record of work, not a duplicate.",
+          },
         },
         required: ["id"],
       },
@@ -891,7 +903,10 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "list_milestones",
       description:
-        "List a goal's milestones, or the milestones of every active goal grouped by goal. Use when the user asks about milestones or steps toward a goal.",
+        "List a goal's milestones, or the milestones of every active goal grouped by goal. Use when the " +
+        "user asks about milestones or steps toward a goal. NOTE: a STREAK goal (kind=habit) ignores its " +
+        "milestones completely — its number counts evidence, not steps — so if one still carries " +
+        "milestones say that plainly instead of presenting them as work left to do.",
       parameters: {
         type: "object",
         properties: {
@@ -1215,8 +1230,46 @@ export async function executeTool(
     }
 
     case "delete_item": {
-      await deleteItem(input.id as string);
-      return JSON.stringify({ success: true });
+      // Read BEFORE deleting. On 2026-09-24 the user said "ja lösch duplikate", five rows went, and
+      // one of them carried the only note explaining a task — a loss reported in the same
+      // conversation two messages later. Two rules come out of that:
+      //   · a completed task belonging to a FINISHED day is history, not a duplicate, and is never
+      //     deleted blind;
+      //   · whatever goes must be nameable afterwards, so the answer can say what it was and whether
+      //     it carried anything irreplaceable.
+      const id = input.id as string;
+      const row = await getItemSummary(id);
+      if (!row) {
+        return JSON.stringify({
+          success: false,
+          error: `no item with id "${id}" — nothing was deleted.`,
+        });
+      }
+      const isHistory =
+        row.status === "done" &&
+        typeof row.planned_for === "string" &&
+        row.planned_for < localDay();
+      if (isHistory && input.confirm_history !== true) {
+        return JSON.stringify({
+          success: false,
+          error:
+            `"${row.title}" is a COMPLETED task from ${row.planned_for} — that is a record of work, ` +
+            "not a duplicate. Nothing was deleted. Ask the user whether the record should really go, " +
+            "then re-call with confirm_history:true.",
+          item: row,
+        });
+      }
+      await deleteItem(id);
+      return JSON.stringify({
+        success: true,
+        removed: {
+          id,
+          title: row.title,
+          day: row.planned_for,
+          wasDone: row.status === "done",
+          hadNote: row.content !== null && row.content.trim().length > 0,
+        },
+      });
     }
 
     case "list_items": {

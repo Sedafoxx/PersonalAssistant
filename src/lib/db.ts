@@ -453,6 +453,45 @@ export async function updateItem(
   return { ...row, xpGained };
 }
 
+/**
+ * The few fields a destructive decision must not be made blind on: what it is, whether it is
+ * history, and whether it carries anything irreplaceable.
+ *
+ * Why this exists (2026-09-24): the user said "ja lösch duplikate", five rows went, and one of them
+ * carried the only note explaining a task — it was reported afterwards as a loss ("der gelöschte von
+ * 22.9. hatte die Notiz"). A delete that reads first can say what it is about to remove, and can
+ * refuse when the row is a *record* rather than a copy: a completed task belonging to a finished day
+ * is the evidence that the work happened, not a duplicate of anything.
+ */
+export async function getItemSummary(id: string): Promise<{
+  id: string;
+  title: string;
+  content: string | null;
+  status: ItemStatus;
+  type: ItemType;
+  planned_for: string | null;
+} | null> {
+  const db = createServiceClient();
+  try {
+    const { data, error } = await db
+      .from("items")
+      .select("id,title,content,status,type,planned_for")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as {
+      id: string;
+      title: string;
+      content: string | null;
+      status: ItemStatus;
+      type: ItemType;
+      planned_for: string | null;
+    } | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteItem(id: string): Promise<void> {
   const db = createServiceClient();
   const { error } = await db.from("items").delete().eq("id", id);

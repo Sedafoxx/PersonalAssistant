@@ -230,6 +230,27 @@ async function main(): Promise<void> {
     rows.length === allHabitTitles.length && rows.every((r) => r.goal_id),
     `${rows.length} row(s), ${rows.filter((r) => !r.goal_id).length} without a goal`
   );
+  // THE RULE THE USER HAD TO CORRECT ON THREE CONSECUTIVE DAYS. A day that already carries a todo for
+  // a streak must not get a second one, and the match has to be BY GOAL, because "Eine Seite lesen"
+  // beside "Eine Seite in „Secure" lesen" is one commitment, and so is "Morgens Sport machen" beside
+  // "Morgensport / Workout". Titles cannot see that; goal_id can.
+  const coveredDay = "2026-01-04";
+  await db.from("items").insert({
+    type: "todo",
+    title: "in anderen Worten dieselbe Sache",
+    status: "active",
+    priority: 3,
+    planned_for: coveredDay,
+    goal_id: habit.id,
+  });
+  const coveredRun = await ensureHabitTodos(coveredDay);
+  check(
+    "a streak already represented on that day (same goal, different words) gets no second todo",
+    !coveredRun.titles.includes(habit.title),
+    `created=[${coveredRun.titles.join(", ")}]`
+  );
+  await db.from("items").delete().eq("planned_for", coveredDay);
+
   await db.from("items").delete().eq("planned_for", planTestDay);
   const { count: leftOver } = await db
     .from("items")

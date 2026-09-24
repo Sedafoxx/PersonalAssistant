@@ -306,8 +306,14 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
  * (That is not theory: the rows of the morning plan of 2026-09-22 carry no `dayplan` tag, so that
  * plan did not come through applyPlan at all.)
  *
- * Idempotent through findDayTaskByTitle, which matches any non-archived status, so a re-plan — or a
- * block the model already wrote with the same title — returns the existing row instead of a twin.
+ * A streak is covered BY GOAL, NOT BY TITLE — and that distinction is the whole fix of 2026-09-24.
+ * The user reported the same duplication three days running ("Du hast aber morgen Sport doppelt
+ * angelegt", "Jetzt hast du mehr lesen und eine Seite secure lesen"), and on 24.09 the list held
+ * exactly it: `Gesund essen` (the streak entry) beside `Frühstück` and `Kochen: Tofu-Wraps`, and
+ * `Eine Seite lesen` beside `Eine Seite in „Secure" lesen`. Every one of those pairs is ONE
+ * commitment worded two ways, and title matching cannot see that — but the plan's blocks all carry
+ * the same goal_id, because a block that names its goal is linked to it. So the question asked here
+ * is "does anything on this day already represent this streak?", and only a NO adds a todo.
  *
  * The goal's own title is the todo title, so the same streak always reads the same on the list, and
  * the todo carries the `goal_id`, which is what makes COMPLETING it record evidence (see updateItem
@@ -316,8 +322,26 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
 export async function ensureHabitTodos(day: string): Promise<{ created: number; titles: string[] }> {
   const created: string[] = [];
   try {
+    const db = createServiceClient();
+    // Anything already on that day and linked to a goal covers that goal's streak. Archived rows do
+    // not count (that status means "dropped without doing it"), done ones do (they advanced it).
+    const { data: planned } = await db
+      .from("items")
+      .select("goal_id")
+      .eq("type", "todo")
+      .eq("planned_for", day)
+      .neq("status", "archived")
+      .not("goal_id", "is", null);
+    const coveredGoals = new Set(
+      ((planned ?? []) as { goal_id: string | null }[])
+        .map((r) => r.goal_id)
+        .filter((id): id is string => !!id)
+    );
+
     const habits = (await getGoals("active")).filter((g) => g.kind === "habit");
     for (const [index, habit] of habits.entries()) {
+      if (coveredGoals.has(habit.id)) continue;
+      // Second guard, for a todo the plan wrote without linking it: same title, nothing else.
       if (await findDayTaskByTitle(day, habit.title)) continue;
       await createItem({
         type: "todo",

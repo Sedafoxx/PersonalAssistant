@@ -1070,7 +1070,10 @@ export async function planDay(day = localDay()): Promise<DayPlan> {
         "completed or the evening reflection proves it, and it breaks on the first silent day. Priorities " +
         "in a streak are reliability, not volume — a small block that happens every day beats a big one " +
         "that happens once. Today's streaks also get a todo each; give each one a slot if it needs one " +
-        "(type 'habit'), and do not invent extra habit blocks for the same streak."
+        "(type 'habit'). CRUCIAL: if you schedule a streak as its own block, NAME THAT STREAK IN THE " +
+        "BLOCK'S `goal` FIELD. A block linked to a streak IS that streak's todo for the day, so no second " +
+        "entry is added — and without the link the plan cannot tell that 'Morgensport / Workout' and " +
+        "'Morgens Sport machen' are the same daily commitment, so the same thing appears twice on the list."
     );
   try {
     const msLines: string[] = [];
