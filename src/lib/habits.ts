@@ -307,9 +307,14 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
       continue;
     }
     const lastDay = days[0];
-    const lastAmount = (own ?? [])
-      .filter((r) => r.day === lastDay)
-      .reduce((sum, r) => sum + (r.amount ?? 1), 0);
+    const lastRows = (own ?? []).filter((r) => r.day === lastDay);
+    const lastTotal = lastRows.reduce((sum, r) => sum + (r.amount ?? 1), 0);
+    // Reported ONLY when it says something a count would not: "twenty pages" is information, "three
+    // confirmations" is not. The sum is right for the target test (two readings of two pages ARE
+    // four), but as a label it would read as an amount — and three binary events on one day would
+    // then be shown as "last: 3", which looks like three pages. Found live on 2026-09-24, on the
+    // reading streak. So the amount is shown when it exceeds the number of rows behind it.
+    const lastAmount = lastTotal > lastRows.length ? lastTotal : 0;
     out.set(id, {
       ...empty,
       streak: streakFrom(days, today),
@@ -354,7 +359,9 @@ export async function getHabitSummaries(
 
 /** "🔥 5-day streak · 12 of the last 30 days" — the one line a habit needs. Never advice. */
 export function habitLine(s: HabitSummary): string {
-  const target = s.target ? ` · target ${s.target}/day (last ${s.lastAmount})` : "";
+  const target = s.target
+    ? ` · target ${s.target}/day${s.lastAmount > 0 ? ` (last ${s.lastAmount})` : ""}`
+    : "";
   if (s.total === 0) return `no evidence yet${target}`;
   const streak = s.streak > 0 ? `${s.streak}-day streak` : "streak broken";
   return `${streak} · ${s.last30}/30 days · ${s.total} total${target}`;

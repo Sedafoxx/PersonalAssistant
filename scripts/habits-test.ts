@@ -273,10 +273,39 @@ async function main(): Promise<void> {
     secondAmount === false && afterSecondAmount === baseline + 1,
     `new=${secondAmount} total ${baseline} -> ${afterSecondAmount}`
   );
+  const afterSecondSummary = await getHabitSummary(habit.id, amountDay);
+  check(
+    "an amount is reported when it says more than a count would",
+    afterSecondSummary.lastAmount === 3,
+    `lastAmount=${afterSecondSummary.lastAmount}`
+  );
+
   await updateGoal(habit.id, { habit_target: null });
   check(
     "clearing the target returns the goal to any-amount-counts",
     (await getGoals()).find((g) => g.id === habit.id)?.habit_target === null
+  );
+
+  // And the mirror image, found live on 2026-09-24: three binary events on one day (a task and two
+  // confirmations) must NOT be reported as an amount, or "last: 3" reads as three pages.
+  const binaryDay = "2026-01-06";
+  await recordEvidence({
+    goalId: habit.id,
+    source: "task",
+    sourceRef: `${marker}-binary-a`,
+    day: binaryDay,
+  });
+  await recordEvidence({
+    goalId: habit.id,
+    source: "task",
+    sourceRef: `${marker}-binary-b`,
+    day: binaryDay,
+  });
+  const binarySummary = await getHabitSummary(habit.id, binaryDay);
+  check(
+    "binary confirmations on a day do not read as an amount",
+    binarySummary.lastAmount === 0 && binarySummary.total > 0,
+    `total=${binarySummary.total} lastAmount=${binarySummary.lastAmount}`
   );
 
   // The feature requested on 2026-09-22: "every time i plan my day with NOVA, i want a todo to be
