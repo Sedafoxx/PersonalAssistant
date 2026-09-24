@@ -16,6 +16,7 @@
     "checkmark:test": "node --env-file=.env.local --import tsx scripts/same-checkmark-test.ts",
     "fix:today-tags": "node --env-file=.env.local --import tsx scripts/fix-today-tags.ts",
     "dedupe:day-tasks": "node --env-file=.env.local --import tsx scripts/dedupe-day-tasks.ts",
+    "day:dedupe-streaks": "node --env-file=.env.local --import tsx scripts/dedupe-streak-todos.ts",
     "archive:reflection-goal": "node --env-file=.env.local --import tsx scripts/archive-reflection-goal.ts",
     "habits:sync": "node --env-file=.env.local --import tsx scripts/sync-habit-progress.ts",
     "habits:test": "node --env-file=.env.local --import tsx scripts/habits-test.ts",
