@@ -140,9 +140,70 @@ const BUCKET_STYLE: Record<Bucket, string> = {
   fun: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/20",
 };
 
+// --- one request per app run, and one prefetch -------------------------------
+//
+// THE COMPLAINT THIS ANSWERS (2026-09-24): "can the feed load faster? like can you make sure,
+// when i open the feed tab there is stuff preloaded or sth?" Two waits sat in front of the
+// first card, and both are gone:
+//
+//   1. the SERVER wait — /api/feed used to rank the day from scratch on every open, with a real
+//      model call. It now reads back the picks the day already has (see getDayPicks in
+//      src/lib/feed.ts), so the request is an indexed read;
+//   2. the NETWORK wait — this cache plus prefetchFeed(), which page.tsx calls once on mount.
+//      The request is therefore already in flight (or already finished) before the tab is
+//      tapped, and switching away and back renders from memory instead of refetching.
+//
+// The cache is deliberately module-level rather than React state: it has to survive the tab
+// unmounting, which is exactly when the user navigates away from Feed.
+let cachedFeed: FeedView | null = null;
+let inflightFeed: Promise<FeedView | null> | null = null;
+let lastFeedError: string | null = null;
+
+// One in-flight request, shared by the prefetch and the tab, so tapping Feed while the
+// prefetch is running joins it instead of starting a second one.
+function requestFeed(): Promise<FeedView | null> {
+  if (inflightFeed) return inflightFeed;
+  inflightFeed = (async () => {
+    try {
+      const res = await fetch("/api/feed");
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = (await res.json()) as FeedView;
+      cachedFeed = data;
+      lastFeedError = null;
+      return data;
+    } catch (err) {
+      lastFeedError = (err as Error).message;
+      return null;
+    } finally {
+      inflightFeed = null;
+    }
+  })();
+  return inflightFeed;
+}
+
+/** Warm the feed before the tab is opened. Safe to call more than once: the second call joins. */
+export function prefetchFeed(): void {
+  void requestFeed();
+}
+
+// An answered card must not come back when the tab is reopened from the cache. The server has
+// already moved it out of `status='new'`; this keeps the screen in step without a refetch.
+function pruneFromCache(itemId: string): void {
+  if (!cachedFeed) return;
+  cachedFeed = {
+    ...cachedFeed,
+    shortlist: {
+      ...cachedFeed.shortlist,
+      items: cachedFeed.shortlist.items.filter((r) => r.item.id !== itemId),
+    },
+  };
+}
+
 export function FeedPanel() {
-  const [view, setView] = useState<FeedView | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Seeded from the cache, so a return to the tab paints immediately instead of showing the
+  // spinner it showed the first time. `loading` is only true when there is nothing to show.
+  const [view, setView] = useState<FeedView | null>(cachedFeed);
+  const [loading, setLoading] = useState(cachedFeed === null);
   const [error, setError] = useState<string | null>(null);
   // The cards the user just answered, hidden immediately while the write is in
   // flight. The list is finite and removing an answered card IS the interaction,
@@ -166,18 +227,19 @@ export function FeedPanel() {
   const [drained, setDrained] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
+  // Renders whatever the cache holds, then REVALIDATES in the background: the day's picks are
+  // stable, so a successful revalidation usually changes nothing, and a failed one leaves the
+  // cached screen alone rather than replacing good content with an error.
   const fetchFeed = useCallback(async () => {
-    try {
-      const res = await fetch("/api/feed");
-      if (!res.ok) throw new Error(`Request failed (${res.status})`);
-      const data = (await res.json()) as FeedView;
+    const hadCache = cachedFeed !== null;
+    const data = await requestFeed();
+    if (data) {
       setView(data);
       setError(null);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
+    } else if (!hadCache) {
+      setError(lastFeedError ?? "Could not load the feed.");
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -289,6 +351,9 @@ export function FeedPanel() {
           body: JSON.stringify({ item_id: itemId, signal }),
         });
         if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        // Recorded: the card is gone from both the screen and the cache, so reopening the tab
+        // cannot resurrect it. A failure below un-answers it and never pruned anything.
+        pruneFromCache(itemId);
       } catch (err) {
         setAnswered((prev) => {
           const next = new Set(prev);

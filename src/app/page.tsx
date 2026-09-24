@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ListsPanel } from "@/components/lists/ListsPanel";
 import { TodayPanel } from "@/components/today/TodayPanel";
-import { FeedPanel } from "@/components/feed/FeedPanel";
+import { FeedPanel, prefetchFeed } from "@/components/feed/FeedPanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
 import { ItemsSidebar } from "@/components/sidebar/ItemsSidebar";
 import { setupNotifications } from "@/lib/notifications";
@@ -54,6 +54,11 @@ export default function Home() {
 
   useEffect(() => {
     setupNotifications();
+    // Warm the Feed tab while the user is still in the conversation: by the time they tap it,
+    // the request has already run, so the tab opens on content instead of on a spinner. It is
+    // fire-and-forget, costs nothing if they never open Feed, and joins the request the tab
+    // would have made anyway (see requestFeed in FeedPanel).
+    prefetchFeed();
     // Honor deep links from notifications, e.g. /?tab=journal
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t && (TABS as string[]).includes(t)) setTab(t as Tab);

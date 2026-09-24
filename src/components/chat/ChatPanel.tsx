@@ -23,10 +23,12 @@ function splitChoices(raw: string): { text: string; choices?: Choices } {
   return { text };
 }
 
+// The first message of a chat that has no history. It is the one line that greets him by name,
+// so it says hello and asks what the day holds — the capability list it used to carry was Nova
+// describing herself to a user who built her.
 const WELCOME: Message = {
   role: "assistant",
-  content:
-    "Hey! I'm Nova. Tell me what's on your mind — I'll help you capture todos, notes, and ideas, set reminders, keep everything organized, remember what matters, and search the web when I need to.",
+  content: "Hey Dimi, wie gehts dir? Was machen wir heute?",
 };
 
 const TEXT_EXTS = /\.(txt|md|csv|json|ts|tsx|js|jsx|py|sql|html|css|log|ini|yml|yaml|xml)$/i;

@@ -1418,6 +1418,12 @@ export interface Shortlist {
    * content" is visible as a fact rather than felt as a quiet feed.
    */
   newsSkippedByCap: number;
+  /**
+   * The logical day whose already-stamped picks were REUSED rather than ranked again, or null
+   * when this call ran the model. Set by getDayPicks(); buildShortlist() always ranks and
+   * therefore always leaves this null.
+   */
+  reusedFrom?: string | null;
 }
 
 // How many candidates the ranker considers in one run. Bounded because one call
@@ -2422,6 +2428,124 @@ export async function buildShortlist(day?: string): Promise<Shortlist> {
     newsChosen,
     newsSkippedByCap,
   };
+}
+
+// --- today's picks, computed ONCE a day -------------------------------------
+//
+// THE COMPLAINT THIS ANSWERS (2026-09-24): "can the feed load faster? like can you make sure,
+// when i open the feed tab there is stuff preloaded or sth?" Opening the tab called
+// buildShortlist() every time, and that call spends a real model call — so every tap on Feed
+// paid for a fresh ranking of the same day, minutes after the last one, and nothing could be
+// prefetched because there was nothing cheap to prefetch.
+//
+// The day's pick is now READ BACK when it already exists. buildShortlist() STAMPS every chosen
+// item with `surfaced_day`, so the stamped rows ARE the picks: read them, rebuild the same
+// RankedItem shape from the stored score/reason/matched_goal_id, and skip the model. That
+// column has always been the record of what the day holds; until now nothing read it.
+//
+// Two rules keep this honest:
+//   - an EMPTY day falls through to the real ranking, so the first open of a day still ranks,
+//     and answering every pick leaves nothing to reuse instead of a stale six;
+//   - an item the user has answered (done/saved/hidden) is `status != 'new'`, so it drops out
+//     of the reused list by itself rather than being shown as if it were still waiting.
+//
+// buildShortlist() is deliberately untouched and still ranks from scratch on every call: it is
+// what the tests drive, what topUpFeed() uses to judge newly found rows, and what the refresh
+// cron calls. Only the tab's read goes through getDayPicks().
+
+/** A day holds at most `daily_count` picks (6 by default). Generous, so raising it needs no code change. */
+const DAY_PICKS_MAX = 24;
+
+async function readStampedPicks(day: string): Promise<Shortlist | null> {
+  const db = createServiceClient();
+  try {
+    const [prefsRead, itemsRead] = await Promise.all([
+      db.from("feed_prefs").select("daily_minutes").eq("id", 1).maybeSingle(),
+      db
+        .from("feed_items")
+        .select(POOL_COLS)
+        .eq("surfaced_day", day)
+        .eq("status", "new")
+        .gte("score", MIN_SCORE)
+        .order("score", { ascending: false })
+        .limit(DAY_PICKS_MAX),
+    ]);
+    if (itemsRead.error) throw new Error(itemsRead.error.message);
+
+    const rows = (itemsRead.data ?? []) as (FeedItem & {
+      score: number | null;
+      reason: string | null;
+      bucket: string | null;
+      matched_goal_id: string | null;
+    })[];
+    if (!rows.length) return null;
+
+    const items = await withGoalTitles(
+      rows.map((item) => ({
+        item,
+        score: Number(item.score ?? MIN_SCORE),
+        reason: item.reason ?? "",
+        // P5's rubric is goals, so "growth" is the only bucket an item that serves one can be
+        // in — the same literal buildShortlist() writes.
+        bucket: "growth" as const,
+        goal: "",
+        goalId: item.matched_goal_id,
+      }))
+    );
+
+    // The ordering buildShortlist() applies after ranking: best first, and within a score band
+    // the shorter item — so a reused day reads exactly like a freshly ranked one.
+    const SCORE_BAND = 1;
+    items.sort(
+      (a, b) =>
+        Math.floor(b.score / SCORE_BAND) - Math.floor(a.score / SCORE_BAND) ||
+        itemMinutes(a.item) - itemMinutes(b.item)
+    );
+
+    const minutes = items.reduce((sum, r) => sum + itemMinutes(r.item), 0);
+    const pref = prefsRead.data as { daily_minutes?: number } | null;
+    return {
+      items,
+      minutes,
+      budgetMinutes: Number(pref?.daily_minutes ?? 45) || 45,
+      // Every counter below describes what THIS call judged, and this call judged nothing: the
+      // ranking happened when the day was first built. Repeating the old numbers here would be
+      // a claim about work that did not happen; `reusedFrom` says where the picks came from.
+      droppedNoReason: 0,
+      considered: 0,
+      scored: items.length,
+      droppedBudget: 0,
+      droppedOmitted: 0,
+      droppedBlankReason: 0,
+      relaxedTo: null,
+      droppedLowScore: 0,
+      droppedDiversity: 0,
+      droppedFeedback: 0,
+      droppedMechanical: 0,
+      rankRetries: 0,
+      omittedStill: 0,
+      newsChosen: items.filter((r) => isNewsPlatform(r.item.platform)).length,
+      newsSkippedByCap: 0,
+      reusedFrom: day,
+    };
+  } catch {
+    // An unreadable day is not an error, it is a reason to rank — which is the next thing
+    // getDayPicks() does anyway.
+    return null;
+  }
+}
+
+/**
+ * The Feed tab's read: today's picks, reused when the day already has them.
+ *
+ * Prefer this over buildShortlist() in a user-facing path. It costs one indexed read on every
+ * open after the first of the day, and spends the model call only when the day is empty.
+ */
+export async function getDayPicks(day?: string): Promise<Shortlist> {
+  const surfacedDay = day ?? logicalDay();
+  const reused = await readStampedPicks(surfacedDay);
+  if (reused) return reused;
+  return buildShortlist(day);
 }
 
 // --- the paged pool (P8) ----------------------------------------------------

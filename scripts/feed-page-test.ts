@@ -29,7 +29,8 @@
 // spends no search calls, and the check asserts that.
 
 import { createServiceClient } from "../src/lib/supabase";
-import { buildFeedPage, readFeedItemText, topUpFeed } from "../src/lib/feed";
+import { buildFeedPage, getDayPicks, readFeedItemText, topUpFeed } from "../src/lib/feed";
+import { logicalDay } from "../src/lib/dates";
 
 const db = createServiceClient();
 const unique = `feedpage-${Date.now()}`;
@@ -219,6 +220,49 @@ async function main(): Promise<void> {
     note(
       "6b. what it did, and what the pool looks like now",
       `${topUp.detail}\n      pool: ${before.poolSize} -> ${after.poolSize} item(s) above the bar`
+    );
+
+    // --- 7. the day is ranked ONCE, then read back -------------------------
+    //
+    // THE COMPLAINT THIS GUARDS (2026-09-24, verbatim): "can the feed load faster? like can you
+    // make sure, when i open the feed tap there is stuff preloaded or sth?" Opening the tab used
+    // to spend a model call EVERY time. The day's picks are now read back from the rows
+    // buildShortlist already stamped with `surfaced_day`, so the second open of a day costs one
+    // indexed read. That is only safe if the read-back list IS the day's list — which is what
+    // these three checks assert, and 7a holds whether or not today had been ranked before this
+    // run: the first call stamps the day, the second must reuse it.
+    console.log("\n-- 7. today's picks are computed once, then reused --");
+    const today = logicalDay();
+    const firstPicks = await getDayPicks();
+    const secondPicks = await getDayPicks();
+
+    check(
+      "7a. the second read of the day REUSES the stored picks instead of ranking again",
+      secondPicks.reusedFrom === today,
+      `reusedFrom=${secondPicks.reusedFrom ?? "(ranked from scratch)"}`
+    );
+
+    check(
+      "7b. every reused pick is new, above the bar and stamped with today",
+      secondPicks.items.length > 0 &&
+        secondPicks.items.every(
+          (r) =>
+            r.item.status === "new" &&
+            r.score >= MIN_SCORE &&
+            r.item.surfaced_day === today
+        ),
+      `${secondPicks.items.length} pick(s) of the day ${today}`
+    );
+
+    const rebuiltSame =
+      firstPicks.items.length === secondPicks.items.length &&
+      firstPicks.items.every((r, i) => r.item.id === secondPicks.items[i]?.item.id);
+    check(
+      "7c. the reused list is the same day's picks, in the same order",
+      rebuiltSame,
+      rebuiltSame
+        ? `the same ${secondPicks.items.length} item(s)`
+        : `ranked ${firstPicks.items.length} item(s), read back ${secondPicks.items.length}`
     );
   } catch (err) {
     check("suite", false, errText(err));

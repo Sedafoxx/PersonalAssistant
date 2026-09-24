@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  buildShortlist,
+  getDayPicks,
   buildFeedPage,
   getInterests,
   withGoalTitles,
@@ -76,8 +76,11 @@ export async function GET(req: NextRequest) {
     const offset = Number(sp.get("offset") ?? 0) || 0;
     const limit = Number(sp.get("limit") ?? 12) || 12;
 
+    // getDayPicks, not buildShortlist: the day's picks are ranked ONCE a day and read back on
+    // every open after that (see the note on getDayPicks). buildShortlist is still what the
+    // refresh cron and the tests use — this route is the one the tab hammers.
     const [shortlist, interests, prefs, page] = await Promise.all([
-      wantsPage ? Promise.resolve(null) : buildShortlist(),
+      wantsPage ? Promise.resolve(null) : getDayPicks(),
       getInterests(),
       loadPrefs(),
       wantsPage
