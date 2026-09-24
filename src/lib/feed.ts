@@ -1954,8 +1954,17 @@ export async function scoreCandidates(
         ],
       });
       return parseRanking((res.choices[0].message.content ?? "").trim());
-    } catch {
-      // A failed call yields nothing scored, never a thrown error.
+    } catch (err) {
+      // A failed call yields nothing scored, never a thrown error — but it is LOGGED, because
+      // returning [] silently made a dead API indistinguishable from "the model judged every
+      // candidate a zero": the day came back empty either way with nothing saying which had
+      // happened. Measured 2026-09-24: 40 of 40 candidates "omitted" twice in a row, which is a
+      // call that never answered, not a judgement.
+      console.log(
+        `  [feed] the ranking call FAILED and returned nothing: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
       return [];
     }
   };
@@ -2111,18 +2120,22 @@ export async function loadRankGoals(): Promise<RankGoal[]> {
 // ONE rule, TWO callers: the day's shortlist and the scrolled pool must agree on WHICH items still
 // have a reason to exist.
 //
-// An item whose interest is no longer active is not for him any more, and `null` counts as gone:
-// saveCandidates writes the interest as null when the interest that fetched the URL was not in the
-// active set, which is exactly how the tennis/pickleball rows became orphans — on 2026-09-24, 49 of
-// 312 pool items pointed at an interest that had already been retired, and the ranker (which scores
-// against GOALS, not interests) had no way to see it. They were only ever removed from a screen by
-// the model rejecting them one by one, on every single run.
+// An item whose interest has been RETIRED is not for him any more: on 2026-09-24, 49 of 312 pool
+// items pointed at an interest that was no longer active — the tennis/pickleball rows among them —
+// and the ranker (which scores against GOALS, not interests) had no way to see it. They were only
+// ever removed from a screen by the model rejecting them one by one, on every single run.
+//
+// A MISSING interest is NOT the same as a retired one, and is kept. Measured on the live data the
+// same day: every single orphan carried a retired id (16 tennis, 4 self-development, 2 curry —
+// not one with a null), so keeping the unclassifiable rows costs nothing and avoids hiding an item
+// the app cannot explain. It is also what the rank test's probes look like.
 //
 // An EMPTY `live` set means the interest table could not be read, and then nothing is filtered: a
 // failed lookup must never empty the feed.
 function isStillForHim(item: { matched_interest_id: string | null }, live: Set<string>): boolean {
   if (!live.size) return true;
-  return !!item.matched_interest_id && live.has(item.matched_interest_id);
+  if (!item.matched_interest_id) return true;
+  return live.has(item.matched_interest_id);
 }
 
 export async function buildShortlist(day?: string): Promise<Shortlist> {
@@ -2375,6 +2388,10 @@ export async function buildShortlist(day?: string): Promise<Shortlist> {
         .from("feed_items")
         .update({
           surfaced_day: surfacedDay,
+          // WHEN it was picked, not just for which day. One value for every row of this pass,
+          // which is what makes "the newest `daily_count` stamps" the run that just happened
+          // (migration 0037). Read back by getDayPicks().
+          picked_at: stamp,
           score: r.score,
           reason: r.reason,
           bucket: r.bucket,
@@ -2439,11 +2456,18 @@ export async function buildShortlist(day?: string): Promise<Shortlist> {
 // prefetched because there was nothing cheap to prefetch.
 //
 // The day's pick is now READ BACK when it already exists. buildShortlist() STAMPS every chosen
-// item with `surfaced_day`, so the stamped rows ARE the picks: read them, rebuild the same
-// RankedItem shape from the stored score/reason/matched_goal_id, and skip the model. That
-// column has always been the record of what the day holds; until now nothing read it.
+// item with `surfaced_day` and `picked_at`, so the newest `daily_count` stamps ARE the picks:
+// read them, rebuild the same RankedItem shape from the stored score/reason/matched_goal_id, and
+// skip the model.
 //
-// Two rules keep this honest:
+// `picked_at` is what makes "the newest stamps" well defined, and it exists because the first
+// version of this got it wrong: `surfaced_day` alone accumulates, since a refresh, a top-up or a
+// test run each stamp six more items for the same day. Measured live minutes after deploying that
+// version: the tab served 24 items and 519 minutes against a 45-minute budget. Migration 0037
+// added the column.
+//
+// Three rules keep this honest:
+//   - the list is CAPPED at `daily_count`, exactly the number a ranking run would have chosen;
 //   - an EMPTY day falls through to the real ranking, so the first open of a day still ranks,
 //     and answering every pick leaves nothing to reuse instead of a stale six;
 //   - an item the user has answered (done/saved/hidden) is `status != 'new'`, so it drops out
@@ -2460,24 +2484,33 @@ async function readStampedPicks(day: string): Promise<Shortlist | null> {
   const db = createServiceClient();
   try {
     const [prefsRead, itemsRead] = await Promise.all([
-      db.from("feed_prefs").select("daily_minutes").eq("id", 1).maybeSingle(),
+      db.from("feed_prefs").select("daily_count,daily_minutes").eq("id", 1).maybeSingle(),
+      // Newest stamp first. Rows stamped before `picked_at` existed have none and sort LAST, not
+      // first: they are still stamps for this day, so a day stamped by the old code keeps its
+      // list instead of re-ranking, while a real stamp always outranks them.
       db
         .from("feed_items")
         .select(POOL_COLS)
         .eq("surfaced_day", day)
         .eq("status", "new")
         .gte("score", MIN_SCORE)
-        .order("score", { ascending: false })
+        .order("picked_at", { ascending: false, nullsFirst: false })
         .limit(DAY_PICKS_MAX),
     ]);
     if (itemsRead.error) throw new Error(itemsRead.error.message);
 
-    const rows = (itemsRead.data ?? []) as (FeedItem & {
-      score: number | null;
-      reason: string | null;
-      bucket: string | null;
-      matched_goal_id: string | null;
-    })[];
+    const pref = prefsRead.data as { daily_count?: number; daily_minutes?: number } | null;
+    const dailyCount = Math.max(1, Math.min(DAY_PICKS_MAX, Number(pref?.daily_count ?? 6) || 6));
+
+    // At most `daily_count` of them, because the day holds that many picks.
+    const rows = (
+      (itemsRead.data ?? []) as (FeedItem & {
+        score: number | null;
+        reason: string | null;
+        bucket: string | null;
+        matched_goal_id: string | null;
+      })[]
+    ).slice(0, dailyCount);
     if (!rows.length) return null;
 
     const items = await withGoalTitles(
@@ -2503,7 +2536,6 @@ async function readStampedPicks(day: string): Promise<Shortlist | null> {
     );
 
     const minutes = items.reduce((sum, r) => sum + itemMinutes(r.item), 0);
-    const pref = prefsRead.data as { daily_minutes?: number } | null;
     return {
       items,
       minutes,
@@ -2600,10 +2632,13 @@ export async function buildFeedPage(
       .not("score", "is", null)
       .gte("score", MIN_SCORE);
     // The SQL form of isStillForHim(), so the pool size and the scrollable rows describe the same
-    // set: `.in` also drops rows whose matched_interest_id is NULL, which is how an orphan is
-    // stored. Only applied when the list actually loaded — an unreadable interest table must not
-    // empty the feed.
-    if (liveIds.length) poolQuery = poolQuery.in("matched_interest_id", liveIds);
+    // set: a LIVE interest OR no interest at all. A retired one is the only exclusion. Only applied
+    // when the list actually loaded — an unreadable interest table must not empty the feed.
+    if (liveIds.length) {
+      poolQuery = poolQuery.or(
+        `matched_interest_id.is.null,matched_interest_id.in.(${liveIds.join(",")})`
+      );
+    }
     const { data, error, count } = await poolQuery
       .order("score", { ascending: false })
       .order("created_at", { ascending: false })

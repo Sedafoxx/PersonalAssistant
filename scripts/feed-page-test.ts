@@ -92,9 +92,11 @@ async function main(): Promise<void> {
       matched_interest_id: string | null;
       kind: string;
     }[];
-    // Mirrors the function's own guard: an unreadable interest table filters nothing.
+    // Mirrors the function's own guard, in both directions: an unreadable interest table filters
+    // nothing, and a row with NO interest at all stays — only a RETIRED interest is out. (Measured
+    // on the live data: every orphan carried a retired id, none was null.)
     const liveAtBar = liveIds.size
-      ? atBar.filter((r) => !!r.matched_interest_id && liveIds.has(r.matched_interest_id))
+      ? atBar.filter((r) => !r.matched_interest_id || liveIds.has(r.matched_interest_id))
       : atBar;
     check(
       "1b. the pool size agrees with an independent count at the same bar",
@@ -263,6 +265,22 @@ async function main(): Promise<void> {
       rebuiltSame
         ? `the same ${secondPicks.items.length} item(s)`
         : `ranked ${firstPicks.items.length} item(s), read back ${secondPicks.items.length}`
+    );
+
+    // The cap is a check of its own, because the first version of the read-back got it wrong:
+    // every stamp the day had ever received counted as a pick, so the tab served 24 items and
+    // 519 minutes against a 45-minute budget. `daily_count` is read from the same table the
+    // feed reads it from — this is the number the header promises.
+    const { data: prefsRow } = await db
+      .from("feed_prefs")
+      .select("daily_count")
+      .eq("id", 1)
+      .maybeSingle();
+    const dailyCount = Number((prefsRow as { daily_count?: number } | null)?.daily_count ?? 6) || 6;
+    check(
+      "7d. the reused day holds at most daily_count picks",
+      secondPicks.items.length <= dailyCount && secondPicks.items.length > 0,
+      `${secondPicks.items.length} item(s) against a daily count of ${dailyCount}`
     );
   } catch (err) {
     check("suite", false, errText(err));
