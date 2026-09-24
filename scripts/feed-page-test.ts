@@ -69,17 +69,42 @@ async function main(): Promise<void> {
     );
 
     // Independently count what the bar should produce, so the check cannot pass by
-    // agreeing with the function it is testing.
-    const { count: expectedCount } = await db
+    // agreeing with the function it is testing. Since 2026-09-24 the bar has a SECOND
+    // clause: the interest that fetched an item must still be ACTIVE. The two numbers
+    // disagreed (104 vs 122) until this count asked the same question — and an orphan
+    // in the pool is exactly what put a pickleball episode on the screen on the word
+    // "tennis", weeks after the interest that fetched it was retired.
+    const { data: liveInterestRows } = await db
+      .from("feed_interests")
+      .select("id")
+      .eq("active", true);
+    const liveIds = new Set(((liveInterestRows ?? []) as { id: string }[]).map((r) => r.id));
+
+    const { data: atBarRows } = await db
       .from("feed_items")
-      .select("id", { count: "exact", head: true })
+      .select("id,matched_interest_id,kind")
       .eq("status", "new")
       .eq("validated", true)
       .gte("score", MIN_SCORE);
+    const atBar = (atBarRows ?? []) as {
+      id: string;
+      matched_interest_id: string | null;
+      kind: string;
+    }[];
+    // Mirrors the function's own guard: an unreadable interest table filters nothing.
+    const liveAtBar = liveIds.size
+      ? atBar.filter((r) => !!r.matched_interest_id && liveIds.has(r.matched_interest_id))
+      : atBar;
     check(
       "1b. the pool size agrees with an independent count at the same bar",
-      first.poolSize === (expectedCount ?? -1),
-      `function says ${first.poolSize}, the database says ${expectedCount}`
+      first.poolSize === liveAtBar.length,
+      `function says ${first.poolSize}, an independent count says ${liveAtBar.length}`
+    );
+    note(
+      "1b.2 what the second clause of the bar takes out",
+      `${atBar.length} item(s) cleared the score bar; ${liveAtBar.length} of them belong to an ` +
+        `interest that is still active and ${atBar.length - liveAtBar.length} do not — an item ` +
+        `whose interest was retired has nothing left to be for.`
     );
 
     const belowBar = first.items.filter((r) => r.score < MIN_SCORE);
@@ -94,15 +119,9 @@ async function main(): Promise<void> {
     // is invisible to every check that only counts items — 12 is 12 whether they are
     // twelve podcasts or a mix. So the mix itself is asserted.
     const pageKinds = new Set(first.items.map((i) => i.item.kind));
-    const { data: kindRows } = await db
-      .from("feed_items")
-      .select("kind")
-      .eq("status", "new")
-      .eq("validated", true)
-      .gte("score", MIN_SCORE);
-    const poolKinds = new Set(
-      ((kindRows ?? []) as { kind: string }[]).map((r) => r.kind)
-    );
+    // The SAME live bar as 1b, so "the kinds that exist in the pool" means the pool the
+    // function is reporting, not the one that still holds orphans.
+    const poolKinds = new Set(liveAtBar.map((r) => r.kind));
     check(
       "1d. the first page mixes the kinds that exist in the pool",
       pageKinds.size >= Math.min(3, poolKinds.size),

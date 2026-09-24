@@ -68,7 +68,19 @@ const FLAGS = parseFlags(process.argv.slice(2));
 // The model is told never to return these as an interest: they are too vague to
 // search and return nothing useful. If one slips through, the derivation is
 // wrong, so the test fails.
-const BANNED = ["self-improvement", "productivity", "personal growth", "mindset"];
+//
+// Widened 2026-09-24 after a real run returned "Self-Development and Productivity
+// Systems". The list is now the umbrella family the prompt bans by name: a label
+// that names his APPETITE ("get better at things") instead of a SUBJECT he could
+// search is the same failure whether it says productivity or self-development.
+const BANNED = [
+  "self-improvement",
+  "self-development",
+  "personal development",
+  "personal growth",
+  "productivity",
+  "mindset",
+];
 
 // The same >= 0.6 Jaccard test the code-side merge uses, applied to every pair
 // of labels in the active set. This is the assertion that catches a duplicated

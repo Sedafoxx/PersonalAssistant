@@ -456,6 +456,8 @@ Rules:
 - "text" is a short human-readable LABEL IN ENGLISH, capitalised normally — the app's UI is English even though the user's own data is German. "evidence" may quote the original German verbatim; the label must not.
 - "slug" is lowercase kebab-case, stable and specific ("vegan-curry", not "food"). Two areas with the same subject MUST share a slug: "AI initiative ownership at work" and "AI product ownership case building" are ONE area, and must come out as a single object with one slug.
 - THE WATCHABILITY TEST: an interest must be something a person could watch a video, read an article or listen to a podcast episode ABOUT. Reject and omit errands, shopping-list items, scheduled calls, promises, and anything the user is doing for someone else. "Curry Grundgewürze besorgen" and "Feierabend-Anruf 20 Uhr" are exactly what must NOT appear.
+- THE CONSUMPTION TEST (added 2026-09-24, from his own correction): an area must be something he wants to LEARN FROM. His declared appetites are SELF-DEVELOPMENT and IMPROVEMENT, and TECHNICAL / DOMAIN KNOWLEDGE — not content about the activities he performs. A thing he simply DOES is not an area: the sport he plays ("Regelmäßig Tennis spielen" is NOT an interest — he does not consume tennis content), the routine he keeps, the household he maintains, the relationship he is in. An activity becomes an area ONLY with evidence that he is studying it — a technique he is trying to fix, a book he is reading, a subject he is building knowledge in. Leaving an activity out is always better than inventing a content appetite he does not have.
+- NO UMBRELLA LABELS (added 2026-09-24 after a real run returned "Self-Development and Productivity Systems"): a label must name ONE concrete subject he could search, never a category that contains everything. "Self-Development", "Self-Improvement", "Personal Growth", "Productivity", "Mindset" and every combination of them are rejected by the app as too vague to search. When a signal only tells you that he wants to improve in general, name the concrete area underneath it — the technology, subject or skill the evidence actually mentions ("Agent architecture and evaluation", "Prompt and context engineering", "Local LLM deployment").
 - "queries" is 2 to 3 SEARCH KEYWORD PHRASES IN ENGLISH — no punctuation, no sentences, no question marks. These are the strings the search APIs actually receive, so they must be the phrases that would return good results.
 - "kind" is "avoid" ONLY for things the signals show they want LESS of (brain rot, doomscrolling, outrage news), and ONLY when "evidence" contains a VERBATIM signal — something the user actually said or implied in the digest. With no such signal, emit NO avoid rows. At most 2 avoid rows.
 - "evidence" must cite the ACTUAL signal you used, naming it specifically — for example "4 active goals; living-memory topic Küche & Vorräte" or "3 journal entries about running". Quote the German verbatim when you quote at all. Inventing evidence is worse than a lower weight.
@@ -567,6 +569,23 @@ interface Candidate {
   evidence: string;
 }
 
+// The umbrella family: labels that name an APPETITE ("get better at things") instead of a SUBJECT
+// he could search. The prompt bans them by name, and this list exists because a rule the model can
+// forget is a rule the code has to hold — measured, not theoretical: a real derivation on
+// 2026-09-24 returned "Self-Development and Productivity Systems", which is unsearchable as a
+// phrase and fetched generic self-help.
+//
+// Deliberately a COPY of the same list in scripts/feed-test.ts, not an import: the test has to be
+// able to fail when this list and the prompt are both wrong.
+const UMBRELLA_LABELS = [
+  "self-improvement",
+  "self-development",
+  "personal development",
+  "personal growth",
+  "productivity",
+  "mindset",
+];
+
 function parseCandidates(
   items: { slug?: unknown; text?: unknown; kind?: unknown; weight?: unknown; queries?: unknown; evidence?: unknown }[]
 ): Candidate[] {
@@ -607,6 +626,15 @@ function parseCandidates(
     // piled up in the first place.
     if (looksGerman(text)) {
       console.log(`  [feed] dropped an interest label that was not English: "${text}"`);
+      continue;
+    }
+
+    // Rule 0b: an UMBRELLA label is dropped here, so it never reaches the table. Dropping it has
+    // a second effect that matters: a row that slipped through in an earlier run is no longer
+    // "returned" by any derivation, so it MISSES and the retirement hysteresis removes it after
+    // the second miss instead of it living in the active set forever.
+    if (UMBRELLA_LABELS.some((b) => text.toLowerCase().includes(b))) {
+      console.log(`  [feed] dropped an umbrella interest label (too vague to search): "${text}"`);
       continue;
     }
 
@@ -1534,10 +1562,10 @@ CALIBRATION (his own, follow it literally):
 - Product, gear, buy and top-N content scores LOW regardless of topic, because it does not make him smarter. "Best 6 Tennisballmaschinen" is a 1.
 - PRODUCTION QUALITY IS EVIDENCE, NOT TASTE (added 2026-09-20, after a 2,465-view salary-negotiation video scored 5). A video that is a list of tips read aloud, an AI voiceover over stock footage, a screen recording with nobody explaining it, or a re-upload is a 1 or a 2 — however promising the title. A good title is the cheapest thing on the internet to produce.
 - USE THE NUMBERS when a video shows them. Under ~5k views from a channel under ~20k subscribers is a hobby upload: 2 or less, unless the substance is genuinely exceptional (a primary source, a practitioner's first-hand account, a talk by the person who did the work). 100k+ views from a 100k+ subscriber channel that is ABOUT the goal is a 3 or 4. When the numbers are absent, judge the substance alone and do not guess popularity from the title.
-- Tennis TECHNIQUE and TRAINING are relevant (Play tennis regularly); equipment lists and ball-machine reviews are not.
+- A THING HE DOES IS NOT A THING HE READS ABOUT (corrected 2026-09-24, in his words: "tennis is generally not a topic that i am too much into in terms of consuming content on this ... i am more into self development and improvement and expanding my domain knowledge on technical matter"). He PLAYS tennis — that is not a reason to show him tennis content, and a nearby racquet sport (pickleball) is not a substitute for it. The rule this replaces said the opposite ("Tennis TECHNIQUE and TRAINING are relevant"), which is how a pickleball episode passed on the word "tennis". An activity he does becomes consumable only on evidence that he is STUDYING it — a technique he is actively trying to fix, a book he is reading, a domain he is building knowledge in.
 - ABOUT, NOT MERELY ADJACENT. The item must BE ABOUT the goal; touching it in passing is not enough. A general multi-topic interview podcast — a show whose real subject is whichever guest happens to be on — that brushes leadership, habits or money somewhere inside it is a 2, NEVER a 3 or a 4, even though its topics overlap a goal. Concretely: an episode titled "Invest Like Warren Buffett & How To Disagree Better" is a 2 for the leadership goal, because the episode is ABOUT those two talking points and only adjacent to leadership. Reserve 3 and above for items whose own SUBJECT is the goal.
 - A BARE LINK TEACHES NOTHING. A link to someone's website or product — a landing page, a pricing page, a launch post, including every Show HN submission, which is a link plus a discussion thread — is a 1 or a 2 and never higher: the link itself has no substance, and the discussion is its only substance. Judge such an item on that discussion alone, and when there is none, score it 1.
-- Relevant: leadership and visibility; health and cooking WITHOUT product lists; reading about leadership, relationships and psyche.
+- Relevant: SELF-DEVELOPMENT and improvement; TECHNICAL and domain knowledge at his level; leadership and visibility; reading about leadership, relationships and psyche; health and cooking WITHOUT product lists. He is in the feed to get smarter, not to follow his own hobbies: content about an activity he merely does — the sport he plays, his own routine, his household — is a 1 or a 2.
 - NEWS CLAUSE (AI and agent engineering). Substantive AI and agent-engineering content that actually TEACHES him something at his level advances the goal "Owning the AI Initiative at Work" and MUST score 3 or higher, with that goal named in "goal" and referenced in the reason. His level means: agent architecture and how a system is put together; design patterns for agents and LLM applications; the LIMITS of the technology and when it fails; evaluation, evals and how you know it works; tooling and the real mechanics of building; and post-mortems or case studies of how a real initiative was made to work inside a company. Score 2 the things that teach him nothing: funding rounds, model-release announcements, benchmark marketing, hype and industry gossip. Concretely — 4: "How we redesigned our agent's tool-calling to cut retries by 60%, with the eval harness we built to prove it" (agent architecture + evaluation, owned inside a real company). 2: "OpenAI raises $40B at a $300B valuation" (a funding round; it teaches him nothing about owning the initiative).
 - Score 2 or lower when an item moves him toward NONE of his goals, however well made it is.
 - He reads GERMAN and ENGLISH ONLY. A French or Spanish item is a 1, however good it is.
@@ -2074,6 +2102,23 @@ export async function loadRankGoals(): Promise<RankGoal[]> {
 //
 // Best-effort throughout in the style of the rest of this module: a failed model
 // call yields an empty shortlist rather than a thrown error that blanks a page.
+// ONE rule, TWO callers: the day's shortlist and the scrolled pool must agree on WHICH items still
+// have a reason to exist.
+//
+// An item whose interest is no longer active is not for him any more, and `null` counts as gone:
+// saveCandidates writes the interest as null when the interest that fetched the URL was not in the
+// active set, which is exactly how the tennis/pickleball rows became orphans — on 2026-09-24, 49 of
+// 312 pool items pointed at an interest that had already been retired, and the ranker (which scores
+// against GOALS, not interests) had no way to see it. They were only ever removed from a screen by
+// the model rejecting them one by one, on every single run.
+//
+// An EMPTY `live` set means the interest table could not be read, and then nothing is filtered: a
+// failed lookup must never empty the feed.
+function isStillForHim(item: { matched_interest_id: string | null }, live: Set<string>): boolean {
+  if (!live.size) return true;
+  return !!item.matched_interest_id && live.has(item.matched_interest_id);
+}
+
 export async function buildShortlist(day?: string): Promise<Shortlist> {
   const surfacedDay = day ?? logicalDay();
   const db = createServiceClient();
@@ -2097,15 +2142,24 @@ export async function buildShortlist(day?: string): Promise<Shortlist> {
     // Keep the defaults.
   }
 
-  // The interests, so the candidate block can name what each item was found for.
+  // The interests, so the candidate block can name what each item was found for — and which of them
+  // are still LIVE, because an item whose interest was retired has nothing left to be for.
+  //
+  // This is the other half of the pickleball case (2026-09-24): those episodes were still sitting in
+  // the pool as `new` weeks after the interest that fetched them was gone, and the ranker — which
+  // scores against GOALS, not interests — had no way to know they were orphans. Dropping them here
+  // keeps them out of the numbered list entirely, so a retired area costs no tokens either.
   const interestText = new Map<string, string>();
+  const liveInterests = new Set<string>();
   try {
-    const { data } = await db.from("feed_interests").select("id,text");
-    for (const r of (data ?? []) as { id: string; text: string }[]) {
+    const { data } = await db.from("feed_interests").select("id,text,active");
+    for (const r of (data ?? []) as { id: string; text: string; active: boolean }[]) {
       interestText.set(r.id, r.text);
+      if (r.active) liveInterests.add(r.id);
     }
   } catch {
-    // Without labels the prompt loses context but still ranks.
+    // Without labels the prompt loses context but still ranks — and without the list the filter
+    // below is skipped rather than emptying the feed.
   }
 
   // 1. Candidates: new and validated, newest first. saved/hidden/done are
@@ -2123,7 +2177,8 @@ export async function buildShortlist(day?: string): Promise<Shortlist> {
       .order("created_at", { ascending: false })
       .limit(rankLimit());
     if (error) throw new Error(error.message);
-    candidates = (data ?? []) as FeedItem[];
+    const loaded = (data ?? []) as FeedItem[];
+    candidates = loaded.filter((c) => isStillForHim(c, liveInterests));
   } catch {
     return {
       items: [],
@@ -2406,13 +2461,26 @@ export async function buildFeedPage(
     // happens in the database by score — which is how the first fix produced "a post
     // and a video" and eleven podcasts anyway. The pool is bounded at 200 rows, which
     // is far above the current 59 and keeps the query honest.
-    const { data, error, count } = await db
+    // An item whose interest has been retired is not for him any more, so it leaves the pool page
+    // too. Measured 2026-09-24, after the tennis/pickleball case: 49 of 312 pool items pointed at an
+    // interest that was no longer active — 16% of the pool was orphans that only ever reached the
+    // screen because the model rejected them one by one, on every run.
+    const live = await db.from("feed_interests").select("id").eq("active", true);
+    const liveIds = ((live.data ?? []) as { id: string }[]).map((r) => r.id);
+
+    let poolQuery = db
       .from("feed_items")
       .select(POOL_COLS, { count: "exact" })
       .eq("status", "new")
       .eq("validated", true)
       .not("score", "is", null)
-      .gte("score", MIN_SCORE)
+      .gte("score", MIN_SCORE);
+    // The SQL form of isStillForHim(), so the pool size and the scrollable rows describe the same
+    // set: `.in` also drops rows whose matched_interest_id is NULL, which is how an orphan is
+    // stored. Only applied when the list actually loaded — an unreadable interest table must not
+    // empty the feed.
+    if (liveIds.length) poolQuery = poolQuery.in("matched_interest_id", liveIds);
+    const { data, error, count } = await poolQuery
       .order("score", { ascending: false })
       .order("created_at", { ascending: false })
       .range(0, POOL_FETCH_MAX - 1);
