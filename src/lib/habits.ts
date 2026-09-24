@@ -26,6 +26,12 @@ import { logicalDay } from "./dates";
 // combination can be true at once. What the union guarantees is that the SAME day confirmed by
 // two sources counts once.
 //
+// ONE THING PER DAY CANNOT BE COUNTED (migration 0036, his gap list of 2026-09-22): "Streak kennt
+// nur ja/nein, kein Zähler (eine Seite vs. 20 Seiten)". So an event also carries an `amount`, and a
+// goal may carry a `habit_target` — the daily amount that makes a day count. A streak still counts
+// DAYS; the amount only decides whether the day was done, and it is reported back so twenty pages
+// look like twenty pages rather than like one.
+//
 // NOTE ON IMPORTS: this module deliberately uses `logicalDay` from dates.ts, not from
 // day.ts. day.ts imports db.ts, which will import this module to record task evidence — going
 // through day.ts here would close an import cycle for no reason.
@@ -51,13 +57,17 @@ export interface HabitSummary {
   goalId: string;
   /** Consecutive days ending today or yesterday — the same rule the reflection streak uses. */
   streak: number;
-  /** Distinct days with evidence in the last 7 / 30 days, and in total. */
+  /** Distinct COUNTING days in the last 7 / 30 days, and in total. */
   last7: number;
   last30: number;
   total: number;
   lastDay: string | null;
   /** How many evidence rows came from each source — so the streak can be explained. */
   bySource: Record<string, number>;
+  /** The daily amount that makes a day count. null = any amount (the old binary rule). */
+  target: number | null;
+  /** What was recorded on `lastDay`, added up — "one page" vs "twenty". */
+  lastAmount: number;
 }
 
 /** Shift a YYYY-MM-DD string by whole days, in UTC, so the arithmetic is not timezone luck. */
@@ -99,6 +109,31 @@ export function daysInWindow(days: Iterable<string>, window: number, today = log
   return count;
 }
 
+/**
+ * Which days a streak is allowed to SEE: those whose amounts added up to the target.
+ *
+ * This is the rule the streak reads, and it is pure so it can be argued with in a test. With no
+ * target (or one of 1, which every existing event satisfies) it returns exactly the days that have
+ * evidence — the behaviour the ledger had before amounts existed.
+ */
+export function countingDays(
+  rows: { day: string; amount?: number | null }[],
+  target: number | null
+): string[] {
+  const totals = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.day) continue;
+    totals.set(r.day, (totals.get(r.day) ?? 0) + (r.amount ?? 1));
+  }
+  const needed = target !== null && target > 0 ? target : 0;
+  const out: string[] = [];
+  for (const [day, total] of totals) {
+    // `needed === 0` means "any evidence counts"; a row always contributes at least 1.
+    if (needed === 0 || total >= needed) out.push(day);
+  }
+  return out.sort().reverse();
+}
+
 export interface RecordEvidenceInput {
   goalId: string;
   source: EvidenceSource;
@@ -106,6 +141,8 @@ export interface RecordEvidenceInput {
   sourceRef: string;
   /** Defaults to today (logicalDay — 1am belongs to the day you were still living). */
   day?: string;
+  /** How much of it: 1 page, 20 pages, 1 workout. Defaults to 1. */
+  amount?: number;
 }
 
 /**
@@ -119,16 +156,33 @@ export interface RecordEvidenceInput {
 export async function recordEvidence(input: RecordEvidenceInput): Promise<boolean> {
   const db = createServiceClient();
   const day = input.day ?? logicalDay();
+  const amount =
+    typeof input.amount === "number" && Number.isFinite(input.amount) && input.amount > 0
+      ? input.amount
+      : 1;
   const { error } = await db.from("goal_evidence").insert({
     goal_id: input.goalId,
     day,
     source: input.source,
     source_ref: input.sourceRef,
+    amount,
   });
 
   if (error) {
-    // 23505 = unique violation: this exact event is already recorded. Not an error.
-    if (error.code === "23505" || /duplicate key/i.test(error.message)) return false;
+    // 23505 = unique violation: this exact event is already recorded. Not an error — but the SECOND
+    // statement about it is usually the better one ("twenty pages", not "a few"), so the amount (and
+    // the day) is corrected rather than ignored. A correction can push a day over its target, which
+    // is why the progress is re-synced here too.
+    if (error.code === "23505" || /duplicate key/i.test(error.message)) {
+      await db
+        .from("goal_evidence")
+        .update({ amount, day })
+        .eq("goal_id", input.goalId)
+        .eq("source", input.source)
+        .eq("source_ref", input.sourceRef);
+      await syncHabitProgress(input.goalId).catch(() => undefined);
+      return false;
+    }
     throw new Error(`could not record evidence: ${error.message}`);
   }
 
@@ -161,85 +215,109 @@ export async function removeEvidence(input: {
 }
 
 /**
- * A habit's `progress` is DERIVED — the number of distinct days it was done — exactly like a
+ * A habit's `progress` is DERIVED — the number of COUNTING days — exactly like a
  * milestone-backed goal's progress is derived from its milestones. Counting it instead is how
  * the old design ended up with a counter that could not move.
  */
 export async function syncHabitProgress(goalId: string): Promise<number | null> {
   const db = createServiceClient();
-  const { data: goal } = await db.from("goals").select("kind").eq("id", goalId).maybeSingle();
-  if ((goal as { kind?: string } | null)?.kind !== "habit") return null;
+  const { data: goal } = await db
+    .from("goals")
+    .select("kind,habit_target")
+    .eq("id", goalId)
+    .maybeSingle();
+  const g = goal as { kind?: string; habit_target?: number | null } | null;
+  if (g?.kind !== "habit") return null;
 
-  const { data, error } = await db.from("goal_evidence").select("day").eq("goal_id", goalId);
+  const { data, error } = await db.from("goal_evidence").select("day,amount").eq("goal_id", goalId);
   if (error) throw new Error(error.message);
-  const days = new Set((data ?? []).map((r) => (r as { day: string }).day));
+  const days = countingDays((data ?? []) as { day: string; amount: number }[], g?.habit_target ?? null);
 
   const { error: upErr } = await db
     .from("goals")
-    .update({ progress: days.size, updated_at: new Date().toISOString() })
+    .update({ progress: days.length, updated_at: new Date().toISOString() })
     .eq("id", goalId);
   if (upErr) throw new Error(upErr.message);
-  return days.size;
+  return days.length;
 }
 
-/** Every evidence day for one goal. */
+/** Every COUNTING day for one goal, newest first. */
 export async function getHabitDays(goalId: string): Promise<string[]> {
   const db = createServiceClient();
-  const { data, error } = await db
-    .from("goal_evidence")
-    .select("day")
-    .eq("goal_id", goalId)
-    .order("day", { ascending: false });
+  const { data: goal } = await db
+    .from("goals")
+    .select("habit_target")
+    .eq("id", goalId)
+    .maybeSingle();
+  const target = (goal as { habit_target?: number | null } | null)?.habit_target ?? null;
+  const { data, error } = await db.from("goal_evidence").select("day,amount").eq("goal_id", goalId);
   if (error) return [];
-  return [...new Set((data ?? []).map((r) => (r as { day: string }).day))].sort().reverse();
+  return countingDays((data ?? []) as { day: string; amount: number }[], target);
 }
 
 async function summariesFor(goalIds: string[], today: string): Promise<Map<string, HabitSummary>> {
   const out = new Map<string, HabitSummary>();
   if (goalIds.length === 0) return out;
   const db = createServiceClient();
-  const { data, error } = await db
-    .from("goal_evidence")
-    .select("goal_id,day,source")
-    .in("goal_id", goalIds)
-    .limit(5000);
-  if (error) return out;
+  const [evidence, targetRows] = await Promise.all([
+    db.from("goal_evidence").select("goal_id,day,source,amount").in("goal_id", goalIds).limit(5000),
+    db.from("goals").select("id,habit_target").in("id", goalIds),
+  ]);
+  if (evidence.error) return out;
+  const targets = new Map<string, number | null>(
+    ((targetRows.data ?? []) as { id: string; habit_target: number | null }[]).map((g) => [
+      g.id,
+      g.habit_target ?? null,
+    ])
+  );
 
-  const days = new Map<string, Set<string>>();
+  const rows = new Map<string, { day: string; amount: number }[]>();
   const sources = new Map<string, Record<string, number>>();
-  const lastDay = new Map<string, string>();
-  for (const row of (data ?? []) as { goal_id: string; day: string; source: string }[]) {
-    if (!days.has(row.goal_id)) days.set(row.goal_id, new Set());
-    days.get(row.goal_id)!.add(row.day);
+  for (const row of (evidence.data ?? []) as {
+    goal_id: string;
+    day: string;
+    source: string;
+    amount: number;
+  }[]) {
+    const list = rows.get(row.goal_id) ?? [];
+    list.push({ day: row.day, amount: row.amount ?? 1 });
+    rows.set(row.goal_id, list);
     const bySource = sources.get(row.goal_id) ?? {};
     bySource[row.source] = (bySource[row.source] ?? 0) + 1;
     sources.set(row.goal_id, bySource);
-    const seen = lastDay.get(row.goal_id);
-    if (!seen || row.day > seen) lastDay.set(row.goal_id, row.day);
   }
 
   for (const id of goalIds) {
-    const set = days.get(id);
-    if (!set || set.size === 0) {
-      out.set(id, {
-        goalId: id,
-        streak: 0,
-        last7: 0,
-        last30: 0,
-        total: 0,
-        lastDay: null,
-        bySource: {},
-      });
+    const target = targets.get(id) ?? null;
+    const empty: HabitSummary = {
+      goalId: id,
+      streak: 0,
+      last7: 0,
+      last30: 0,
+      total: 0,
+      lastDay: null,
+      bySource: sources.get(id) ?? {},
+      target,
+      lastAmount: 0,
+    };
+    const own = rows.get(id);
+    const days = own ? countingDays(own, target) : [];
+    if (days.length === 0) {
+      out.set(id, empty);
       continue;
     }
+    const lastDay = days[0];
+    const lastAmount = (own ?? [])
+      .filter((r) => r.day === lastDay)
+      .reduce((sum, r) => sum + (r.amount ?? 1), 0);
     out.set(id, {
-      goalId: id,
-      streak: streakFrom(set, today),
-      last7: daysInWindow(set, 7, today),
-      last30: daysInWindow(set, 30, today),
-      total: set.size,
-      lastDay: lastDay.get(id) ?? null,
-      bySource: sources.get(id) ?? {},
+      ...empty,
+      streak: streakFrom(days, today),
+      last7: daysInWindow(days, 7, today),
+      last30: daysInWindow(days, 30, today),
+      total: days.length,
+      lastDay,
+      lastAmount,
     });
   }
   return out;
@@ -260,6 +338,8 @@ export async function getHabitSummary(
       total: 0,
       lastDay: null,
       bySource: {},
+      target: null,
+      lastAmount: 0,
     }
   );
 }
@@ -274,7 +354,8 @@ export async function getHabitSummaries(
 
 /** "🔥 5-day streak · 12 of the last 30 days" — the one line a habit needs. Never advice. */
 export function habitLine(s: HabitSummary): string {
-  if (s.total === 0) return "no evidence yet";
+  const target = s.target ? ` · target ${s.target}/day (last ${s.lastAmount})` : "";
+  if (s.total === 0) return `no evidence yet${target}`;
   const streak = s.streak > 0 ? `${s.streak}-day streak` : "streak broken";
-  return `${streak} · ${s.last30}/30 days · ${s.total} total`;
+  return `${streak} · ${s.last30}/30 days · ${s.total} total${target}`;
 }

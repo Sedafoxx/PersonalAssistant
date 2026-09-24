@@ -28,6 +28,10 @@ interface HabitSummaryView {
   total: number;
   lastDay: string | null;
   bySource?: Record<string, number>;
+  /** The daily amount a day must reach to count (1 = "a page"). null/undefined = any amount. */
+  target?: number | null;
+  /** What was recorded on the most recent counting day — "one page" vs "twenty". */
+  lastAmount?: number;
 }
 
 interface GoalWithMilestones {
@@ -637,7 +641,11 @@ function GoalCard({
           {habit && habit.total > 0
             ? `🔥 ${habit.streak}-day streak · ${habit.last30}/30 days · ${habit.total} total · from ${
                 Object.keys(habit.bySource ?? {}).length
-              } source(s)`
+              } source(s)${
+                habit.target
+                  ? ` · needs ${habit.target}/day${habit.lastAmount ? ` (last: ${habit.lastAmount})` : ""}`
+                  : ""
+              }`
             : "No evidence yet — a done task, the reflection, or its checklist item counts."}
         </p>
       ) : (
@@ -649,8 +657,17 @@ function GoalCard({
         </div>
       )}
 
-      {!isHabit && goal.milestones.length > 0 && (
+      {/* Steps exist for a habit too (2026-09-24). His own gap list asked for exactly that — "Kein
+          Ziel mit Meilensteinen UND Streak gleichzeitig … Zähler und Meilenstein in einem Ziel" — so
+          the number above stays the streak while the steps are still visible. The first row says
+          which is which, instead of leaving it to be inferred from a missing progress bar. */}
+      {goal.milestones.length > 0 && (
         <ul className="mt-3 space-y-1">
+          {isHabit && (
+            <li className="text-[10px] uppercase tracking-wide text-gray-600 px-2">
+              Steps — they do not move the number above
+            </li>
+          )}
           {goal.milestones.map((m) => (
             <li key={m.id} className="rounded-lg bg-white/[0.03] px-2 py-1.5">
               {editingId === m.id ? (

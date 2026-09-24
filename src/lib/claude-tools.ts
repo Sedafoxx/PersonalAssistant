@@ -464,6 +464,13 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             description:
               "For kind='habit': every kind of evidence that proves it. Defaults to task + journal; a reflection habit uses reflection.",
           },
+          habit_target: {
+            type: "number",
+            description:
+              "For kind='habit': the daily AMOUNT a day must reach to count — 1 for 'a page a day', 3 for " +
+              "'three calls a day'. Omit for 'any amount counts'. The streak counts days either way; this " +
+              "is what makes 'one page' different from 'twenty pages'.",
+          },
         },
         required: ["title"],
       },
@@ -530,6 +537,13 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             description:
               "The reflection checklist item that proves this habit (e.g. 'move', 'water'), for kind='habit'. " +
               "Pass an empty string to clear it.",
+          },
+          habit_target: {
+            type: "number",
+            description:
+              "For kind='habit': the daily AMOUNT a day must reach to count (1 = 'a page a day'). Omit for " +
+              "'any amount counts'. Use it when the user names a quantity — that is the field that makes " +
+              "'one page' mean something.",
           },
         },
         required: ["id"],
@@ -904,9 +918,9 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
       name: "list_milestones",
       description:
         "List a goal's milestones, or the milestones of every active goal grouped by goal. Use when the " +
-        "user asks about milestones or steps toward a goal. NOTE: a STREAK goal (kind=habit) ignores its " +
-        "milestones completely — its number counts evidence, not steps — so if one still carries " +
-        "milestones say that plainly instead of presenting them as work left to do.",
+        "user asks about milestones or steps toward a goal. NOTE: on a STREAK goal (kind=habit) the number " +
+        "counts DAYS of evidence, not steps — milestones there are steps to take, never the source of the " +
+        "counter — so present them that way and do not imply that ticking one moves the streak.",
       parameters: {
         type: "object",
         properties: {
@@ -1017,6 +1031,13 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
         properties: {
           goal: { type: "string", description: "The goal TITLE of the streak." },
           day: { type: "string", description: "Local day 'YYYY-MM-DD'. Defaults to today." },
+          amount: {
+            type: "number",
+            description:
+              "How much of it: pages read, sessions, calls. Defaults to 1. Use the number they said — " +
+              "'I read 20 pages' is amount 20, and on a streak with a daily target that can be the " +
+              "difference between a day that counts and one that does not.",
+          },
           note: { type: "string", description: "Short note of what they said, for the record." },
         },
         required: ["goal"],
@@ -1290,6 +1311,7 @@ export async function executeTool(
         kind: input.kind as GoalKind | undefined,
         habit_checklist: (input.habit_checklist as string | null | undefined) ?? undefined,
         habit_sources: input.habit_sources as EvidenceSource[] | undefined,
+        habit_target: (input.habit_target as number | null | undefined) ?? undefined,
       });
       return JSON.stringify({ success: true, goal });
     }
@@ -1344,6 +1366,7 @@ export async function executeTool(
         "kind",
         "habit_sources",
         "habit_checklist",
+        "habit_target",
       ];
       const rejected = Object.keys(rest).filter((k) => !WRITABLE.includes(k));
       if (rejected.length) {
@@ -1354,6 +1377,7 @@ export async function executeTool(
       }
       // The schema cannot express null, so an empty string means "clear it".
       if (rest.habit_checklist === "") rest.habit_checklist = null;
+      if (rest.habit_target === "") rest.habit_target = null;
 
       const goal = await updateGoal(id, rest);
 
@@ -1835,11 +1859,19 @@ export async function executeTool(
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
         return JSON.stringify({ error: "day must be 'YYYY-MM-DD'." });
       }
+      // The amount is what makes "one page" different from "twenty pages" (his gap list, 2026-09-22).
+      // On a streak with a daily target it can be the difference between a day that counts and one
+      // that does not, so it travels with the event rather than being flattened to 1.
+      const amount =
+        typeof input.amount === "number" && Number.isFinite(input.amount) && input.amount > 0
+          ? input.amount
+          : 1;
       await recordEvidence({
         goalId: match.id,
         source: "manual",
         sourceRef: ((input.note as string | undefined)?.trim() || "logged in chat").slice(0, 200),
         day,
+        amount,
       });
       await syncHabitProgress(match.id);
       const summaries = await getHabitSummaries([match.id]).catch(() => null);
@@ -1848,7 +1880,16 @@ export async function executeTool(
         success: true,
         goal: match.title,
         day,
-        habit: s ? { streak: s.streak, total: s.total, line: habitLine(s) } : null,
+        amount,
+        habit: s
+          ? {
+              streak: s.streak,
+              total: s.total,
+              target: s.target,
+              lastAmount: s.lastAmount,
+              line: habitLine(s),
+            }
+          : null,
       });
     }
 

@@ -21,7 +21,7 @@ export type EvidenceSource =
   | "manual";
 
 const GOAL_COLS =
-  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,created_at,updated_at";
+  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,habit_target,created_at,updated_at";
 
 export interface Goal {
   id: string;
@@ -39,6 +39,12 @@ export interface Goal {
    * This is why a morning workout without a task still counts: he ticked the box that night.
    */
   habit_checklist: string | null;
+  /**
+   * The daily AMOUNT that makes a day count for this habit — 1 for "a page", 3 for "three calls".
+   * null means any amount counts, which is the old binary rule and why migration 0036 defaults
+   * every existing event to 1. The streak still counts DAYS; this only decides whether a day was one.
+   */
+  habit_target: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +57,7 @@ export interface CreateGoalInput {
   kind?: GoalKind;
   habit_sources?: EvidenceSource[];
   habit_checklist?: string | null;
+  habit_target?: number | null;
 }
 
 export interface UpdateGoalInput {
@@ -63,6 +70,7 @@ export interface UpdateGoalInput {
   kind?: GoalKind;
   habit_sources?: EvidenceSource[];
   habit_checklist?: string | null;
+  habit_target?: number | null;
 }
 
 export async function getGoals(status?: GoalStatus): Promise<Goal[]> {

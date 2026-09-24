@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { createServiceClient } from "../src/lib/supabase";
 import {
+  countingDays,
   recordEvidence,
   removeEvidence,
   getHabitDays,
@@ -207,6 +208,76 @@ async function main(): Promise<void> {
     day: manualDay,
   });
   check("logging the same manual day twice is a no-op, not a second day", manualAgain === false);
+
+  // --- 9. amounts and a daily target ---------------------------------------
+  //
+  // His gap list, 2026-09-22: "Streak kennt nur ja/nein, kein Zähler (eine Seite vs. 20 Seiten)".
+  // An event now carries an amount, and a goal may carry the daily amount that MAKES a day — the
+  // difference between "I opened the book" and "I read a page".
+  const amountDay = "2026-01-05";
+  check(
+    "with no target, any amount counts the day",
+    countingDays([{ day: amountDay, amount: 1 }], null).includes(amountDay)
+  );
+  check(
+    "below the target, the day does not count yet",
+    countingDays([{ day: amountDay, amount: 1 }], 3).length === 0
+  );
+  check(
+    "two events on one day add up, and then the day counts",
+    countingDays(
+      [
+        { day: amountDay, amount: 1 },
+        { day: amountDay, amount: 2 },
+      ],
+      3
+    ).includes(amountDay)
+  );
+
+  // Through the real writer. The first assertion here is a RULE, not an accident, and the first run
+  // of this test failed precisely because I had assumed the opposite: setting a target RE-COUNTS the
+  // days already on record. A day of one page is not a day for a three-page target, even if it
+  // counted a moment earlier. That is what a target means.
+  const totalBeforeAmount = (await getHabitSummary(habit.id, amountDay)).total;
+  await updateGoal(habit.id, { habit_target: 3 });
+  const baseline = (await getHabitSummary(habit.id, amountDay)).total;
+  check(
+    "setting a target re-counts the days already on record",
+    baseline < totalBeforeAmount,
+    `${totalBeforeAmount} -> ${baseline} counting day(s)`
+  );
+
+  const firstAmount = await recordEvidence({
+    goalId: habit.id,
+    source: "manual",
+    sourceRef: `${marker}-amount`,
+    day: amountDay,
+    amount: 1,
+  });
+  const afterFirstAmount = (await getHabitSummary(habit.id, amountDay)).total;
+  const secondAmount = await recordEvidence({
+    goalId: habit.id,
+    source: "manual",
+    sourceRef: `${marker}-amount`,
+    day: amountDay,
+    amount: 3,
+  });
+  const afterSecondAmount = (await getHabitSummary(habit.id, amountDay)).total;
+  check(
+    "a below-target amount is recorded but does not add a day",
+    firstAmount === true && afterFirstAmount === baseline,
+    `new=${firstAmount} total ${baseline} -> ${afterFirstAmount}`
+  );
+  check(
+    "saying a bigger amount corrects the event, and then the day counts",
+    secondAmount === false && afterSecondAmount === baseline + 1,
+    `new=${secondAmount} total ${baseline} -> ${afterSecondAmount}`
+  );
+  await updateGoal(habit.id, { habit_target: null });
+  check(
+    "clearing the target returns the goal to any-amount-counts",
+    (await getGoals()).find((g) => g.id === habit.id)?.habit_target === null
+  );
 
   // The feature requested on 2026-09-22: "every time i plan my day with NOVA, i want a todo to be
   // created for each streak". Checked on a day far in the past so it cannot disturb the real list,
