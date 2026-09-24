@@ -408,6 +408,21 @@ export function FeedPanel() {
     [view, answered]
   );
 
+  // THE SAME FILTER FOR THE SCROLLED POOL, which it did not have until 2026-09-24. That was the
+  // whole bug the user reported — "what happens if i click on Not for me or Done on the Feed? the
+  // UI does not respond kinda... i need more feedback there": answering a card in the day's picks
+  // made it vanish, while answering one in the pool left it sitting there looking untouched,
+  // because only the picks were filtered. The answer WAS recorded both times; the screen just did
+  // not show it. One filter, both lists.
+  const poolItems = useMemo(
+    () => pageItems.filter((r) => !answered.has(r.item.id)),
+    [pageItems, answered]
+  );
+
+  // The pool counter has to shrink with them, or "12 of 145" keeps claiming items that are already
+  // answered — the same lie in a smaller place.
+  const poolLeft = Math.max(0, poolSize - (pageItems.length - poolItems.length));
+
   // The shortlist grouped under its goal heading. A goal is the product's unit
   // of judgement, so the day reads as "this serves that goal" rather than as a
   // stream. Groups keep the ranker's order (best score first) and so do the
@@ -522,16 +537,16 @@ export function FeedPanel() {
         <section>
           <h3 className="text-[11px] uppercase tracking-wide text-gray-500 px-1 mb-2">
             More, same bar
-            {poolSize > 0 && (
+            {poolLeft > 0 && (
               <span className="text-gray-600 normal-case tracking-normal">
                 {" "}
-                · {pageItems.length} of {poolSize}
+                · {poolItems.length} of {poolLeft}
               </span>
             )}
           </h3>
 
           <ul className="space-y-2">
-            {pageItems.map((r) => (
+            {poolItems.map((r) => (
               <li key={r.item.id}>
                 <FeedCard
                   ranked={r}

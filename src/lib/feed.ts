@@ -2604,7 +2604,15 @@ export interface FeedPage {
 const POOL_FETCH_MAX = 200;
 
 export async function buildFeedPage(
-  opts: { limit?: number; offset?: number } = {}
+  opts: {
+    limit?: number;
+    offset?: number;
+    /**
+     * The day whose picks the pool must NOT repeat (default: the logical day now). Pass null to
+     * turn the exclusion off, which is the old behaviour and is used by nothing in the app.
+     */
+    excludeDay?: string | null;
+  } = {}
 ): Promise<FeedPage> {
   const limit = Math.max(1, Math.min(50, opts.limit ?? 12));
   const offset = Math.max(0, opts.offset ?? 0);
@@ -2631,14 +2639,33 @@ export async function buildFeedPage(
       .eq("validated", true)
       .not("score", "is", null)
       .gte("score", MIN_SCORE);
-    // The SQL form of isStillForHim(), so the pool size and the scrollable rows describe the same
-    // set: a LIVE interest OR no interest at all. A retired one is the only exclusion. Only applied
-    // when the list actually loaded — an unreadable interest table must not empty the feed.
-    if (liveIds.length) {
-      poolQuery = poolQuery.or(
-        `matched_interest_id.is.null,matched_interest_id.in.(${liveIds.join(",")})`
-      );
+    // THE POOL IS EVERYTHING **ELSE**, which is two conditions and each has an OR inside it:
+    //   (the interest is live OR there is no interest)  AND  (it is not one of today's picks)
+    //
+    // The day exclusion is what makes the heading honest. The comment over this function has always
+    // claimed "everything else", but an item chosen as one of today's picks was still served again
+    // down here: measured live on 2026-09-24, 1 of the day's 6 picks reappeared on the first page of
+    // the scroll and all 6 sat inside its count. Showing the same link twice is how one thing starts
+    // looking like two.
+    //
+    // Both are gathered into ONE nested `or` group rather than two chained `.or()` calls, so the
+    // pool size never depends on how PostgREST combines duplicate parameters.
+    const excludeDay = opts.excludeDay === undefined ? logicalDay() : opts.excludeDay;
+    const interestSides = liveIds.length
+      ? ["matched_interest_id.is.null", `matched_interest_id.in.(${liveIds.join(",")})`]
+      : [null];
+    const daySides = excludeDay
+      ? ["surfaced_day.is.null", `surfaced_day.neq.${excludeDay}`]
+      : [null];
+    const clauses: string[] = [];
+    for (const i of interestSides) {
+      for (const d of daySides) {
+        const parts = [i, d].filter((p): p is string => Boolean(p));
+        if (parts.length === 2) clauses.push(`and(${parts[0]},${parts[1]})`);
+        else if (parts.length === 1) clauses.push(parts[0]);
+      }
     }
+    if (clauses.length) poolQuery = poolQuery.or(clauses.join(","));
     const { data, error, count } = await poolQuery
       .order("score", { ascending: false })
       .order("created_at", { ascending: false })

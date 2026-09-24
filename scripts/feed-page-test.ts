@@ -62,6 +62,12 @@ async function main(): Promise<void> {
     // --- 1-2. the pool, and the bar it keeps ------------------------------
     console.log("\n-- 1-2. paging the pool at the same bar --");
 
+    // Today's picks FIRST, then the pool judged against them: "More, same bar" must not serve what
+    // is already above it, and the count below has to account for the same exclusion.
+    const today = logicalDay();
+    const dayPicks = await getDayPicks();
+    const dayPickIds = new Set(dayPicks.items.map((r) => r.item.id));
+
     const first = await buildFeedPage({ offset: 0, limit: 10 });
     check(
       "1. the first page returns items and knows the size of the pool",
@@ -83,7 +89,7 @@ async function main(): Promise<void> {
 
     const { data: atBarRows } = await db
       .from("feed_items")
-      .select("id,matched_interest_id,kind")
+      .select("id,matched_interest_id,kind,surfaced_day")
       .eq("status", "new")
       .eq("validated", true)
       .gte("score", MIN_SCORE);
@@ -91,17 +97,31 @@ async function main(): Promise<void> {
       id: string;
       matched_interest_id: string | null;
       kind: string;
+      surfaced_day: string | null;
     }[];
-    // Mirrors the function's own guard, in both directions: an unreadable interest table filters
-    // nothing, and a row with NO interest at all stays — only a RETIRED interest is out. (Measured
-    // on the live data: every orphan carried a retired id, none was null.)
+    // Mirrors BOTH clauses of the function's guard, in both directions: an unreadable interest
+    // table filters nothing, a row with NO interest at all stays (only a RETIRED interest is out —
+    // measured on the live data, every orphan carried a retired id and none was null), and today's
+    // picks are excluded because they are already shown above.
     const liveAtBar = liveIds.size
       ? atBar.filter((r) => !r.matched_interest_id || liveIds.has(r.matched_interest_id))
       : atBar;
+    const poolAtBar = liveAtBar.filter((r) => r.surfaced_day !== today);
     check(
       "1b. the pool size agrees with an independent count at the same bar",
-      first.poolSize === liveAtBar.length,
-      `function says ${first.poolSize}, an independent count says ${liveAtBar.length}`
+      first.poolSize === poolAtBar.length,
+      `function says ${first.poolSize}, an independent count says ${poolAtBar.length} ` +
+        `(${liveAtBar.length} above the bar, less ${liveAtBar.length - poolAtBar.length} of today's picks)`
+    );
+
+    // The same thing stated where the user sees it: the scroll must not repeat the day's picks.
+    const repeated = first.items.filter((r) => dayPickIds.has(r.item.id));
+    check(
+      `7e. the scrolled pool does not repeat today's ${dayPickIds.size} pick(s)`,
+      repeated.length === 0,
+      repeated.length
+        ? `${repeated.length} pick(s) appeared again in the pool`
+        : "the pool holds only items that are not already above"
     );
     note(
       "1b.2 what the second clause of the bar takes out",
@@ -122,9 +142,9 @@ async function main(): Promise<void> {
     // is invisible to every check that only counts items — 12 is 12 whether they are
     // twelve podcasts or a mix. So the mix itself is asserted.
     const pageKinds = new Set(first.items.map((i) => i.item.kind));
-    // The SAME live bar as 1b, so "the kinds that exist in the pool" means the pool the
-    // function is reporting, not the one that still holds orphans.
-    const poolKinds = new Set(liveAtBar.map((r) => r.kind));
+    // The SAME bar as 1b, so "the kinds that exist in the pool" means the pool the function is
+    // reporting, not the one that still holds orphans and today's picks.
+    const poolKinds = new Set(poolAtBar.map((r) => r.kind));
     check(
       "1d. the first page mixes the kinds that exist in the pool",
       pageKinds.size >= Math.min(3, poolKinds.size),
@@ -234,8 +254,7 @@ async function main(): Promise<void> {
     // these three checks assert, and 7a holds whether or not today had been ranked before this
     // run: the first call stamps the day, the second must reuse it.
     console.log("\n-- 7. today's picks are computed once, then reused --");
-    const today = logicalDay();
-    const firstPicks = await getDayPicks();
+    const firstPicks = dayPicks;
     const secondPicks = await getDayPicks();
 
     check(
