@@ -139,3 +139,114 @@ export function logicalDay(date: Date = new Date()): string {
   prev.setUTCDate(prev.getUTCDate() - 1);
   return prev.toISOString().slice(0, 10);
 }
+
+// --- what time it is, for something that has to give advice ---------------
+
+/** The clock as the user experiences it: the time, the weekday, and both notions of "day". */
+export interface LocalNow {
+  /** Wall clock in {@link TZ}, 0-23 and 0-59. */
+  hour: number;
+  minute: number;
+  /** "Thursday". */
+  weekday: string;
+  /** The true calendar day, YYYY-MM-DD. */
+  calendarDay: string;
+  /** The day he is LIVING (see {@link logicalDay}) — before 04:00, the previous day. */
+  day: string;
+}
+
+export function localNow(date: Date = new Date()): LocalNow {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    weekday: "long",
+  }).formatToParts(date);
+  const pick = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  const calendarDay = `${pick("year")}-${pick("month")}-${pick("day")}`;
+  return {
+    hour: Number(pick("hour")),
+    minute: Number(pick("minute")),
+    weekday: pick("weekday"),
+    calendarDay,
+    day: logicalDay(date),
+  };
+}
+
+/**
+ * Which part of the day it is, named the way plans are actually made.
+ *
+ * The boundaries are HIS rhythm rather than the dictionary's: he is up around 07:00, reflects
+ * around 21:30, and is often still awake past midnight — which is exactly why the logical day
+ * starts at 04:00. A plan offered at 22:00 that opens with a workout is not a scheduling mistake;
+ * it is a plan made by something that did not know what time it was.
+ */
+export type DayPhase =
+  | "night"
+  | "early morning"
+  | "morning"
+  | "midday"
+  | "afternoon"
+  | "evening"
+  | "late evening";
+
+export function partOfDay(hour: number): DayPhase {
+  if (hour < 4) return "night";
+  if (hour < 7) return "early morning";
+  if (hour < 11) return "morning";
+  if (hour < 14) return "midday";
+  if (hour < 18) return "afternoon";
+  if (hour < 21) return "evening";
+  return "late evening";
+}
+
+/**
+ * The context block that gives the assistant a sense of day and time.
+ *
+ * Pure and exported so the boundaries AND the wording can be checked without a model call: the
+ * phrasing IS the behaviour here, the same way feedbackLabel() works for the feed. The last line
+ * is not decoration — every one of these phases changes what advice is honest, and the model has
+ * no other way to know which one it is in.
+ */
+export function dayPhaseLine(date: Date = new Date()): string {
+  const now = localNow(date);
+  const phase = partOfDay(now.hour);
+  const clock = `${String(now.hour).padStart(2, "0")}:${String(now.minute).padStart(2, "0")}`;
+  const weekend = now.weekday === "Saturday" || now.weekday === "Sunday";
+
+  const meaning: Record<DayPhase, string> = {
+    night:
+      "the middle of the night. The day he is living is the one that just ended — do not open a new " +
+      "day, and keep anything you suggest to what he can do in the next few minutes.",
+    "early morning":
+      "very early; the day is just beginning. The morning check-in and the day's plan belong here.",
+    morning: "morning. A whole day is still ahead, and the workday is starting.",
+    midday:
+      "the middle of the day. Half of it is gone — plan what is LEFT rather than what had been meant " +
+      "for this morning, and do not offer a morning slot.",
+    afternoon:
+      "the afternoon. What remains is the evening, so anything needing a full working day belongs to " +
+      "tomorrow.",
+    evening:
+      "the evening, and the workday is over. Today's list should hold only what can still happen " +
+      "tonight; anything with real effort belongs to tomorrow.",
+    "late evening":
+      "late evening: the reflection window is now and the day is nearly closed. Nothing that needs " +
+      "energy should be added to today.",
+  };
+
+  return (
+    "## Right now\n" +
+    `It is ${clock} on ${now.weekday}, ${now.calendarDay} (${phase}${weekend ? ", weekend" : ""}, Vienna).\n` +
+    `The day he is living is ${now.day}.` +
+    (now.day !== now.calendarDay
+      ? " Careful: after midnight this is still the previous day's life — a reflection or a habit " +
+        `logged now belongs to ${now.day}, not to the calendar date.`
+      : "") +
+    `\nWhat that means: ${meaning[phase]}`
+  );
+}

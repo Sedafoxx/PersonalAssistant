@@ -16,7 +16,7 @@ import { getReflection, getReflectionStreak, type ChecklistItem } from "./reflec
 import { listUpcomingEvents, createEvent } from "./calendar";
 import { getDay, getDayMetrics, listLeftovers, findDayTaskByTitle } from "./day";
 import { getMilestonesByGoal, type Milestone } from "./milestones";
-import { logicalDay } from "./dates";
+import { dayPhaseLine, logicalDay } from "./dates";
 import {
   retrieveMemory,
   upsertFact,
@@ -190,6 +190,11 @@ export async function buildAssistantContext(
   ]);
 
   const parts: string[] = [];
+
+  // WHAT TIME IT IS — first, because every line below is read differently depending on it. The same
+  // "plan my day" is a different answer at 08:00 and at 22:00, and until now the assistant only ever
+  // knew the DATE: it could not tell which part of the day it was in. (dates.ts dayPhaseLine.)
+  parts.push(dayPhaseLine());
 
   if (goals.length) {
     // Habits carry a STREAK, not a milestone tree. The model reasons about progress, so it gets
@@ -1047,6 +1052,10 @@ export async function planDay(day = localDay()): Promise<DayPlan> {
 
   const parts: string[] = [];
   parts.push(`Today: ${day} (${new Date(day + "T00:00:00").toLocaleDateString("en-US", { weekday: "long" })}).`);
+  // The planner is where a sense of time matters most: at 22:00 "today" is nearly over, and the
+  // honest plan is a short one. This line is about NOW, while `day` above may be a named day — the
+  // two together are the truth, and the phase says which end of the day the plan is being built at.
+  parts.push(dayPhaseLine());
   if (events.length) parts.push(`## Fixed calendar events today\n${events.join("\n")}`);
   else parts.push("## Fixed calendar events today\n(none)");
   if (goals.length)
