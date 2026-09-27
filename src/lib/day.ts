@@ -392,23 +392,51 @@ export async function ensureHabitTodos(day: string): Promise<{ created: number; 
   const created: string[] = [];
   try {
     const db = createServiceClient();
-    // Anything already on that day and linked to a goal covers that goal's streak. Archived rows do
-    // not count (that status means "dropped without doing it"), done ones do (they advanced it).
+    // EVERY todo of that day, ARCHIVED ONES INCLUDED — because "archived" does not mean "ignore", it
+    // means HE DROPPED IT, and that is the strongest instruction this function can get.
+    //
+    // Until 2026-09-27 this read excluded archived rows, so a dropped streak todo was invisible to the
+    // coverage check and came straight back. He reported it while it was happening: "Ich hab
+    // 'Regelmäßig Sport machen' von heute gedroppt, und eine Sekunde später hat das System es neu
+    // angelegt — solange das nicht gefixt ist, kommt es morgen wieder." A sweep that undoes a removal
+    // makes the Today list something he cannot edit: every drop is only provisional.
     const { data: planned } = await db
       .from("items")
-      .select("id,title,goal_id")
+      .select("id,title,goal_id,status")
       .eq("type", "todo")
-      .eq("planned_for", day)
-      .neq("status", "archived")
-      .not("goal_id", "is", null);
-    const rows = (planned ?? []) as { id: string; title: string; goal_id: string | null }[];
+      .eq("planned_for", day);
+    const rows = (planned ?? []) as {
+      id: string;
+      title: string;
+      goal_id: string | null;
+      status: string;
+    }[];
+    // Done and open rows cover their goal (a done one advanced the streak); archived rows cover
+    // nothing and BLOCK re-creation instead.
     const coveredGoals = new Set(
-      rows.map((r) => r.goal_id).filter((id): id is string => !!id)
+      rows
+        .filter((r) => r.status !== "archived")
+        .map((r) => r.goal_id)
+        .filter((id): id is string => !!id)
+    );
+    const droppedGoals = new Set(
+      rows
+        .filter((r) => r.status === "archived")
+        .map((r) => r.goal_id)
+        .filter((id): id is string => !!id)
     );
     const byGoal = new Map<string, { id: string; title: string }>();
     for (const r of rows) {
-      if (r.goal_id && !byGoal.has(r.goal_id)) byGoal.set(r.goal_id, { id: r.id, title: r.title });
+      if (r.status !== "archived" && r.goal_id && !byGoal.has(r.goal_id)) {
+        byGoal.set(r.goal_id, { id: r.id, title: r.title });
+      }
     }
+    const openTitles = new Set(
+      rows.filter((r) => r.status !== "archived").map((r) => titleKey(r.title))
+    );
+    const droppedTitles = new Set(
+      rows.filter((r) => r.status === "archived").map((r) => titleKey(r.title))
+    );
 
     const habits = (await getGoals("active")).filter((g) => g.kind === "habit");
     for (const [index, habit] of habits.entries()) {
@@ -426,8 +454,27 @@ export async function ensureHabitTodos(day: string): Promise<{ created: number; 
         if (renamed) row.title = habit.title;
       }
       if (coveredGoals.has(habit.id)) continue;
+
+      // HE DROPPED IT TODAY → it stays dropped until tomorrow. Scoped to the DAY on purpose: the
+      // streak is allowed to propose itself again in the morning, it is just not allowed to argue
+      // with him during the day.
+      //
+      // Deliberately NOT applied in addDayTask: an explicit "add it again" is a REQUEST, and refusing
+      // that would be the opposite mistake. This is the automatic sweep, and only the automatic sweep
+      // has to be quiet once it has been told no.
+      if (droppedGoals.has(habit.id)) {
+        console.log(`  [day] "${habit.title}" stays dropped today (he archived its todo)`);
+        continue;
+      }
+
       // Second guard, for a todo the plan wrote without linking it: same title, nothing else.
-      if (await findDayTaskByTitle(day, habit.title)) continue;
+      if (openTitles.has(titleKey(habit.title))) continue;
+      if (droppedTitles.has(titleKey(habit.title))) {
+        console.log(
+          `  [day] a task named "${habit.title}" was dropped today — not adding a streak todo for it`
+        );
+        continue;
+      }
       await createItem({
         type: "todo",
         title: habit.title,

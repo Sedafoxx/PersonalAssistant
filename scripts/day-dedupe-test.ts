@@ -18,12 +18,13 @@
 
 import { createServiceClient } from "../src/lib/supabase";
 import { createItem, deleteItem, updateItem } from "../src/lib/db";
-import { addOrMoveDayTask, ensureHabitTodos, localDay } from "../src/lib/day";
+import { addOrMoveDayTask, ensureHabitTodos, localDay, updateDayTask } from "../src/lib/day";
 import { createGoal, deleteGoal } from "../src/lib/goals";
 
 const db = createServiceClient();
 const marker = `daydedupe-${Date.now()}`;
 const created: string[] = [];
+const goals: string[] = [];
 
 let passed = 0;
 let failed = 0;
@@ -40,6 +41,18 @@ function shift(day: string, delta: number): string {
   const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() + delta);
   return dt.toISOString().slice(0, 10);
+}
+
+/** Every todo on a day that belongs to one goal. */
+async function todosFor(day: string, goalId: string): Promise<{ id: string; status: string }[]> {
+  const { data, error } = await db
+    .from("items")
+    .select("id,status")
+    .eq("type", "todo")
+    .eq("planned_for", day)
+    .eq("goal_id", goalId);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as { id: string; status: string }[];
 }
 
 async function rowsNamed(title: string): Promise<{ id: string; status: string }[]> {
@@ -138,11 +151,60 @@ async function main(): Promise<void> {
     `title now "${title}", rows with the new name: ${sameCount}`
   );
 
+  // --- 6. a streak todo he DROPPED stays dropped for the day ----------------
+  //
+  // Reported live on 2026-09-27, while it was happening: "Ich hab 'Regelmäßig Sport machen' von
+  // heute gedroppt, und eine Sekunde später hat das System es neu angelegt — solange das nicht
+  // gefixt ist, kommt es morgen wieder." A sweep that undoes a removal makes the Today list
+  // something he cannot edit: every drop would be provisional.
+  const dropGoal = await createGoal({ title: `${marker} drop streak`, kind: "habit" });
+  goals.push(dropGoal.id);
+  await ensureHabitTodos(today);
+  const before = await todosFor(today, dropGoal.id);
+  check(
+    "6a. the sweep created the streak's todo in the first place",
+    before.length === 1,
+    `${before.length} todo(s) for that goal`
+  );
+  if (before.length === 1) {
+    await updateDayTask(before[0].id, { status: "archived" });
+    await ensureHabitTodos(today);
+    const after = await todosFor(today, dropGoal.id);
+    const stillOpen = after.filter((r) => r.status !== "archived");
+    check(
+      "6b. after he drops it, the sweep does NOT create it again the same day",
+      stillOpen.length === 0 && after.length === 1,
+      `${after.length} row(s), ${stillOpen.length} open — the archived one must stay the only one`
+    );
+  }
+
+  // --- 7. his cadence decision, pinned --------------------------------------
+  //
+  // On 2026-09-27 he chose to keep the current behaviour (a weekly streak does still get a daily
+  // todo) and fix only the re-creation. That is a CHOICE, not an oversight, so it is asserted: a
+  // future "fix" cannot quietly change what he decided without failing here first.
+  const weeklyGoal = await createGoal({
+    title: `${marker} weekly streak`,
+    kind: "habit",
+    cadence: "weekly",
+  });
+  goals.push(weeklyGoal.id);
+  await ensureHabitTodos(today);
+  const weeklyTodos = await todosFor(today, weeklyGoal.id);
+  check(
+    "7. a WEEKLY streak still gets its daily todo (his explicit choice — do not change it silently)",
+    weeklyTodos.length === 1,
+    `${weeklyTodos.length} todo(s) for the weekly streak`
+  );
+
   // --- cleanup ---------------------------------------------------------------
   for (const id of created) await deleteItem(id).catch(() => undefined);
+  // The sweep's own rows carry the marker in their title (they are named after the goal).
   await db.from("items").delete().like("title", `${marker}%`);
-  await deleteGoal(goal.id).catch(() => undefined);
-  console.log(`\ncleanup: ${created.length} marker row(s) and the temporary goal were removed`);
+  for (const id of [...goals, goal.id]) await deleteGoal(id).catch(() => undefined);
+  console.log(
+    `\ncleanup: ${created.length} marker row(s) and ${goals.length + 1} temporary goal(s) removed`
+  );
 
   console.log(
     `\n${passed} passed, ${failed} failed ` +
