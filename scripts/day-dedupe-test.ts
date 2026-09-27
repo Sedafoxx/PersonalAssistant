@@ -1,0 +1,163 @@
+// The same task does not get born again every morning.
+//
+// Run: npm run day:dedupe:test
+//   (= node --env-file=.env.local --import tsx scripts/day-dedupe-test.ts)
+//
+// THE COMPLAINT, and it came on three separate days:
+//   23.09. "Jetzt hast du mehr lesen und eine Seite secure lesen. Bitte gib dann mehrlesen weg."
+//          "Ich sehe in meinem Today-Tab immer noch 'Mehr lesen'."
+//   24.09. "Du hast aber morgen Sport doppelt angelegt. Überprüf bitte deine Arbeit."
+//   26.09. six open "Hausarzt anrufen" rows, one added every morning, and the cleanup had to be
+//          asked for by hand ("Ja, bitte räum da auf, danke").
+//
+// addDayTask only ever looked at TODAY, so a task he did not do was written fresh every day under
+// the same title. Now an open task of the same name from an earlier day is MOVED onto today — the
+// same row, with its id, its goal link and its note intact.
+//
+// It creates marker rows and removes them again; nothing of his is touched.
+
+import { createServiceClient } from "../src/lib/supabase";
+import { createItem, deleteItem, updateItem } from "../src/lib/db";
+import { addOrMoveDayTask, ensureHabitTodos, localDay } from "../src/lib/day";
+import { createGoal, deleteGoal } from "../src/lib/goals";
+
+const db = createServiceClient();
+const marker = `daydedupe-${Date.now()}`;
+const created: string[] = [];
+
+let passed = 0;
+let failed = 0;
+
+function check(name: string, ok: boolean, detail = ""): void {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+  if (ok) passed++;
+  else failed++;
+}
+
+/** A plain calendar shift on a YYYY-MM-DD name (no zone maths: the name is already local). */
+function shift(day: string, delta: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+}
+
+async function rowsNamed(title: string): Promise<{ id: string; status: string }[]> {
+  const { data, error } = await db
+    .from("items")
+    .select("id,status")
+    .eq("type", "todo")
+    .eq("title", title);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as { id: string; status: string }[];
+}
+
+async function main(): Promise<void> {
+  console.log("Day tasks: move, never duplicate.");
+  const today = localDay();
+  const yesterday = shift(today, -1);
+
+  // --- 1. an OPEN task from yesterday is MOVED, not duplicated ---------------
+  const t1 = `${marker} carried`;
+  const first = await createItem({ type: "todo", title: t1, planned_for: yesterday });
+  created.push(first.id);
+  const moved = await addOrMoveDayTask({ title: t1, planned_for: today });
+  const rows1 = await rowsNamed(t1);
+  check(
+    "1a. the task from yesterday was MOVED onto today (same row)",
+    moved.moved === true && moved.item.id === first.id && moved.item.planned_for === today,
+    `moved=${moved.moved}, same id=${moved.item.id === first.id}, day=${moved.item.planned_for}`
+  );
+  check(
+    "1b. and there is still exactly ONE row with that title",
+    rows1.length === 1,
+    `${rows1.length} row(s) — this is the duplicate the user reported three days running`
+  );
+
+  // --- 2. an UNDATED open task is moved the same way -------------------------
+  const t2 = `${marker} undated`;
+  const undated = await createItem({ type: "todo", title: t2 });
+  created.push(undated.id);
+  const movedUndated = await addOrMoveDayTask({ title: t2, planned_for: today });
+  check(
+    "2. an open task with no day is moved onto today, not copied",
+    movedUndated.moved === true && movedUndated.item.id === undated.id,
+    `moved=${movedUndated.moved}`
+  );
+
+  // --- 3. a DONE task does not get carried ----------------------------------
+  const t3 = `${marker} done`;
+  const done = await createItem({ type: "todo", title: t3, planned_for: yesterday });
+  created.push(done.id);
+  await updateItem(done.id, { status: "done" });
+  const fresh = await addOrMoveDayTask({ title: t3, planned_for: today });
+  created.push(fresh.item.id);
+  check(
+    "3. a task he actually FINISHED yesterday is a new task today",
+    fresh.moved === false && fresh.item.id !== done.id,
+    `moved=${fresh.moved} (a finished task is a fact, not an obligation to carry)`
+  );
+
+  // --- 4. an ARCHIVED (dropped) task is not silently resurrected -------------
+  const t4 = `${marker} dropped`;
+  const dropped = await createItem({ type: "todo", title: t4, planned_for: yesterday });
+  created.push(dropped.id);
+  await updateItem(dropped.id, { status: "archived" });
+  const afterDrop = await addOrMoveDayTask({ title: t4, planned_for: today });
+  created.push(afterDrop.item.id);
+  check(
+    "4. a DROPPED task is not resurrected by planning",
+    afterDrop.moved === false && afterDrop.item.id !== dropped.id,
+    `moved=${afterDrop.moved} (dropping it was a decision; undoing it silently would be worse)`
+  );
+
+  // --- 5. a streak's todo follows the streak's CURRENT name -----------------
+  //
+  // ensureHabitTodos is the production path and it runs for every active habit, so this call also
+  // does what a morning plan does to his real streaks — which is intended: this is the same code.
+  const goalTitle = `${marker} habit`;
+  const goal = await createGoal({ title: `${goalTitle} NEW`, kind: "habit" });
+  const stale = await createItem({
+    type: "todo",
+    title: `${goalTitle} OLD`,
+    planned_for: today,
+    goal_id: goal.id,
+  });
+  created.push(stale.id);
+  await ensureHabitTodos(today);
+  const { data: renamed } = await db
+    .from("items")
+    .select("id,title")
+    .eq("id", stale.id)
+    .maybeSingle();
+  const title = (renamed as { title?: string } | null)?.title ?? "";
+  const sameCount = (await rowsNamed(`${goalTitle} NEW`)).length;
+  check(
+    "5. a renamed streak renames its todo IN PLACE (no second row)",
+    title === `${goalTitle} NEW` && sameCount === 1,
+    `title now "${title}", rows with the new name: ${sameCount}`
+  );
+
+  // --- cleanup ---------------------------------------------------------------
+  for (const id of created) await deleteItem(id).catch(() => undefined);
+  await db.from("items").delete().like("title", `${marker}%`);
+  await deleteGoal(goal.id).catch(() => undefined);
+  console.log(`\ncleanup: ${created.length} marker row(s) and the temporary goal were removed`);
+
+  console.log(
+    `\n${passed} passed, ${failed} failed ` +
+      `(${failed === 0 ? "ALL DAY-DEDUPE CHECKS PASSED" : "FAILURES ABOVE"})`
+  );
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch(async (err) => {
+  console.error("day-dedupe test crashed:", err);
+  try {
+    for (const id of created) await deleteItem(id).catch(() => undefined);
+    await db.from("items").delete().like("title", `${marker}%`);
+  } catch {
+    // best effort
+  }
+  process.exit(1);
+});

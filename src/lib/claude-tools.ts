@@ -19,7 +19,7 @@ import {
 } from "./goals";
 import { getHabitSummaries, habitLine, recordEvidence, syncHabitProgress } from "./habits";
 import {
-  addDayTask,
+  addOrMoveDayTask,
   carryOver,
   dropTask,
   pullIntoDay,
@@ -53,6 +53,8 @@ import {
   clearChecked,
   type ListKind,
 } from "./lists";
+import { findBadId } from "./ids";
+import { recordToolEvent } from "./tool-events";
 import {
   listUpcomingEvents,
   createEvent,
@@ -1179,10 +1181,124 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+/** Who is calling, so a call can be attributed to one conversation and one user message. */
+export interface ToolCallContext {
+  conversationId?: string | null;
+  turnId?: string | null;
+}
+
+/** Long strings (a file body, a pasted document) trimmed: the log wants the SHAPE of a call. */
+function loggableArgs(input: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    out[key] =
+      typeof value === "string" && value.length > 500
+        ? `${value.slice(0, 500)}…[${value.length} chars]`
+        : value;
+  }
+  return out;
+}
+
+/** Did the tool's own JSON say it failed? (A text answer is never a failure sentinel.) */
+function resultFailed(result: string): boolean {
+  try {
+    const parsed = JSON.parse(result) as { error?: unknown; success?: unknown };
+    if (typeof parsed.error === "string" && parsed.error) return true;
+    if (parsed.success === false) return true;
+  } catch {
+    // Listing tools return plain text.
+  }
+  return false;
+}
+
+/**
+ * The replacement for a raw database message, in language the model can ACT on.
+ *
+ * A tool error is not meant to be beautiful, but it has one strict job: the model must be able to
+ * do something different on the next attempt. "Invalid input syntax for type uuid" gives it
+ * nothing to do — which is why it ended up quoted to the user twice (2026-09-25, 2026-09-26).
+ */
+function plainToolError(name: string, raw: string): string {
+  if (/invalid input syntax for type uuid/i.test(raw)) {
+    return `One of the ids in the ${name} call is not a valid id. Ids are UUIDs and only come from a tool result in THIS turn — call search_items (or list_goals / list_milestones / view_list) first and use the id it returns. Nothing was written.`;
+  }
+  if (/duplicate key|already exists/i.test(raw)) {
+    return `That already exists, so the ${name} call changed nothing. Read the current state instead of creating it again.`;
+  }
+  if (/violates foreign key/i.test(raw)) {
+    return `The ${name} call referenced a row that does not exist (the id belongs to nothing). Look the target up again with a list/search tool. Nothing was written.`;
+  }
+  return `The ${name} call failed and nothing was written: ${raw.slice(0, 240)}`;
+}
+
+/**
+ * The ONE entry point for every tool call: validate, run, RECORD, and never throw.
+ *
+ * Three things happen here that used to happen nowhere (2026-09-26):
+ *   1. a made-up id is refused before the database sees it, with a message the model can act on;
+ *   2. every call is written to `tool_events` — success, failure, or refusal — so "I did that" can
+ *      be checked against what happened, and a call that never happened is visible as an absence;
+ *   3. a thrown error becomes a tool RESULT instead of killing the turn. Before this, one failing
+ *      write (add_to_list had no try/catch at all) took the whole answer with it.
+ */
 export async function executeTool(
   name: string,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  ctx: ToolCallContext = {}
 ): Promise<string> {
+  const started = Date.now();
+  const args = loggableArgs(input);
+
+  const bad = findBadId(input);
+  if (bad) {
+    const message =
+      `"${bad.value}" is not a valid id for "${bad.key}". Ids are UUIDs and only come from a ` +
+      `search_items / list_goals / list_milestones / view_list result in THIS turn — call that ` +
+      `first and use the id it returns. Nothing was written.`;
+    console.log(`  [tools] refused ${name}: ${bad.key}="${bad.value}" is not a UUID`);
+    await recordToolEvent({
+      ...ctx,
+      name,
+      args,
+      ok: false,
+      error: `refused before the database: ${message}`,
+      durationMs: Date.now() - started,
+    });
+    return JSON.stringify({ success: false, error: message });
+  }
+
+  try {
+    const result = await runTool(name, input);
+    const failed = resultFailed(result);
+    await recordToolEvent({
+      ...ctx,
+      name,
+      args,
+      ok: !failed,
+      error: failed ? result.slice(0, 600) : null,
+      resultChars: result.length,
+      durationMs: Date.now() - started,
+    });
+    return result;
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    const message = plainToolError(name, raw);
+    // The raw text is PRINTED and stored (in the error field, after the plain message) so nothing
+    // is lost — but it is never what the model is handed.
+    console.log(`  [tools] ${name} failed: ${raw}`);
+    await recordToolEvent({
+      ...ctx,
+      name,
+      args,
+      ok: false,
+      error: `${message} | raw: ${raw}`,
+      durationMs: Date.now() - started,
+    });
+    return JSON.stringify({ success: false, error: message });
+  }
+}
+
+async function runTool(name: string, input: Record<string, unknown>): Promise<string> {
   switch (name) {
     case "create_item": {
       const item = await createItem({
@@ -1450,25 +1566,47 @@ export async function executeTool(
       });
     }
 
+    // The list tools REPORT WHAT A READ-BACK CONFIRMED, and say nothing else.
+    //
+    // WHY (2026-09-26): he was told "Karotten und Kichererbsen stehen noch drauf" and "Beide drauf"
+    // in one conversation, and on his own check neither was there — "du bist wieder lost", "und
+    // wieder behauptest du irgendwas, was nicht passiert ist". `success: true` on a write that was
+    // never verified is how that sentence got said. Now the tool hands the model `verified`, and
+    // `note` spells out what it may claim.
     case "add_to_list": {
-      const { added, item } = await addToList(
+      const { added, item, verified } = await addToList(
         input.list as ListKind,
         input.name as string
       );
       return JSON.stringify({
-        success: true,
+        success: verified,
+        verified,
         added,
         already_present: !added,
         item,
+        note: verified
+          ? added
+            ? "Added, and confirmed on the list by reading it back."
+            : "It was already on the list (confirmed by reading the list)."
+          : "NOT on the list — the write did not take. Tell the user it failed; do not claim it is there.",
       });
     }
 
     case "remove_from_list": {
-      const removed = await removeFromList(
+      const { removed, verified } = await removeFromList(
         input.list as ListKind,
         input.name as string
       );
-      return JSON.stringify({ success: true, removed });
+      return JSON.stringify({
+        success: verified,
+        verified,
+        removed,
+        note: verified
+          ? removed
+            ? "Removed, and confirmed gone by reading the list back."
+            : "That name was not on the list to begin with (confirmed by reading it)."
+          : "It is STILL on the list — the removal did not take. Say so.",
+      });
     }
 
     case "view_list": {
@@ -1477,8 +1615,15 @@ export async function executeTool(
     }
 
     case "clear_checked_list": {
-      const removed = await clearChecked(input.list as ListKind);
-      return JSON.stringify({ success: true, removed });
+      const { removed, verified } = await clearChecked(input.list as ListKind);
+      return JSON.stringify({
+        success: verified,
+        verified,
+        removed,
+        note: verified
+          ? `Cleared ${removed} checked item(s); re-read the list, none are left.`
+          : "Some checked items are still there — the clear did not fully take.",
+      });
     }
 
     case "list_calendar_events": {
@@ -1611,7 +1756,11 @@ export async function executeTool(
         // A milestone implies its goal — derive it so the two never disagree.
         goalId = candidates[0].goal_id;
       }
-      const item = await addDayTask({
+      // addOrMoveDayTask, not addDayTask: if an OPEN task of the same name exists from an earlier
+      // day, this MOVES that row onto today instead of creating a second one. He reported the
+      // duplicated task on three consecutive days ("Du hast aber morgen Sport doppelt angelegt"),
+      // and on 2026-09-26 the list held six "Hausarzt anrufen" rows, one added every morning.
+      const { item, moved } = await addOrMoveDayTask({
         title: input.title as string,
         priority: input.priority as number | undefined,
         required: input.required as boolean | undefined,
@@ -1619,7 +1768,14 @@ export async function executeTool(
         goal_id: goalId,
         milestone_id: milestoneId,
       });
-      return JSON.stringify({ success: true, task: item });
+      return JSON.stringify({
+        success: true,
+        moved,
+        task: item,
+        note: moved
+          ? "That task already existed and was open, so the SAME row was moved onto this day — say \"verschoben\", not \"neu angelegt\", and do not add it again."
+          : "Created on this day.",
+      });
     }
 
     case "triage_day_task": {

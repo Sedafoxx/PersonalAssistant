@@ -30,15 +30,25 @@ export async function getList(list: ListKind): Promise<ListItem[]> {
   return (data ?? []) as ListItem[];
 }
 
-// Returns { added } — false means the item was already on the list (dedup
-// no-op). DB unique constraint guarantees no duplicate row regardless.
-export async function addToList(
-  list: ListKind,
-  name: string
-): Promise<{ added: boolean; item: ListItem | null }> {
+export interface AddToListResult {
+  /** False means the item was already there (the dedup no-op). */
+  added: boolean;
+  item: ListItem | null;
+  /**
+   * True only when a READ-BACK in this same call found the row on the list.
+   *
+   * This field exists because of 2026-09-26: the assistant told him "Karotten und Kichererbsen
+   * stehen noch drauf" twice, and neither the call nor the row existed. `{ added: false }` alone
+   * cannot tell "already on the list" from "the write did nothing" — both look identical to the
+   * model — so the caller is given the thing it actually needs: proof read out of the table.
+   */
+  verified: boolean;
+}
+
+export async function addToList(list: ListKind, name: string): Promise<AddToListResult> {
   const db = createServiceClient();
   const clean = name.trim();
-  if (!clean) return { added: false, item: null };
+  if (!clean) return { added: false, item: null, verified: false };
 
   const { data, error } = await db
     .from("list_items")
@@ -49,14 +59,33 @@ export async function addToList(
     .select(COLS)
     .maybeSingle();
   if (error) throw new Error(error.message);
+
+  // READ IT BACK. One extra query, and it is the whole point: after this, "it is on the list" is
+  // something the code has SEEN rather than something the write implied.
+  const { data: readBack, error: readErr } = await db
+    .from("list_items")
+    .select(COLS)
+    .eq("list", list)
+    .eq("name_norm", norm(clean))
+    .maybeSingle();
+  if (readErr) throw new Error(readErr.message);
+
+  const row = (readBack as ListItem | null) ?? (data as ListItem | null);
   // ignoreDuplicates → no row returned on conflict, i.e. already present.
-  return { added: data !== null, item: (data as ListItem) ?? null };
+  return { added: data !== null, item: row, verified: row !== null };
+}
+
+export interface RemoveFromListResult {
+  /** Whether the row was there to remove. */
+  removed: boolean;
+  /** True when the read-back confirms the name is no longer on the list. */
+  verified: boolean;
 }
 
 export async function removeFromList(
   list: ListKind,
   name: string
-): Promise<boolean> {
+): Promise<RemoveFromListResult> {
   const db = createServiceClient();
   const { data, error } = await db
     .from("list_items")
@@ -65,7 +94,18 @@ export async function removeFromList(
     .eq("name_norm", norm(name))
     .select("id");
   if (error) throw new Error(error.message);
-  return (data ?? []).length > 0;
+
+  // Verified by ABSENCE, not by the delete's own row count: a delete that reports "1 row" while a
+  // second spelling of the same name survives is exactly the confusion this guards.
+  const { data: still, error: stillErr } = await db
+    .from("list_items")
+    .select("id")
+    .eq("list", list)
+    .eq("name_norm", norm(name))
+    .limit(1);
+  if (stillErr) throw new Error(stillErr.message);
+
+  return { removed: (data ?? []).length > 0, verified: (still ?? []).length === 0 };
 }
 
 export async function removeById(id: string): Promise<void> {
@@ -90,8 +130,12 @@ export async function setChecked(
   return data as ListItem;
 }
 
-// Clears checked-off items after a shopping trip. Returns count removed.
-export async function clearChecked(list: ListKind): Promise<number> {
+// Clears checked-off items after a shopping trip. Returns the count removed AND whether a read-back
+// confirms none are left — the same rule as the other list writes: report what was verified, not
+// what the statement claimed.
+export async function clearChecked(
+  list: ListKind
+): Promise<{ removed: number; verified: boolean }> {
   const db = createServiceClient();
   const { data, error } = await db
     .from("list_items")
@@ -100,7 +144,16 @@ export async function clearChecked(list: ListKind): Promise<number> {
     .eq("checked", true)
     .select("id");
   if (error) throw new Error(error.message);
-  return (data ?? []).length;
+
+  const { data: left, error: leftErr } = await db
+    .from("list_items")
+    .select("id")
+    .eq("list", list)
+    .eq("checked", true)
+    .limit(1);
+  if (leftErr) throw new Error(leftErr.message);
+
+  return { removed: (data ?? []).length, verified: (left ?? []).length === 0 };
 }
 
 // Removes EVERYTHING from a list (checked and unchecked). Use only for an

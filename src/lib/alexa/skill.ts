@@ -75,12 +75,16 @@ class AddToListHandler implements RequestHandler {
         .reprompt("What should I add to the list?")
         .getResponse();
     }
-    const { added, item: created } = await addToList(list, item);
+    // `verified` is what a read-back of the list confirmed. Voice may not claim a write that did
+    // not land — the same rule the web tools follow (2026-09-26).
+    const { added, item: created, verified } = await addToList(list, item);
     return input.responseBuilder
       .speak(
-        added
-          ? `Okay, I added ${created?.name ?? item} to your ${list} list.`
-          : `${item} is already on your ${list} list.`
+        !verified
+          ? `Sorry, that didn't go through — ${item} is not on your ${list} list.`
+          : added
+            ? `Okay, I added ${created?.name ?? item} to your ${list} list.`
+            : `${item} is already on your ${list} list.`
       )
       .getResponse();
   }
@@ -129,12 +133,14 @@ class RemoveFromListHandler implements RequestHandler {
         .reprompt("What should I remove from the list?")
         .getResponse();
     }
-    const removed = await removeFromList(list, item);
+    const { removed, verified } = await removeFromList(list, item);
     return input.responseBuilder
       .speak(
-        removed
-          ? `Okay, I removed ${item} from your ${list} list.`
-          : `I couldn't find ${item} on your ${list} list.`
+        !verified
+          ? `I tried to remove ${item}, but it is still on your ${list} list.`
+          : removed
+            ? `Okay, I removed ${item} from your ${list} list.`
+            : `I couldn't find ${item} on your ${list} list.`
       )
       .getResponse();
   }
@@ -171,12 +177,14 @@ class ClearCheckedHandler implements RequestHandler {
   }
   async handle(input: HandlerInput): Promise<Response> {
     const list = parseListType(slotValue(input, "ListType"));
-    const removed = await clearChecked(list);
+    const { removed, verified } = await clearChecked(list);
     return input.responseBuilder
       .speak(
-        removed > 0
-          ? `Great, I cleared ${removed} checked-off item${removed === 1 ? "" : "s"} from your ${list} list.`
-          : `There were no checked-off items on your ${list} list to clear.`
+        !verified
+          ? `Something is still checked on your ${list} list — I could not clear it all.`
+          : removed > 0
+            ? `Great, I cleared ${removed} checked-off item${removed === 1 ? "" : "s"} from your ${list} list.`
+            : `There were no checked-off items on your ${list} list to clear.`
       )
       .getResponse();
   }

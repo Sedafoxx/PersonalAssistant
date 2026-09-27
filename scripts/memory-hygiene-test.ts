@@ -107,6 +107,23 @@ function testKindFloor(): void {
     );
   }
 
+  // A DATE inside a long description is not a plan. Found on my own writing (2026-09-27): the
+  // preference "kurz antworten ... (25.-26.09.2026)" was demoted to `state` by the quoted date,
+  // which would have handed a communication preference a re-check date it can never satisfy. A plan
+  // is SHORT; a sentence long enough to be a description is describing something.
+  const longWithDate =
+    "Kurz und menschlich antworten: max ~4 Saetze (ausser ein Tagesplan), genau EINE Frage pro " +
+    "Nachricht, mehr coachen statt zusammenfassen. Woertlich: 'du redest viel zu viel' (25.-26.09.2026).";
+  check(
+    "a date inside a LONG description does not demote a durable fact",
+    inferKind("kommunikationsstil", longWithDate, "durable") === "durable",
+    `${longWithDate.length} chars → ${inferKind("kommunikationsstil", longWithDate, "durable")}`
+  );
+  check(
+    "a SHORT value that names a date is still a plan",
+    looksTransient("termin", "Zahnarzt 3.10.") === true && looksTransient("termin", "Anruf 20:00") === true
+  );
+
   // state and derived are not second-guessed.
   check("state passes through", inferKind("next_dish", "Linsen-Dal", "state") === "state");
   check("derived passes through", inferKind("muster", "heute war zäh", "derived") === "derived");

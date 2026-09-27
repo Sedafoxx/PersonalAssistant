@@ -82,6 +82,9 @@ export async function POST(req: NextRequest) {
 
         const text = await runAssistant(context, {
           userContext,
+          // Every tool call this turn makes is recorded against this conversation, so a claim like
+          // "steht drauf" can be checked against what was actually called (migration 0038).
+          conversationId,
         });
         controller.enqueue(encoder.encode(text));
 

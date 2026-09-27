@@ -265,6 +265,35 @@ export async function findDayTaskByTitle(
   }
 }
 
+/**
+ * An OPEN task with this title from a day BEFORE `beforeDay` — or with no day at all.
+ *
+ * This is the row that used to be forgotten, and forgetting it is what created a duplicate every
+ * single morning (see addDayTask).
+ */
+export async function findOpenTaskByTitleBefore(
+  title: string,
+  beforeDay: string
+): Promise<Item | null> {
+  const db = createServiceClient();
+  try {
+    const { data, error } = await db
+      .from("items")
+      .select(TODO_COLS)
+      .eq("type", "todo")
+      .eq("status", "active")
+      .or(`planned_for.is.null,planned_for.lt.${beforeDay}`)
+      // Oldest first: the ORIGINAL is the row to move, not yesterday's copy of it.
+      .order("planned_for", { ascending: true, nullsFirst: false })
+      .limit(200);
+    if (error) throw new Error(error.message);
+    const key = titleKey(title);
+    return ((data ?? []) as Item[]).find((i) => titleKey(i.title) === key) ?? null;
+  } catch {
+    return null; // a failed lookup must never block creating the task
+  }
+}
+
 export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
   const day = isDayString(input.planned_for) ? input.planned_for : localDay();
 
@@ -272,6 +301,28 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
   // returned instead, so a re-plan is idempotent rather than duplicating work.
   const existing = await findDayTaskByTitle(day, input.title);
   if (existing) return existing;
+
+  // ... and never a second copy CARRIED OVER from an earlier day.
+  //
+  // WHY (the complaint on 23.09., 24.09. AND 26.09.): "Du hast aber morgen Sport doppelt angelegt",
+  // and on the 26th the list held SIX open rows called "Hausarzt anrufen" — one born each morning,
+  // because this function only ever looked at TODAY. So one unfinished call became a growing pile,
+  // and he had to ask for the cleanup by hand ("Ja, bitte räum da auf, danke") while the assistant
+  // read six ids aloud.
+  //
+  // The rule is simple: a task he did not do is the SAME task tomorrow. The row is MOVED to the day
+  // rather than copied, so its id, its goal link, its milestone link and anything written on it
+  // survive — and the wording he sees is the wording he saw yesterday. `done` and `archived` are
+  // excluded on purpose: those are decisions, and silently re-proposing a dropped task would undo
+  // one.
+  const carried = await findOpenTaskByTitleBefore(input.title, day);
+  if (carried) {
+    const patch: UpdateDayTaskInput = { planned_for: day, day_order: (await maxDayOrder(day)) + 1 };
+    if (input.planned_time) patch.planned_time = input.planned_time;
+    const moved = await updateDayTask(carried.id, patch).catch(() => null);
+    if (moved) return moved;
+    // A failed move falls through to creating today's row: the day must still hold the task.
+  }
 
   const dayOrder = (await maxDayOrder(day)) + 1;
 
@@ -294,6 +345,24 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
     milestone_id: input.milestone_id,
     day_order: dayOrder,
   });
+}
+
+/**
+ * The tool-facing form of addDayTask: the same row, plus whether it was MOVED from an earlier day
+ * or created now.
+ *
+ * The distinction has to reach the user. "Hausarzt anrufen steht jetzt drin" is true either way, but
+ * only one of those answers tells him that yesterday's task came with it — and reporting a move as a
+ * creation is how five copies of one call became invisible in the first place.
+ */
+export async function addOrMoveDayTask(
+  input: AddDayTaskInput
+): Promise<{ item: Item; moved: boolean }> {
+  const day = isDayString(input.planned_for) ? input.planned_for : localDay();
+  const before = await findOpenTaskByTitleBefore(input.title, day);
+  const item = await addDayTask(input);
+  // Same row back ⇒ that is the carried one, so this was a move.
+  return { item, moved: !!before && before.id === item.id };
 }
 
 /**
@@ -327,19 +396,35 @@ export async function ensureHabitTodos(day: string): Promise<{ created: number; 
     // not count (that status means "dropped without doing it"), done ones do (they advanced it).
     const { data: planned } = await db
       .from("items")
-      .select("goal_id")
+      .select("id,title,goal_id")
       .eq("type", "todo")
       .eq("planned_for", day)
       .neq("status", "archived")
       .not("goal_id", "is", null);
+    const rows = (planned ?? []) as { id: string; title: string; goal_id: string | null }[];
     const coveredGoals = new Set(
-      ((planned ?? []) as { goal_id: string | null }[])
-        .map((r) => r.goal_id)
-        .filter((id): id is string => !!id)
+      rows.map((r) => r.goal_id).filter((id): id is string => !!id)
     );
+    const byGoal = new Map<string, { id: string; title: string }>();
+    for (const r of rows) {
+      if (r.goal_id && !byGoal.has(r.goal_id)) byGoal.set(r.goal_id, { id: r.id, title: r.title });
+    }
 
     const habits = (await getGoals("active")).filter((g) => g.kind === "habit");
     for (const [index, habit] of habits.entries()) {
+      // A streak's todo follows the STREAK'S CURRENT NAME, renamed in place.
+      //
+      // WHY (23.09. and again on 26.09.): when the goal was renamed — "Mehr lesen" → "Eine Seite
+      // lesen", "Regelmäßig Tennis spielen" → "Regelmäßig Sport machen" — the todo already sitting on
+      // the day kept the old wording, and he saw both names at once: "Jetzt hast du mehr lesen und
+      // eine Seite secure lesen" ... "Ich sehe in meinem Today-Tab immer noch 'Mehr lesen'". Renaming
+      // keeps the row, its id, its history and its goal link — creating a second one would be the
+      // duplicate this function exists to prevent.
+      const row = byGoal.get(habit.id);
+      if (row && titleKey(row.title) !== titleKey(habit.title)) {
+        const renamed = await updateDayTask(row.id, { title: habit.title }).catch(() => null);
+        if (renamed) row.title = habit.title;
+      }
       if (coveredGoals.has(habit.id)) continue;
       // Second guard, for a todo the plan wrote without linking it: same title, nothing else.
       if (await findDayTaskByTitle(day, habit.title)) continue;

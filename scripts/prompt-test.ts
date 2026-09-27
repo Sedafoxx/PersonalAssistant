@@ -1,0 +1,98 @@
+// The persona's own rules, asserted.
+//
+// Run: npm run prompt:test
+//   (= node --env-file=.env.local --import tsx scripts/prompt-test.ts)
+//
+// WHY THIS EXISTS. On 25.09. and 26.09. he asked, three times in three days, for the same three
+// things, in his own words:
+//   "Ich finde, du redest viel zu viel gerade."
+//   "du sollst mehr coachen und mehr Fragen stellen, gell? Und nicht immer die ganze Zeit mich
+//    zusammenfassen. ... Was muss ich dir geben, dass du dich selber nachhaltig an deiner Person
+//    und an deinem Verhalten etwas ändern kannst?"
+//   "Ich heiße Dimi, nicht Bastian."
+// A rule that lives only in a chat is not a rule, and a rule that lives only in the prompt is one
+// edit away from being lost again. So the prompt is a tested artifact: these assertions fail the
+// day someone drops the name, the sentence budget, or the verification rule — and they fail if the
+// prompt is replaced wholesale by an older copy (which is exactly how they would be lost).
+//
+// It is also a SIZE guard: the prompt is re-sent with every turn, so growth is a real cost.
+
+import { SYSTEM_PROMPT } from "../src/lib/chat";
+
+let passed = 0;
+let failed = 0;
+
+function check(name: string, ok: boolean, detail = ""): void {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+  if (ok) passed++;
+  else failed++;
+}
+
+function main(): void {
+  console.log("The persona: his name, the length budget, and the truth rules.");
+
+  // --- 1. his name -----------------------------------------------------------
+  check(
+    "1a. the persona NAMES him (the model invented 'Bastian' when nothing did)",
+    /DIMI/.test(SYSTEM_PROMPT) && /Call him Dimi/.test(SYSTEM_PROMPT),
+    SYSTEM_PROMPT.includes("DIMI") ? "Dimi is named" : "no name anywhere"
+  );
+  check(
+    "1b. inventing a name is called what it is",
+    /Bastian/.test(SYSTEM_PROMPT) && /no name at all/i.test(SYSTEM_PROMPT),
+    "the 25.09. incident is quoted in the prompt so it cannot be re-learned"
+  );
+
+  // --- 2. the length and coaching budget -------------------------------------
+  check(
+    "2a. there is a hard default length",
+    /at most 4 sentences/i.test(SYSTEM_PROMPT)
+  );
+  check(
+    "2b. restating his own message is forbidden",
+    /NEVER restate what he just told you/i.test(SYSTEM_PROMPT)
+  );
+  check(
+    "2c. at most one question per message",
+    /AT MOST ONE question/i.test(SYSTEM_PROMPT)
+  );
+  check(
+    "2d. an evening reflection is answered as a person, not summarised back",
+    /do NOT summarise his day back to him/i.test(SYSTEM_PROMPT)
+  );
+
+  // --- 3. the verification rules (2026-09-26) --------------------------------
+  check(
+    "3a. a failed tool result must be reported as a failure",
+    /"verified": false means it DID NOT HAPPEN/i.test(SYSTEM_PROMPT) ||
+      /verified": false/i.test(SYSTEM_PROMPT)
+  );
+  check(
+    "3b. the log is named, so a claim is checkable by him",
+    /What I actually did/.test(SYSTEM_PROMPT)
+  );
+  check(
+    "3c. the rule that invited unverified list claims is GONE",
+    !/never first search to check/i.test(SYSTEM_PROMPT),
+    "that line is what produced 'Karotten und Kichererbsen stehen noch drauf' with nothing behind it"
+  );
+  check(
+    "3d. list state may not be claimed without a read in the same turn",
+    /without a view_list result in THIS turn/i.test(SYSTEM_PROMPT)
+  );
+
+  // --- 4. it stays a prompt, not a document ----------------------------------
+  check(
+    "4. the persona stays under 22000 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 22000,
+    `${SYSTEM_PROMPT.length} chars`
+  );
+
+  console.log(
+    `\n${passed} passed, ${failed} failed ` +
+      `(${failed === 0 ? "ALL PERSONA CHECKS PASSED" : "FAILURES ABOVE"})`
+  );
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main();

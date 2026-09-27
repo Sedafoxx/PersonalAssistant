@@ -15,9 +15,15 @@
 // second row, and the value it replaces is kept, superseded.
 //
 // Run: npm run memory:fact -- "Feed & Interessen" konsumprofil "the value"
+//      npm run memory:fact -- --pinned "Nova & Kommunikation" stil "the value"
+//
+// `--pinned` marks the fact as one that must never fall out of context. Use it for the things that
+// are conditions rather than preferences — a diet, a constraint, and how he wants to be talked to.
 import { upsertFact } from "../src/lib/memory";
 
-const [topic, key, ...rest] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const pinned = argv.includes("--pinned");
+const [topic, key, ...rest] = argv.filter((a) => !a.startsWith("--"));
 const value = rest.join(" ").trim();
 
 async function main(): Promise<void> {
@@ -26,7 +32,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const result = await upsertFact({ topic, key, value, kind: "durable", source: "cli" });
+  const result = await upsertFact({ topic, key, value, kind: "durable", source: "cli", pinned });
   if (!result.fact) {
     console.error("nothing was written (empty key or value)");
     process.exitCode = 1;

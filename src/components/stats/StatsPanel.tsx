@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { STAT_KEYS, type StatKey } from "@/lib/stats";
 import { MemoryPanel } from "@/components/memory/MemoryPanel";
+import { ToolLogPanel } from "@/components/tools/ToolLogPanel";
 
 // The Stats tab: milestones CRUD per active goal plus a hand-rolled metrics
 // dashboard (SVG / CSS only — no chart dependency). One call to
@@ -408,6 +409,11 @@ export function StatsPanel() {
             is the only place the user can read and correct the assistant's
             notebook, and it belongs with the record, not with coaching. */}
         <MemoryPanel />
+
+        {/* ...and WHAT THE ASSISTANT ACTUALLY DID, which he asked for by name on 2026-09-26: the
+            tool log. It belongs here, next to the notebook: both are the record of what is true,
+            one about him and one about the assistant's own behaviour. */}
+        <ToolLogPanel />
       </div>
     </div>
   );

@@ -81,7 +81,7 @@ export function isStale(fact: { verify_after?: string | null }, now = Date.now()
  * assert"). A state fact wrongly kept durable is read back weeks later as current fact. So when the
  * evidence is thin, the answer is `state`.
  */
-const TRANSIENT_VALUE_EVIDENCE: { re: RegExp; why: string }[] = [
+const TRANSIENT_VALUE_EVIDENCE: { re: RegExp; why: string; maxLen?: number }[] = [
   // A time word anchors the claim to a day — but a hyphen right after it means a compound NOUN
   // ("Morgen-Workout", "Morgen-Checkliste"), which is a routine, not a plan for tomorrow.
   {
@@ -98,13 +98,23 @@ const TRANSIENT_VALUE_EVIDENCE: { re: RegExp; why: string }[] = [
   // A clock time. A dot separator needs the word "Uhr", because "3.000" is money and "22.09" is a
   // date — the first version read both as clock times, which is how a salary anchor got a re-check
   // date for the wrong reason.
-  { re: /\b\d{1,2}:\d{2}\b/, why: "it names a clock time" },
-  { re: /\b\d{1,2}\.\d{2}\s*(?:uhr|h)\b/i, why: "it names a clock time" },
+  // A clock time and a date, and BOTH only count in a SHORT value.
+  //
+  // WHY THE LENGTH GATE (2026-09-27, caught on my own writing): a preference was recorded with the
+  // date of the conversation quoted inside it — "... (25.-26.09.2026)" — and the date evidence
+  // demoted a durable preference to `state`, which would have given it a re-check date and a
+  // "may be stale" label it can never satisfy. The rule that separates the two cases is length: a
+  // PLAN is short ("Zahnarzt am 3.10.", "Anruf 20 Uhr"), while a sentence long enough to be a
+  // description is describing something and merely mentioning a date. Same family as the
+  // "Morgen-Workout" and "3.000 net" false positives the earlier tightening fixed.
+  { re: /\b\d{1,2}:\d{2}\b/, why: "it names a clock time", maxLen: 120 },
+  { re: /\b\d{1,2}\.\d{2}\s*(?:uhr|h)\b/i, why: "it names a clock time", maxLen: 120 },
   // A date: a plausible day.month, and NOT a thousands separator — "(?!\d)" is what keeps
   // "3.000 net" out, and the month range is what keeps "17.00" out.
   {
     re: /\b(?:3[01]|[12][0-9]|0?[1-9])\.(?:1[0-2]|0?[1-9])(?!\d)\.?/,
     why: "it names a date (a snapshot of one moment)",
+    maxLen: 120,
   },
 ];
 
@@ -132,6 +142,8 @@ export function transientEvidence(
   const inKey = TRANSIENT_KEY.exec(key.trim());
   if (inKey) return { why: "the key names a plan or a moving target", match: inKey[0] };
   for (const e of TRANSIENT_VALUE_EVIDENCE) {
+    // Evidence that only holds in a short value (see maxLen above).
+    if (e.maxLen && value.length > e.maxLen) continue;
     const m = e.re.exec(value);
     if (m) return { why: e.why, match: m[0] };
   }
@@ -532,14 +544,50 @@ export async function upsertFact(
     .maybeSingle();
   if (liveErr) throw new Error(liveErr.message);
 
-  // 6. A pinned live fact is never overwritten.
+  // The kind is DERIVED from the key and the value, so it is computed here — before the two paths
+  // that must not rewrite a VALUE — and not further down where it used to live.
+  //
+  // WHY IT MOVED (2026-09-27): a stored classification could outlive the rule that produced it
+  // forever. A communication preference was readable as `state` because an older version of the
+  // floor saw the date quoted inside its value; when the rule was fixed, the row kept the old label,
+  // because "pinned" and "same value" both returned early. A label that no write path can correct is
+  // a label the app can only display wrongly.
+  const kind: FactKind = inferKind(key, value, input.kind ?? "durable");
+
+  /**
+   * Correct the DERIVED labels of a live fact, without touching its value.
+   *
+   * Only the two things that are functions of the value are rewritten: the kind, and the re-check
+   * date that follows from it. Returns whether anything changed, so the caller can report honestly.
+   */
+  const relabel = async (row: MemoryFact, next: FactKind): Promise<boolean> => {
+    if (row.kind === next) return false;
+    const verifyAfter = next === "state" ? defaultVerifyAfter(topic.title, next) : null;
+    const { error } = await db
+      .from("memory_facts")
+      .update({ kind: next, verify_after: verifyAfter, updated_at: now })
+      .eq("id", row.id);
+    if (error) {
+      console.log(`  [memory] could not relabel "${row.key}" as ${next}: ${error.message}`);
+      return false;
+    }
+    console.log(`  [memory] relabelled "${row.key}": ${row.kind} → ${next} (the value did not change)`);
+    row.kind = next;
+    row.verify_after = verifyAfter;
+    return true;
+  };
+
+  // 6. A pinned live fact is never overwritten — in VALUE. Its derived labels are not a value: they
+  // are what the current rule says about it, so they follow the rule.
   if (live && live.pinned) {
-    return { fact: live as MemoryFact, supersededId: null, changed: false };
+    const corrected = await relabel(live as MemoryFact, kind);
+    return { fact: live as MemoryFact, supersededId: null, changed: corrected };
   }
 
   // 4. Same value → touch updated_at only; a repeat mention must not churn
-  // history.
+  // history. The label is still re-derived, for the reason above.
   if (live && (live.value as string).trim() === value) {
+    const corrected = await relabel(live as MemoryFact, kind);
     const { data: touched, error } = await db
       .from("memory_facts")
       .update({ updated_at: now })
@@ -547,7 +595,11 @@ export async function upsertFact(
       .select(FACT_COLS)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return { fact: (touched as MemoryFact) ?? (live as MemoryFact), supersededId: null, changed: false };
+    return {
+      fact: (touched as MemoryFact) ?? (live as MemoryFact),
+      supersededId: null,
+      changed: corrected,
+    };
   }
 
   let supersededId: string | null = null;
@@ -571,7 +623,7 @@ export async function upsertFact(
   // `durable` fact never does.
   // The floor, not the claim. A plan typed `durable` gets no verify date and can never be labelled
   // stale, which is precisely the failure this exists to stop — so the evidence has the last word.
-  const kind: FactKind = inferKind(key, value, input.kind ?? "durable");
+  // (`kind` was computed at the top, before the paths that do not rewrite a value.)
   const verifyAfter =
     input.verify_after !== undefined
       ? input.verify_after

@@ -56,8 +56,8 @@ export async function DELETE(req: NextRequest) {
     if (sp.get("clearChecked")) {
       const list = parseList(sp.get("list"));
       if (!list) return NextResponse.json({ error: "invalid list" }, { status: 400 });
-      const removed = await clearChecked(list);
-      return NextResponse.json({ removed });
+      const { removed, verified } = await clearChecked(list);
+      return NextResponse.json({ removed, verified });
     }
     const id = sp.get("id");
     if (!id) return NextResponse.json({ error: "missing id" }, { status: 400 });
