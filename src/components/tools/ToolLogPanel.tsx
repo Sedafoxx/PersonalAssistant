@@ -129,8 +129,8 @@ export function ToolLogPanel() {
 
           {events && events.length === 0 && (
             <p className="text-xs text-gray-500">
-              Nothing has been called yet. (That is the honest answer to "did it do that?" when it
-              did nothing.)
+              Nothing has been called yet. That is also the honest answer to &ldquo;did it do
+              that?&rdquo; when it did nothing.
             </p>
           )}
 
