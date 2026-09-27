@@ -1199,8 +1199,14 @@ function loggableArgs(input: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** Did the tool's own JSON say it failed? (A text answer is never a failure sentinel.) */
-function resultFailed(result: string): boolean {
+/**
+ * Did the tool's own JSON say it failed? (A text answer is never a failure sentinel.)
+ *
+ * Exported because the chat harness verifies the reply against the turn's calls and needs the SAME
+ * definition of "a call that worked" that the log is written with — two definitions would let the
+ * log say one thing and the verification another.
+ */
+export function resultFailed(result: string): boolean {
   try {
     const parsed = JSON.parse(result) as { error?: unknown; success?: unknown };
     if (typeof parsed.error === "string" && parsed.error) return true;

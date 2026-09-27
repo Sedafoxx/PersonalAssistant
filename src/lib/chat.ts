@@ -1,6 +1,12 @@
 import OpenAI from "openai";
-import { TOOL_DEFINITIONS, executeTool } from "./claude-tools";
+import { TOOL_DEFINITIONS, executeTool, resultFailed } from "./claude-tools";
 import { recordToolEvent } from "./tool-events";
+import {
+  honestyLine,
+  repairInstruction,
+  unsupportedClaims,
+  type TurnCall,
+} from "./claims";
 
 // The chat brain is provider-agnostic. It talks to any OpenAI-compatible chat
 // completions endpoint via these env vars:
@@ -158,6 +164,11 @@ export async function runAssistant(
   // ONE id for this user message, shared by every tool call the turn makes — so "what did that turn
   // actually do" is one query, and a turn that called nothing shows up as exactly that.
   const turnId = crypto.randomUUID();
+  // What this turn has actually done, in order, for the verification pass below.
+  const calls: TurnCall[] = [];
+  // One repair round at most: the checking has to be cheap, and a model that ignored the first
+  // correction will not be fixed by a third.
+  let repaired = false;
   // Grounding when the caller has it, the bare persona when it does not.
   const system = opts.userContext
     ? assistantSystemPrompt(
@@ -180,7 +191,52 @@ export async function runAssistant(
     const choice = response.choices[0];
 
     if (choice.finish_reason === "stop") {
-      return choice.message.content ?? "";
+      const reply = choice.message.content ?? "";
+      const missing = unsupportedClaims(reply, calls);
+
+      // THE VERIFICATION PASS (2026-09-27). The loop only ever repeated when the MODEL asked for
+      // another tool, so a reply describing work nobody did went straight to the user: "Beide drauf"
+      // for two items that were on no list, twice in one conversation. Now the reply is checked
+      // against the calls the turn actually made, and a claim with nothing behind it earns ONE
+      // repair round — make the call, or correct your own sentence.
+      if (missing.length && !repaired) {
+        repaired = true;
+        console.log(
+          `  [chat] verification: ${missing.length} claim(s) with no successful call — one repair round`
+        );
+        await recordToolEvent({
+          conversationId: opts.conversationId ?? null,
+          turnId,
+          name: "verification",
+          args: { claims: missing.map((c) => c.word) },
+          ok: false,
+          error: `unsupported claim(s): ${missing
+            .map((c) => `${c.word} [${c.kind}]`)
+            .join(", ")}`,
+        });
+        apiMessages.push({ role: "assistant", content: reply });
+        apiMessages.push({ role: "user", content: repairInstruction(missing) });
+        continue;
+      }
+
+      // Still unsupported after being told. NOT a reason to throw the answer away — it may be
+      // useful in every other sentence — so the offending sentence is LABELLED and the rest kept.
+      // Honesty as graceful degradation.
+      if (missing.length) {
+        await recordToolEvent({
+          conversationId: opts.conversationId ?? null,
+          turnId,
+          name: "verification",
+          args: { claims: missing.map((c) => c.word) },
+          ok: false,
+          error: `still unsupported after the repair round: ${missing
+            .map((c) => `${c.word} [${c.kind}]`)
+            .join(", ")}`,
+        });
+        return `${reply}\n\n${honestyLine(missing, reply)}`;
+      }
+
+      return reply;
     }
 
     if (choice.finish_reason === "tool_calls") {
@@ -210,7 +266,25 @@ export async function runAssistant(
           prose && question && !prose.includes(question)
             ? `${prose}\n\n${question}`
             : prose || question;
-        return `${head}${head ? "\n\n" : ""}[[CHOICES]]${JSON.stringify(payload)}`;
+
+        // The same check, WITHOUT a repair round: this exit ends the turn (the buttons ARE the
+        // answer, and the marker has to stay last), so an unsupported sentence is labelled rather
+        // than shipped silently or dropped.
+        const missing = unsupportedClaims(head, calls);
+        if (missing.length) {
+          await recordToolEvent({
+            conversationId: opts.conversationId ?? null,
+            turnId,
+            name: "verification",
+            args: { claims: missing.map((c) => c.word) },
+            ok: false,
+            error: `unsupported claim in a reply that ended in a choice: ${missing
+              .map((c) => `${c.word} [${c.kind}]`)
+              .join(", ")}`,
+          });
+        }
+        const body = missing.length ? `${head}\n\n${honestyLine(missing, head)}` : head;
+        return `${body}${body ? "\n\n" : ""}[[CHOICES]]${JSON.stringify(payload)}`;
       }
 
       apiMessages.push(choice.message);
@@ -224,6 +298,10 @@ export async function runAssistant(
           conversationId: opts.conversationId ?? null,
           turnId,
         });
+        // What the verification pass is checked against — recorded with the SAME definition of
+        // "worked" the log uses, so the two can never disagree.
+        calls.push({ name: toolCall.function.name, ok: !resultFailed(result) });
+
         apiMessages.push({
           role: "tool",
           tool_call_id: toolCall.id,

@@ -22,7 +22,11 @@
     },
     {
       "path": "/api/backup",
-      "schedule": "0 20 * * *"
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/notifications/send/backup-check",
+      "schedule": "0 4 * * *"
     }
   ]
 }

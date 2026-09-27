@@ -673,8 +673,8 @@ async function testRouteAndCron(): Promise<void> {
     // Adding a cron means APPENDING to this list, which is exactly what a count check enforces.
     check(
       "structural",
-      "6c. vercel.json is valid JSON with SIX crons, the original four kept",
-      parsed !== null && crons.length === 6 && kept,
+      "6c. vercel.json is valid JSON with SEVEN crons, the original four kept",
+      parsed !== null && crons.length === 7 && kept,
       `crons=${crons.length}, originals kept=${kept}`
     );
     check(
@@ -685,9 +685,20 @@ async function testRouteAndCron(): Promise<void> {
     );
     check(
       "structural",
-      "6e. the sixth cron is the daily backup at 0 20 * * *",
-      backup?.schedule === "0 20 * * *",
+      "6e. the sixth cron is the daily backup at 0 3 * * * (05:00 local, the quiet hour)",
+      backup?.schedule === "0 3 * * *",
       `path=/api/backup schedule=${backup?.schedule ?? "(missing)"}`
+    );
+    // The alarm is useless if it does not run AFTER the thing it watches: 03:00 writes, 04:00 checks.
+    // (It was 20:00/21:00 UTC until 2026-09-27, when the alarm's first run found the newest snapshot
+    // 36 hours old: 20:00 UTC is 22:00 local, which is exactly when the app gets deployed — and a
+    // deploy colliding with a cron window is how a nightly run goes missing.)
+    const alarm = crons.find((c) => c.path === "/api/notifications/send/backup-check");
+    check(
+      "structural",
+      "6g. the seventh cron watches the backup, an hour after it writes",
+      alarm?.schedule === "0 4 * * *",
+      `path=/api/notifications/send/backup-check schedule=${alarm?.schedule ?? "(missing)"}`
     );
     // A half-written entry (a path with no schedule, a 4-field schedule) is invalid to Vercel and
     // easy to introduce by hand, so the shape is checked as well as the membership.

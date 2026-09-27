@@ -19,6 +19,37 @@ interface Sub {
   auth: string;
 }
 
+/**
+ * Push one payload to every subscription, pruning endpoints the push service rejects.
+ *
+ * Extracted 2026-09-27 for the backup alarm: two senders with two pruning rules would eventually
+ * disagree about which devices are still alive, and the alarm's only job is to be believable.
+ */
+export async function pushToAll(payload: object): Promise<number> {
+  webPush.setVapidDetails(
+    `mailto:${process.env.VAPID_EMAIL}`,
+    process.env.VAPID_PUBLIC_KEY!,
+    process.env.VAPID_PRIVATE_KEY!
+  );
+  const db = createServiceClient();
+  const { data: subs } = await db.from("push_subscriptions").select("*");
+  if (!subs || subs.length === 0) return 0;
+
+  let sent = 0;
+  for (const sub of subs as Sub[]) {
+    try {
+      await webPush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        JSON.stringify(payload)
+      );
+      sent++;
+    } catch {
+      await db.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+    }
+  }
+  return sent;
+}
+
 // One notification run: pushes due item reminders, then a nudge depending on
 // the time of day (morning = journal, evening = reflection), plus a best-effort
 // self-improvement suggestions pass. Shared by the cron routes so morning and
@@ -34,22 +65,9 @@ export async function runNotificationRun(kind: NotifyKind) {
   const { data: subs } = await db.from("push_subscriptions").select("*");
   if (!subs || subs.length === 0) return { sent: 0 };
 
-  // Push one payload to every subscription; prune expired ones.
-  const pushAll = async (payload: object) => {
-    let sent = 0;
-    for (const sub of subs as Sub[]) {
-      try {
-        await webPush.sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          JSON.stringify(payload)
-        );
-        sent++;
-      } catch {
-        await db.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
-      }
-    }
-    return sent;
-  };
+  // Push one payload to every subscription; prune expired ones. The implementation is pushToAll
+  // below, so the backup alarm sends through the SAME path and prunes by the same rule.
+  const pushAll = pushToAll;
 
   let sent = 0;
 

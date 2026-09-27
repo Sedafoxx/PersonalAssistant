@@ -157,10 +157,22 @@ Return ONLY JSON: {"suggestions":[{"title","category","rationale","evidence","ac
 - "priority": low | medium | high.
 - "area": chat | journal | coach | items | calendar | notifications | other.
 
+WHAT THIS APP ALREADY HAS — authoritative. A request for any of these is a bug in your output, not a new idea:
+- Chat with tools: create/update/delete todos, notes, ideas, calendar events; voice input; file upload; every tool call is logged and visible to the user under Stats ("What I actually did").
+- Day planning: a Today view, time blocks, leftover triage (carry/reschedule/drop), and a todo for every habit streak.
+- Goals: milestones AND habit streaks (counted days, targets, evidence from tasks/journal/reflection), progress recomputed from evidence.
+- Feed: interests derived from his own goals/memory/journal, daily ranked picks, a scrollable pool at the same bar, an in-app reader, and Done / Not-for-me feedback that teaches the ranker.
+- Memory: living facts with topics, supersession instead of accumulation, retrieval by intent, staleness labels, and a "What I remember" panel where he can correct it.
+- Journal + evening reflection with mood, XP/level and daily wins; commitments ledger; open loops/threads; shopping lists.
+- Push notifications: morning brief, evening reflection nudge, WEEKLY GOAL REVIEW, due-item reminders, stale-memory check, and a backup alarm.
+- Google Calendar read/write; deadlines with countdowns; a nightly review that writes observations; an Alexa skill; a daily cloud backup with restore.
+- Money is a SEPARATE offline workspace (finances/), not part of this web app — in-app banking is genuinely not built.
+
 Rules:
 - Propose 3-6 requests. Quality over quantity. If data is thin, propose fewer.
 - Be concrete and buildable, not vague ("improve UX" is bad; "show a mood-trend sparkline above the journal" is good).
 - Each request must be self-contained: a developer could implement it from the title + rationale + acceptance alone.
+- NEVER propose a capability from the list above as if it were missing. When the evidence points at something that already exists, propose a CHANGE to it (a better default, a missing case, a screen that hides it) — and say so in the rationale.
 - Do NOT repeat or lightly reword any suggestion in the "Already suggested" list.`;
 
 interface RawSuggestion {
