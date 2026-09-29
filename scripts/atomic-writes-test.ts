@@ -18,8 +18,8 @@
 //
 // It writes marker todos and removes them again; nothing of his is touched.
 
+import { randomUUID } from "node:crypto";
 import { createServiceClient } from "../src/lib/supabase";
-import { deleteItem } from "../src/lib/db";
 import { localDay, updateDayTask } from "../src/lib/day";
 import { executeTool } from "../src/lib/claude-tools";
 import { titlesLookSame, findExistingSameTitle, type CalEvent } from "../src/lib/calendar";
@@ -27,6 +27,15 @@ import { isStandingInstruction } from "../src/lib/memory";
 
 const db = createServiceClient();
 const marker = `atomic-${Date.now()}`;
+// Every call this test makes is tagged, so the log IT writes can be removed again: his tool log is
+// the record of what the APP did, and test rows in it are noise he would have to read past. (The
+// first run left 12 `plan_day` rows in there — that is exactly the clutter this prevents.)
+const turnIds: string[] = [];
+const turn = (): string => {
+  const id = randomUUID();
+  turnIds.push(id);
+  return id;
+};
 
 let passed = 0;
 let failed = 0;
@@ -81,7 +90,7 @@ async function main(): Promise<void> {
     { title: `${marker} Abend-Reflexion`, time: "21:30" },
   ];
   const first = JSON.parse(
-    await executeTool("plan_day", { day: today, blocks })
+    await executeTool("plan_day", { day: today, blocks }, { turnId: turn() })
   ) as PlanResult;
 
   check(
@@ -103,7 +112,7 @@ async function main(): Promise<void> {
 
   // The same call again: a re-plan must MOVE and REUSE, not duplicate.
   const second = JSON.parse(
-    await executeTool("plan_day", { day: today, blocks })
+    await executeTool("plan_day", { day: today, blocks }, { turnId: turn() })
   ) as PlanResult;
   const dupes = (
     await Promise.all(blocks.map((b) => onDay(b.title, today)))
@@ -136,7 +145,11 @@ async function main(): Promise<void> {
     .select("id")
     .maybeSingle();
   const third = JSON.parse(
-    await executeTool("plan_day", { day: today, blocks: [{ title: carriedTitle, time: "10:00" }] })
+    await executeTool(
+      "plan_day",
+      { day: today, blocks: [{ title: carriedTitle, time: "10:00" }] },
+      { turnId: turn() }
+    )
   ) as PlanResult;
   const carriedRows = await onDay(carriedTitle, today);
   check(
@@ -148,7 +161,9 @@ async function main(): Promise<void> {
   );
 
   // 1g: no blocks is a REFUSAL, not an empty success.
-  const emptyCall = JSON.parse(await executeTool("plan_day", { blocks: [] })) as PlanResult;
+  const emptyCall = JSON.parse(
+    await executeTool("plan_day", { blocks: [] }, { turnId: turn() })
+  ) as PlanResult;
   check(
     "1g. plan_day refuses an empty block list instead of reporting success",
     emptyCall.success === false,
@@ -199,7 +214,8 @@ async function main(): Promise<void> {
 
   // --- cleanup --------------------------------------------------------------
   await db.from("items").delete().like("title", `${marker}%`);
-  console.log("\ncleanup: the marker todos were removed");
+  if (turnIds.length) await db.from("tool_events").delete().in("turn_id", turnIds);
+  console.log("\ncleanup: the marker todos and this run's log rows were removed");
 
   console.log(
     `\n${passed} passed, ${failed} failed ` +
@@ -212,6 +228,7 @@ main().catch(async (err) => {
   console.error("atomic-writes test crashed:", err);
   try {
     await db.from("items").delete().like("title", `${marker}%`);
+    if (turnIds.length) await db.from("tool_events").delete().in("turn_id", turnIds);
   } catch {
     // best effort
   }

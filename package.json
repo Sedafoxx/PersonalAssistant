@@ -35,6 +35,7 @@
     "day:dedupe:test": "node --env-file=.env.local --import tsx scripts/day-dedupe-test.ts",
     "claims:test": "node --env-file=.env.local --import tsx scripts/claim-check-test.ts",
     "atomic:test": "node --env-file=.env.local --import tsx scripts/atomic-writes-test.ts",
+    "log:clean": "node --env-file=.env.local --import tsx scripts/tool-log-clean.ts",
     "backup:alarm:test": "node --env-file=.env.local --import tsx scripts/backup-alarm-test.ts",
     "suggestions:resolve": "node --env-file=.env.local --import tsx scripts/resolve-suggestion.ts",
     "feed:retire": "node --env-file=.env.local --import tsx scripts/retire-feed-interest.ts",
