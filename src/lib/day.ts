@@ -365,6 +365,138 @@ export async function addOrMoveDayTask(
   return { item, moved: !!before && before.id === item.id };
 }
 
+/** One block of a plan, as the model sends it. */
+export interface PlanWriteBlock {
+  title: string;
+  /** "HH:MM" local, or null for "today, no particular time". */
+  time?: string | null;
+  /** A goal TITLE; resolved to an id here so the todo is linked. */
+  goal?: string | null;
+  milestone?: string | null;
+  priority?: number;
+  required?: boolean;
+}
+
+export interface PlanWriteResult {
+  day: string;
+  /** Titles that did not exist anywhere and were created on this day. */
+  created: string[];
+  /** Titles that already existed OPEN on an earlier day and were MOVED here. */
+  moved: string[];
+  /** Titles already on this day — returned as they were, never duplicated. */
+  kept: string[];
+  failures: { title: string; error: string }[];
+  /**
+   * The day as it stands AFTER the writes, read back from the table.
+   *
+   * This is the point of the whole function: the caller reports THIS and not the plan it intended.
+   * The failure he hit on 2026-09-28 was not a wrong plan — it was a described plan that had not
+   * been written ("Wir haben absolut nicht irgendwie meinen Tag geplant"), after six requests in
+   * five minutes and three verification corrections.
+   */
+  onDay: { title: string; time: string | null; status: string }[];
+}
+
+/**
+ * Write a whole day plan in ONE call, then read the day back.
+ *
+ * WHY THIS EXISTS (2026-09-28, the loudest failure in the log): a plan was described to him as a
+ * dozen separate `add_day_task` calls behind the prose. Some landed, some did not, and the writes
+ * only happened AFTER the honesty loop had corrected the model three times — five minutes and six
+ * of his messages later. One call cannot be half-skipped: either the plan is written or the result
+ * says what failed, and the same call is idempotent, so a re-plan moves and reuses instead of
+ * piling up.
+ */
+export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<PlanWriteResult> {
+  const target = isDayString(day) ? day : localDay();
+  const created: string[] = [];
+  const moved: string[] = [];
+  const kept: string[] = [];
+  const failures: { title: string; error: string }[] = [];
+
+  // Goal titles → ids, once, so every block that names a goal is linked to it.
+  const goalByTitle = new Map<string, string>();
+  try {
+    for (const g of await getGoals("active")) {
+      goalByTitle.set(g.title.trim().toLowerCase(), g.id);
+    }
+  } catch {
+    // No goals readable: the blocks still get written, just unlinked.
+  }
+
+  // Resolve milestone titles against the goals they belong to, so "Secure bis 30.9." works as a
+  // block target without the model needing ids it does not have.
+  const milestoneIds = new Map<string, string>();
+  try {
+    const db = createServiceClient();
+    const { data } = await db.from("milestones").select("id,title").neq("done", true);
+    for (const m of (data ?? []) as { id: string; title: string }[]) {
+      milestoneIds.set(m.title.trim().toLowerCase(), m.id);
+    }
+  } catch {
+    // Same: a plan must not fail because a lookup did.
+  }
+
+  for (const block of blocks) {
+    const title = String(block.title ?? "").trim();
+    if (!title) continue;
+    try {
+      // Decide what this block IS before writing it, from the same two lookups addDayTask uses:
+      // already on the day (kept), open somewhere earlier (moved), otherwise new (created). The
+      // report then describes the actual effect rather than the intent.
+      const alreadyOnDay = await findDayTaskByTitle(target, title);
+      const earlier = alreadyOnDay ? null : await findOpenTaskByTitleBefore(title, target);
+
+      const written = await addOrMoveDayTask({
+        title,
+        planned_for: target,
+        planned_time: block.time ?? undefined,
+        priority: block.priority,
+        required: block.required,
+        goal_id: block.goal ? goalByTitle.get(block.goal.trim().toLowerCase()) : undefined,
+        milestone_id: block.milestone
+          ? milestoneIds.get(block.milestone.trim().toLowerCase())
+          : undefined,
+      });
+
+      if (alreadyOnDay) kept.push(title);
+      else if (earlier && earlier.id === written.item.id) moved.push(title);
+      else created.push(title);
+    } catch (err) {
+      failures.push({ title, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  // Every active streak gets its todo, every time the day is planned (see ensureHabitTodos).
+  try {
+    const streaks = await ensureHabitTodos(target);
+    for (const t of streaks.titles) created.push(t);
+  } catch {
+    // A streak that cannot be written must not fail the plan.
+  }
+
+  // THE READ-BACK. Not the list of what we just wrote — the day as the app will show it.
+  let onDay: PlanWriteResult["onDay"] = [];
+  try {
+    const db = createServiceClient();
+    const { data, error } = await db
+      .from("items")
+      .select("title,planned_time,status")
+      .eq("type", "todo")
+      .eq("planned_for", target)
+      .neq("status", "archived")
+      .order("day_order", { ascending: true, nullsFirst: false });
+    if (error) throw new Error(error.message);
+    onDay = ((data ?? []) as { title: string; planned_time: string | null; status: string }[]).map(
+      (r) => ({ title: r.title, time: r.planned_time, status: r.status })
+    );
+  } catch {
+    onDay = [];
+  }
+
+  return { day: target, created, moved, kept, failures, onDay };
+}
+
 /**
  * Give every active STREAK a todo for a given day.
  *

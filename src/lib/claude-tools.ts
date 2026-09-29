@@ -20,6 +20,8 @@ import {
 import { getHabitSummaries, habitLine, recordEvidence, syncHabitProgress } from "./habits";
 import {
   addOrMoveDayTask,
+  writePlan,
+  type PlanWriteBlock,
   carryOver,
   dropTask,
   pullIntoDay,
@@ -57,6 +59,7 @@ import { findBadId } from "./ids";
 import { recordToolEvent } from "./tool-events";
 import {
   listUpcomingEvents,
+  findExistingSameTitle,
   createEvent,
   updateEvent,
   deleteEvent,
@@ -686,6 +689,11 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
           location: { type: "string", description: "Optional location." },
           description: { type: "string", description: "Optional notes." },
+          allow_duplicate: {
+            type: "boolean",
+            description:
+              "Only for a genuinely SECOND, separate appointment. Leave unset to be safe: an appointment with the same subject already in the calendar is reported back instead of duplicated.",
+          },
         },
         required: ["title", "start", "end"],
       },
@@ -881,6 +889,43 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
         },
         required: ["title"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "plan_day",
+      description:
+        "Write the WHOLE day plan in ONE call and get the day back as it really is. USE THIS for planning a day — never a series of add_day_task calls behind a plan you describe. Blocks that already exist open on an earlier day are MOVED here (not duplicated), blocks already on the day are left as they are, and the result contains the day read back from the database: that is what you describe to the user.",
+      parameters: {
+        type: "object",
+        properties: {
+          day: { type: "string", description: "YYYY-MM-DD local. Omit for today." },
+          blocks: {
+            type: "array",
+            description: "4-8 blocks in the order the day runs, meals and a break included.",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string", description: "Short, concrete task title." },
+                time: {
+                  type: "string",
+                  description: "Local 'HH:MM'. Omit for 'today, no fixed time'.",
+                },
+                goal: {
+                  type: "string",
+                  description: "Optional goal TITLE this block advances.",
+                },
+                milestone: { type: "string", description: "Optional milestone TITLE." },
+                priority: { type: "number", description: "1-5, 1 highest. Default 3." },
+                required: { type: "boolean", description: "Default true." },
+              },
+              required: ["title"],
+            },
+          },
+        },
+        required: ["blocks"],
       },
     },
   },
@@ -1645,6 +1690,35 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
 
     case "create_calendar_event": {
       try {
+        // ONE TRUTH, ONE ROW — the rule the day already follows, applied to the calendar.
+        //
+        // WHY (2026-09-29): the doctor's appointment multiplied across Monday, Wednesday and
+        // Thursday, and he had to clean it up by voice — "Bitte sag diese anderen Hausarzttermine ab,
+        // hier am Mittwoch und am Donnerstag, weg aus meinem Kalender." Moving an appointment is an
+        // UPDATE of that row; booking the same thing again is what creates the mess. So an existing
+        // upcoming event about the same thing is reported back instead of duplicated, and the model
+        // has to either update that one or say that it really is a second appointment.
+        if (input.allow_duplicate !== true) {
+          const upcoming = await listUpcomingEvents({ daysAhead: 60, maxResults: 50 });
+          const twin = findExistingSameTitle(upcoming, input.title as string);
+          if (twin) {
+            return JSON.stringify({
+              success: false,
+              duplicate_of_existing: {
+                id: twin.id,
+                title: twin.title,
+                start: twin.start,
+                end: twin.end,
+              },
+              note:
+                `"${twin.title}" is already in the calendar (${twin.start ?? "no date yet"}). To move ` +
+                `or change it, call update_calendar_event with id ${twin.id}. If this is genuinely a ` +
+                `second, separate appointment, call create_calendar_event again with ` +
+                `allow_duplicate: true. Nothing was created.`,
+            });
+          }
+        }
+
         const event = await createEvent({
           title: input.title as string,
           start: input.start as string,
@@ -1711,6 +1785,40 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
 
     case "code_git": {
       return await codeGit(input.action as string, input.message as string | undefined);
+    }
+
+    // THE PLAN AS ONE WRITE (2026-09-29).
+    //
+    // WHY: on 2026-09-28 a plan was described to him while only part of it had been written. He asked
+    // six times in five minutes — "bitte plan meinen Tag", "lost, probier nochmal", "plan meinen Tag
+    // mann was los" — and that evening: "Wir haben absolut nicht irgendwie meinen Tag geplant". The
+    // log shows three honesty corrections before four writes finally landed, five minutes in. One
+    // call cannot be half-skipped, and the result carries the day READ BACK from the table, so what
+    // he is told is what the app shows.
+    case "plan_day": {
+      const blocks = Array.isArray(input.blocks)
+        ? (input.blocks as PlanWriteBlock[]).filter((b) => b && typeof b.title === "string")
+        : [];
+      if (!blocks.length) {
+        return JSON.stringify({
+          success: false,
+          error:
+            "plan_day needs a non-empty blocks array: [{title, time?, goal?, milestone?}]. Nothing was written.",
+        });
+      }
+      const day = isDayString(input.day) ? (input.day as string) : localDay();
+      const result = await writePlan(day, blocks);
+      return JSON.stringify({
+        success: result.failures.length === 0,
+        day: result.day,
+        created: result.created,
+        moved: result.moved,
+        kept: result.kept,
+        failures: result.failures,
+        on_the_day: result.onDay,
+        note:
+          "on_the_day is the day READ BACK from the database after writing it. Describe the day from THAT list, not from the plan you intended — anything missing from it was not created.",
+      });
     }
 
     case "add_day_task": {

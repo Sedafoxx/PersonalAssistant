@@ -34,6 +34,69 @@ function mapEvent(e: {
   }
 }
 
+/**
+ * Do two event titles name the SAME appointment?
+ *
+ * Pure and deliberately blunt: lowercased, punctuation and filler words dropped, then a substring
+ * test either way. "Hausarzt anrufen", "Hausarzt-Termin" and "beim Hausarzt anrufen" are one
+ * appointment to a human, and the calendar is where that costs him real time — on 2026-09-29 he had
+ * to say out loud: "Bitte sag diese anderen Hausarzttermine ab, hier am Mittwoch und am Donnerstag,
+ * weg aus meinem Kalender."
+ */
+/** Words that say how an appointment is worded, not what it is about. */
+const TITLE_FILLER = new Set([
+  "termin",
+  "anrufen",
+  "der",
+  "die",
+  "das",
+  "und",
+  "mit",
+  "bei",
+  "zum",
+  "zur",
+  "the",
+  "and",
+  "for",
+  "about",
+]);
+
+/** The HEAD of a title: its first meaningful word, lowercased. "Beim Hausarzt anrufen" → "hausarzt". */
+function titleHead(s: string): string {
+  const words = s
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  // Four characters cannot identify an appointment ("dani", "beim", "songs") and matching on them
+  // would collide unrelated events, so the head has to be substantial.
+  return words.find((w) => w.length >= 5 && !TITLE_FILLER.has(w)) ?? "";
+}
+
+/**
+ * Do two event titles name the SAME appointment?
+ *
+ * The HEAD is what matters: "Hausarzt anrufen", "Hausarzt-Termin" and "Beim Hausarzt anrufen" are one
+ * appointment to a human, and the calendar is where that costs him real time — on 2026-09-29 he had
+ * to say out loud: "Bitte sag diese anderen Hausarzttermine ab, hier am Mittwoch und am Donnerstag,
+ * weg aus meinem Kalender."
+ *
+ * Deliberately NOT "any shared word": "Dani mischen" and "Kilian Songs mischen" share a verb and are
+ * different evenings. The head of each has to agree (prefix-wise, so "hausarzt"/"hausarzttermin"
+ * still match).
+ */
+export function titlesLookSame(a: string, b: string): boolean {
+  const x = titleHead(a);
+  const y = titleHead(b);
+  if (!x || !y) return false;
+  return x === y || x.startsWith(y) || y.startsWith(x);
+}
+
+/** The first upcoming event whose title names the same appointment, if any. */
+export function findExistingSameTitle(events: CalEvent[], title: string): CalEvent | null {
+  return events.find((e) => titlesLookSame(e.title, title)) ?? null;
+}
+
 /** Upcoming events from now, default next 7 days, max 20. */
 export async function listUpcomingEvents(opts?: {
   daysAhead?: number

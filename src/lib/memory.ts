@@ -166,6 +166,28 @@ export function inferKind(key: string, value: string, claimed: FactKind = "durab
 }
 
 /**
+ * Is this fact a STANDING INSTRUCTION — a rule about how the assistant should work, not a fact about
+ * the world?
+ *
+ * WHY (2026-09-27, found in the live memory): his rule of 2026-09-24 — "du musst einfach eine source
+ * of truth nämlich das register" — was saved as an ordinary fact, and two days later a later write
+ * SUPERSEDED it. The note survived; the rule was gone. A rule the next message can overwrite is not
+ * a rule.
+ *
+ * The trigger is deliberately narrow and deterministic: the KEY has to name it. Nothing infers an
+ * instruction from prose, because a guess that pins the wrong fact is worse than a missed pin.
+ *
+ * ONE definition on purpose. While this was being built, a second copy of the same predicate grew
+ * next to it under a different name (`RULE_KEY`/`isRule`); two spellings of one rule is how the two
+ * drift apart, so they were merged here on 2026-09-29 and the alias simply calls this.
+ */
+export function isStandingInstruction(key: string): boolean {
+  return /^(regel|rule|rules|standing|instruktion|instruction|vorgabe|stil|kommunikation|preference)/i.test(
+    key.trim()
+  );
+}
+
+/**
  * "5 days ago" for a summary heading, "" when it was written today. Pure and
  * exported so it can be checked without a database.
  *
@@ -553,6 +575,13 @@ export async function upsertFact(
   // because "pinned" and "same value" both returned early. A label that no write path can correct is
   // a label the app can only display wrongly.
   const kind: FactKind = inferKind(key, value, input.kind ?? "durable");
+  // A standing instruction is PINNED without being asked: see isStandingInstruction. `input.pinned
+  // === false` cannot unpin one — a rule that a caller can quietly unpin is the same hole in a
+  // smaller place.
+  const isRule = isStandingInstruction(key);
+  if (isRule && input.pinned !== true) {
+    console.log(`  [memory] "${key}" is a standing instruction — pinned so it cannot age out`);
+  }
 
   /**
    * Correct the DERIVED labels of a live fact, without touching its value.
@@ -579,9 +608,30 @@ export async function upsertFact(
 
   // 6. A pinned live fact is never overwritten — in VALUE. Its derived labels are not a value: they
   // are what the current rule says about it, so they follow the rule.
-  if (live && live.pinned) {
+  //
+  // ONE EXCEPTION, and it is the whole reason standing instructions are pinned: a rule is pinned
+  // against FORGETTING, not against being updated by the person it belongs to. If he restates the
+  // rule differently, the newer words are the truth — so a `regel_…` fact falls through to the
+  // normal supersede path instead of being frozen. (Everything else pinned, a diet for instance,
+  // stays exactly as strict as before.)
+  if (live && live.pinned && !isStandingInstruction(key)) {
     const corrected = await relabel(live as MemoryFact, kind);
     return { fact: live as MemoryFact, supersededId: null, changed: corrected };
+  }
+
+  // The same rule, one write earlier: a rule row that exists unpinned gets pinned here rather than
+  // waiting for the next time the value changes.
+  if (live && isRule) {
+    const { error } = await db
+      .from("memory_facts")
+      .update({ pinned: true, updated_at: now })
+      .eq("id", live.id);
+    if (error) {
+      console.log(`  [memory] could not pin the rule "${key}": ${error.message}`);
+    } else {
+      console.log(`  [memory] "${key}" was a rule and is now pinned`);
+      (live as MemoryFact).pinned = true;
+    }
   }
 
   // 4. Same value → touch updated_at only; a repeat mention must not churn
@@ -638,7 +688,7 @@ export async function upsertFact(
       value,
       status: "active",
       kind,
-      pinned: input.pinned ?? false,
+      pinned: isRule ? true : (input.pinned ?? false),
       source: input.source ?? null,
       source_ref: input.source_ref ?? null,
       confidence: input.confidence ?? 0.7,

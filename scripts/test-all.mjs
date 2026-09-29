@@ -43,6 +43,7 @@ const TESTS = [
   { file: "tool-events-test.ts", tier: "cheap", what: "every tool call is logged, a bad id is refused, a list write is verified" },
   { file: "day-dedupe-test.ts", tier: "cheap", what: "a task he did not do is the same task tomorrow (moved, not duplicated)" },
   { file: "claim-check-test.ts", tier: "cheap", what: "a claim with no call behind it is caught, an honest answer is left alone" },
+  { file: "atomic-writes-test.ts", tier: "cheap", what: "a plan written in one call (idempotent), one appointment row, rules that stay rules" },
   { file: "backup-alarm-test.ts", tier: "cheap", what: "the backup alarm judges staleness right and is scheduled after the backup" },
   { file: "memory-test.ts", tier: "llm", what: "commitments ledger, loops lifecycle, capture check" },
   { file: "memory-oneshop-test.ts", tier: "llm", what: "one write path (facts only) + consolidation safety" },

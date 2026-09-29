@@ -81,9 +81,34 @@ function main(): void {
     /without a view_list result in THIS turn/i.test(SYSTEM_PROMPT)
   );
 
-  // --- 4. it stays a prompt, not a document ----------------------------------
+  // --- 4. the plan, the calendar and the register (2026-09-29) ---------------
   check(
-    "4. the persona stays under 22000 characters (it rides on every single turn)",
+    "4a. a day plan is WRITTEN with plan_day before it is described",
+    /ONE plan_day call/.test(SYSTEM_PROMPT) &&
+      /NEVER describe a plan you have not written/i.test(SYSTEM_PROMPT),
+    "2026-09-28: six requests in five minutes, and the day was never written"
+  );
+  check(
+    "4b. the three-ways-and-a-recommendation stance is gone from day planning",
+    /NO "three different ways"/.test(SYSTEM_PROMPT) &&
+      /das ist urunnötig/.test(SYSTEM_PROMPT) &&
+      !/BRAINSTORM TWO OR THREE/i.test(SYSTEM_PROMPT)
+  );
+  check(
+    "4c. the calendar follows one-truth-one-row",
+    /ONE TRUTH, ONE ROW/.test(SYSTEM_PROMPT) && /allow_duplicate/.test(SYSTEM_PROMPT),
+    "2026-09-29: the doctor's appointment across Monday, Wednesday and Thursday"
+  );
+  check(
+    "4d. food suggestions must consult the register, and a rule is not a note",
+    /FOOD SUGGESTIONS CHECK THE REGISTER FIRST/.test(SYSTEM_PROMPT) &&
+      /STANDING INSTRUCTION/.test(SYSTEM_PROMPT),
+    "chickpeas twice in five days, and a rule that had been superseded"
+  );
+
+  // --- 5. it stays a prompt, not a document ----------------------------------
+  check(
+    "5. the persona stays under 24000 characters (it rides on every single turn)",
     SYSTEM_PROMPT.length < 22000,
     `${SYSTEM_PROMPT.length} chars`
   );
