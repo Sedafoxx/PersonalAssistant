@@ -1,5 +1,5 @@
 import { createServiceClient } from "./supabase";
-import { isStandingInstruction, type FactKind, type MemoryFact } from "./memory";
+import { getActiveFacts, isStandingInstruction, type FactKind, type MemoryFact } from "./memory";
 
 // ── COMPACTION ───────────────────────────────────────────────────────────────
 //
@@ -256,6 +256,34 @@ export async function recentCompactionRuns(limit = 5): Promise<CompactionRun[]> 
 }
 
 /** How many facts are active right now — the number compaction exists to keep in hand. */
+export interface CompactionSummary {
+  read: number;
+  kept: number;
+  merged: number;
+  retired: number;
+  skipped: number;
+  runId: string;
+}
+
+/**
+ * The nightly shape of compaction: read the store, plan, apply, report. One function so the cron and
+ * the CLI cannot drift into doing two different things — and so a night that failed says so in its
+ * own ledger row instead of looking like a night with nothing to do.
+ */
+export async function compactMemory(scope = "nightly"): Promise<CompactionSummary> {
+  const facts = await getActiveFacts();
+  const plan = planCompaction(facts);
+  const runId = await applyCompaction(plan, scope);
+  return {
+    read: plan.read,
+    kept: plan.kept,
+    merged: plan.merge.length,
+    retired: plan.retire.length,
+    skipped: plan.skipped.length,
+    runId,
+  };
+}
+
 export async function activeFactCount(): Promise<number> {
   const db = createServiceClient();
   const { count, error } = await db

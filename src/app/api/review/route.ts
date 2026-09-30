@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { compactMemory } from "@/lib/memory-compact";
 import { latestReview, runNightlyReview } from "@/lib/review";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +17,38 @@ export const dynamic = "force-dynamic";
 // GET /api/review — the latest stored review. `review: null` means none has been
 // written yet (the table is empty, or the migration has not been applied); it is
 // not an error, so the caller can render "no review yet" rather than a failure.
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // THE SCHEDULE MUST DO WHAT IT SAYS (2026-09-30).
+  //
+  // The 02:00 entry in vercel.json points HERE, and this GET was read-only by design — which meant the
+  // nightly review had never run on its own. The read-only reason was sound (a human firing it in a
+  // browser must not spend an LLM call or rewrite a summary), but it quietly turned the schedule into
+  // a no-op, and a no-op schedule is indistinguishable from a broken one. Vercel marks cron traffic
+  // with `x-vercel-cron`, so the two callers are told apart: the CRON runs the night, a browser READS.
+  const isCron =
+    req.headers.get("x-vercel-cron") !== null ||
+    /vercel-cron/i.test(req.headers.get("user-agent") ?? "");
+
+  if (!isCron) {
+    try {
+      return NextResponse.json({ review: await latestReview() });
+    } catch (err) {
+      return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    }
+  }
+
+  // The nightly ritual: the review, then compaction — the same reason the two belong together, the
+  // store the review reads is the store compaction keeps in hand (registers.ts, memory-compact.ts).
+  // Neither throws: a failed night is reported as a failed night.
   try {
-    return NextResponse.json({ review: await latestReview() });
+    const review = await runNightlyReview();
+    let compaction: unknown = null;
+    try {
+      compaction = await compactMemory();
+    } catch (err) {
+      compaction = { error: (err as Error).message };
+    }
+    return NextResponse.json({ review, compaction });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
