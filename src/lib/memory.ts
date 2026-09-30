@@ -901,6 +901,24 @@ export async function formatForContext(opts?: {
 /** Default size of the retrieved block, in characters. */
 export const MEMORY_BUDGET_CHARS = 2600;
 
+/**
+ * How much of a fact's VALUE the retrieved block shows.
+ *
+ * THE MEASURED REASON (2026-09-30): with 688 active facts the block held TEN facts and was already
+ * full at 2,603 of 2,600 characters, because several values are whole paragraphs. Those ten were the
+ * floor — so a fact that actually MATCHED the question could not get in, and the block was spending
+ * its entire budget on the least relevant part of its own guarantee. Compaction shrinks the store;
+ * this makes the block pay for slots instead of prose. The full value stays one list_memory call away,
+ * and the slot plus its current value is what the turn needs to know it exists and to ask.
+ */
+export const FACT_VALUE_CHARS = 160;
+
+/** One line, at most `max` characters. The block is a list of SLOTS, not a document. */
+function clip(text: string, max: number): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length <= max ? one : `${one.slice(0, max).trimEnd()}…`;
+}
+
 /** Pinned facts, plus the newest few, are ALWAYS present — see retrieveMemory. */
 const FLOOR_RECENT = 10;
 
@@ -1150,7 +1168,7 @@ export async function retrieveMemory(
           const marks =
             (f.pinned ? " [pinned]" : "") +
             (isStale(f) ? " [stale]" : age ? ` (${age})` : "");
-          return `- ${f.key}: ${f.value}${marks}`;
+          return `- ${f.key}: ${clip(f.value, FACT_VALUE_CHARS)}${marks}`;
         }),
       ].join("\n");
       // Always keep at least one topic, even if it alone exceeds the budget: an
