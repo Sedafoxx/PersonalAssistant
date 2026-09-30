@@ -28,6 +28,7 @@ import {
   registerAge,
   renderRegisterValue,
   updateRegister,
+  pantryStatements,
   type Register,
 } from "../src/lib/registers";
 
@@ -104,6 +105,40 @@ async function main(): Promise<void> {
     "1g. the value is one item per line, and reads back the same way",
     parseRegisterItems(renderRegisterValue(start)).join("|") === start.join("|"),
     "so an edit is a line operation, not a parsing problem"
+  );
+
+  // --- 1h+. the sentence he actually says ---------------------------------
+  //
+  // From the first live test (2026-09-30): "die Linsen sind alle." was answered with "Linsen (Dose)
+  // sind aus dem Vorratsschrank raus" — no call, no write, lentils still in the register. These read
+  // the sentence in code instead, so the edit cannot be skipped by writing a nicer sentence about it.
+  const stmt = pantryStatements("die Linsen sind alle.");
+  check(
+    "1h. 'die Linsen sind alle' is read as a removal, in code, before the model speaks",
+    stmt.length === 1 && stmt[0].verb === "out" && itemMatches(stmt[0].item, "Linsen"),
+    JSON.stringify(stmt)
+  );
+  check(
+    "1i. a QUESTION is never a statement — an answer must not edit his pantry",
+    pantryStatements("hab ich noch Kichererbsen?").length === 0 &&
+      pantryStatements("sind die Linsen alle?").length === 0,
+    "only his own statement may change the register"
+  );
+  const bought = pantryStatements("ich hab Karotten gekauft");
+  const noneLeft = pantryStatements("ich hab keine Kichererbsen mehr.");
+  check(
+    "1j. buying and being out are told apart, and the words around the item are stripped",
+    bought[0]?.verb === "in" &&
+      bought[0]?.item === "Karotten" &&
+      noneLeft[0]?.verb === "out" &&
+      noneLeft[0]?.item === "Kichererbsen",
+    `${JSON.stringify(bought)} / ${JSON.stringify(noneLeft)}`
+  );
+  check(
+    "1k. a sentence that only MENTIONS food does not change anything",
+    pantryStatements("ich koche heute ein Dal mit Kokosmilch").length === 0 &&
+      pantryStatements("das Rezept hat gepasst, danke").length === 0,
+    "a false positive here writes into his pantry"
   );
 
   // --- 2. the register as a live slot -------------------------------------

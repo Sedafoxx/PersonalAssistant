@@ -30,6 +30,7 @@ export type ClaimKind =
   | "item_change"
   | "goal_change"
   | "memory_write"
+  | "register_change"
   | "calendar_write";
 
 interface ClaimRule {
@@ -88,6 +89,16 @@ const CLAIM_RULES: ClaimRule[] = [
     re: /\b(gemerkt|gemerkt habe|habe mir gemerkt|ins gedächtnis|ins gedaechtnis|vergessen lassen|remembered|forgot)\b/i,
     satisfiedBy: ["remember_fact", "forget_fact"],
   },
+  // 5b. The register. THE FAILURE THIS WAS ADDED FOR (2026-09-30): "die Linsen sind alle." was
+  // answered with "Linsen (Dose) sind aus dem Vorratsschrank raus." — no call, no write, and the
+  // sentence was phrased so none of the rules above recognised it as a claim about a change. The
+  // edit is now applied in code before the model answers (see registers.ts), and this rule is the
+  // second net: if a reply describes a register change that nothing did, the repair round runs.
+  {
+    kind: "register_change",
+    re: /\b((sind|ist)\s+(raus|weg|alle|leer|aufgebraucht)|rausgenommen|rausgeflogen|aus dem (kühlschrank|kuehlschrank|vorratsschrank|tiefkühlfach|tiefkuehlfach)|register (aktualisiert|geändert|geaendert)|im register (steht|stehts))/i,
+    satisfiedBy: ["update_register"],
+  },
   // 6. Calendar.
   {
     kind: "calendar_write",
@@ -132,8 +143,20 @@ export function findClaims(reply: string): Claim[] {
  * "Successful" is the whole point: a call that failed, or was refused before the database, does not
  * support a claim — it is the reason the user asked for this in the first place.
  */
-export function unsupportedClaims(reply: string, calls: TurnCall[]): Claim[] {
-  const okNames = new Set(calls.filter((c) => c.ok).map((c) => c.name));
+export function unsupportedClaims(
+  reply: string,
+  calls: TurnCall[],
+  /**
+   * Effects a caller performed in CODE rather than as a tool call. A register edit is applied before
+   * the model answers (registers.ts), so it satisfies a register claim without being a call the model
+   * made — and the log records it separately, with the effect itself.
+   */
+  extraSatisfied: string[] = []
+): Claim[] {
+  const okNames = new Set([
+    ...calls.filter((c) => c.ok).map((c) => c.name),
+    ...extraSatisfied,
+  ]);
   return findClaims(reply).filter((c) => !c.satisfiedBy.some((name) => okNames.has(name)));
 }
 

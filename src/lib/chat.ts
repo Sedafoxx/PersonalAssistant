@@ -168,6 +168,49 @@ export async function runAssistant(
   // correction will not be fixed by a third.
   let repaired = false;
   // Grounding when the caller has it, the bare persona when it does not.
+  // THE REGISTER IS EDITED IN CODE, NOT IN PROSE (2026-09-30, first live test of the register).
+  // He wrote "die Linsen sind alle." and the reply was "Linsen (Dose) sind aus dem Vorratsschrank
+  // raus." — with no update_register call, no write, and the lentils still in the register. The
+  // persona told her to edit it in the same turn; a sentence in a prompt is not a mechanism. So the
+  // unambiguous pantry statements are applied HERE, before the model writes anything, and the model
+  // is told what was already done for it.
+  //
+  // Imported dynamically: registers.ts reads memory.ts, and this module is on the hot path of every
+  // turn.
+  let pantryHandled = false;
+  let pantry = "";
+  try {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser && typeof lastUser.content === "string" && lastUser.content.trim()) {
+      const { applyPantryStatements, pantryInstruction } = await import("./registers");
+      const outcome = await applyPantryStatements(lastUser.content);
+      pantry = pantryInstruction(outcome);
+      pantryHandled = outcome.applied.some((a) => a.changed);
+      if (pantry) {
+        // Logged like any other write, because that is what it is — and the log is his record of what
+        // the app did, whoever did it.
+        await recordToolEvent({
+          conversationId: opts.conversationId ?? null,
+          turnId,
+          name: "update_register",
+          args: {
+            applied: outcome.applied.map((a) => `${a.verb === "out" ? "-" : "+"}${a.item}`),
+            registers: [...new Set(outcome.applied.map((a) => a.register).filter(Boolean))],
+            by: "code",
+          },
+          ok: true,
+          resultChars: pantry.length,
+        });
+      }
+    }
+  } catch (err) {
+    console.log(
+      `  [registers] could not apply a pantry statement: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+
   const system = opts.userContext
     ? assistantSystemPrompt(
         opts.userContext.trim() ||
@@ -190,7 +233,13 @@ export async function runAssistant(
 
     if (choice.finish_reason === "stop") {
       const reply = choice.message.content ?? "";
-      const missing = unsupportedClaims(reply, calls);
+      // A register edit done in code counts as satisfied: the claim check must not flag a sentence
+      // that describes something that really happened.
+      const missing = unsupportedClaims(
+        reply,
+        calls,
+        pantryHandled ? ["update_register"] : []
+      );
 
       // THE VERIFICATION PASS (2026-09-27). The loop only ever repeated when the MODEL asked for
       // another tool, so a reply describing work nobody did went straight to the user: "Beide drauf"

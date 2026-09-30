@@ -335,6 +335,169 @@ export function formatRegisters(registers: Register[], now = Date.now()): string
 }
 
 /** Everything the assistant gets on every turn. */
+// ── the sentence he actually says ────────────────────────────────────────────
+//
+// WHY THIS IS NOT LEFT TO THE MODEL (2026-09-30, the first live test of the register):
+// He wrote "die Linsen sind alle." and the reply was "Linsen (Dose) sind aus dem Vorratsschrank raus."
+// — describing a change that had NOT happened. No update_register call, no write: the register still
+// held the lentils, and the sentence was phrased so the honesty check did not recognise it as a claim.
+// The prompt told her to edit the register in the same turn, and a prompt has no teeth.
+//
+// So the unambiguous cases are now done in CODE, before the model writes anything: "X ist alle",
+// "X sind alle", "ich hab keine X mehr", "X sind aus/leer/weg" remove the item, "ich hab X gekauft"
+// adds it. The model no longer gets the chance to claim it instead of doing it — it gets told what
+// was already done. Anything a pattern cannot read safely (a whole dictation, mixed lists) still goes
+// through update_register, where it describes the change and the code applies it to the value.
+
+/** Item text: letters, digits, spaces and the few marks German food names actually use. */
+const ITEM = "[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 \\-'.&]{1,39}";
+
+export interface Statement {
+  verb: "out" | "in";
+  item: string;
+}
+
+function tidyItem(raw: string): string {
+  return raw
+    .replace(/\b(mehr|leider|jetzt|schon|glaub|glaube|wohl|auch|echt|komplett|damit|dann)\b/gi, " ")
+    // A sentence names the item with its article ("die Linsen"); the register stores the thing
+    // ("Linsen (Dose)"). Found by running it end to end: "die Linsen sind alle" parsed the item as
+    // "die Linsen" and therefore matched nothing — the bug was here, not in the pattern.
+    .replace(
+      /^\s*(der|die|das|den|dem|des|mein|meine|meinen|meiner|unser|unsere|dein|deine|eure|alle|alles)\s+/i,
+      ""
+    )
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[-\s]+|[-\s]+$/g, "")
+    // "ich hab keine Kichererbsen mehr." left the sentence's full stop on the item. Found by the test
+    // that strips the words around the item: an item with punctuation is an item that never matches.
+    .replace(/[.,;:!?]+$/g, "")
+    .replace(/\s+$/g, "")
+    .trim();
+}
+
+/**
+ * The pantry statements in one message, read conservatively.
+ *
+ * Deliberately narrow: only an item followed by an unmistakable "gone" or "bought". A QUESTION must
+ * never match ("hab ich noch Linsen?"), or the register would be edited by an answer instead of by him.
+ */
+export function pantryStatements(text: string): Statement[] {
+  const out: Statement[] = [];
+  const seen = new Set<string>();
+  const add = (verb: "out" | "in", raw: string): void => {
+    const clean = tidyItem(raw);
+    const key = `${verb}:${normaliseItem(clean)}`;
+    if (clean.length < 3 || !/[A-Za-zÀ-ÿ]/.test(clean) || seen.has(key)) return;
+    seen.add(key);
+    out.push({ verb, item: clean });
+  };
+
+  for (const raw of text.split(/(?<=[.!?])\s+|\n+/)) {
+    const s = raw.trim();
+    if (!s || s.endsWith("?")) continue;
+    // Gone: "die Linsen sind alle", "Kichererbsen sind aus", "der Tofu ist leer/weg".
+    let m = new RegExp(`(${ITEM})\\s+(?:sind|ist|is)\\s+(?:alle|aus|leer|weg|aufgebraucht|fertig)\\b`, "i").exec(s);
+    if (m) add("out", m[1]);
+    // Gone: "ich hab keine Kichererbsen mehr", "hab keinen Tofu".
+    m = new RegExp(`\\bhabe?\\s+kei(?:ne|nen|n)\\s+(${ITEM})`, "i").exec(s);
+    if (m) add("out", m[1]);
+    // Bought: "ich hab Karotten gekauft", "habe Linsen gekauft".
+    m = new RegExp(`\\bhabe?\\s+(${ITEM}?)\\s+gekauft\\b`, "i").exec(s);
+    if (m) add("in", m[1]);
+  }
+  return out;
+}
+
+export interface AppliedStatement {
+  verb: "out" | "in";
+  item: string;
+  /** The register it was found in, or null when no register holds it. */
+  register: string | null;
+  /** True when the stored value really changed. */
+  changed: boolean;
+}
+
+export interface PantryOutcome {
+  applied: AppliedStatement[];
+}
+
+/**
+ * Apply the unambiguous statements of one message to the registers.
+ *
+ * A statement matching NOTHING is reported too (`register: null`): "die Kichererbsen sind alle" about
+ * something no register has is information the reply should carry, not silence.
+ */
+export async function applyPantryStatements(text: string): Promise<PantryOutcome> {
+  const statements = pantryStatements(text);
+  if (!statements.length) return { applied: [] };
+
+  const registers = await getRegisters();
+  const applied: AppliedStatement[] = [];
+
+  for (const st of statements) {
+    const host = registers.find((r) => r.items.some((i) => itemMatches(i, st.item)));
+    if (host) {
+      if (st.verb === "out") {
+        const result = await updateRegister(host.key, { remove: [st.item] });
+        host.items = result.register.items;
+        applied.push({ verb: "out", item: st.item, register: host.key, changed: result.edit.changed });
+      } else {
+        // He bought something he already has — no change, and saying so is the honest answer.
+        applied.push({ verb: "in", item: st.item, register: host.key, changed: false });
+      }
+      continue;
+    }
+    if (st.verb === "out") {
+      applied.push({ verb: "out", item: st.item, register: null, changed: false });
+      continue;
+    }
+    // Bought and nowhere in the registers: the pantry is where bought dry goods live.
+    const target = registers.find((r) => r.key === "vorratsschrank") ?? registers[0];
+    if (!target) {
+      applied.push({ verb: "in", item: st.item, register: null, changed: false });
+      continue;
+    }
+    const result = await updateRegister(target.key, { add: [st.item] });
+    target.items = result.register.items;
+    applied.push({ verb: "in", item: st.item, register: target.key, changed: result.edit.changed });
+  }
+
+  return { applied };
+}
+
+/**
+ * What the model is told about an edit that already happened. It is INSTRUCTED, not asked: the work
+ * is done, and the job left is to say it in one line and stop.
+ */
+export function pantryInstruction(outcome: PantryOutcome): string {
+  const done = outcome.applied.filter((a) => a.changed);
+  const known = outcome.applied.filter((a) => a.register && !a.changed);
+  const missing = outcome.applied.filter((a) => !a.register);
+  if (!done.length && !known.length && !missing.length) return "";
+  const lines: string[] = [];
+  if (done.length) {
+    lines.push(
+      `ALREADY DONE FOR YOU, in code, before you answered: ${done
+        .map((a) => `${a.verb === "out" ? 'removed' : 'added'} "${a.item}"`)
+        .join(", ")}. Say it in one line and do not claim anything else changed.`
+    );
+  }
+  if (known.length) {
+    lines.push(
+      `Already in the register, so nothing changed: ${known.map((a) => `"${a.item}"`).join(", ")}.`
+    );
+  }
+  if (missing.length) {
+    lines.push(
+      `He said these changed and NO register holds them: ${missing
+        .map((a) => `"${a.item}"`)
+        .join(", ")} — say that plainly. Do not report a change that did not happen.`
+    );
+  }
+  return `## A register edit happened this turn\n${lines.join("\n")}`;
+}
+
 export async function registersForContext(): Promise<string> {
   try {
     return formatRegisters(await getRegisters());
