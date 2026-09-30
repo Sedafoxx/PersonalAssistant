@@ -99,9 +99,15 @@ function main(): void {
     /ONE TRUTH, ONE ROW/.test(SYSTEM_PROMPT) && /allow_duplicate/.test(SYSTEM_PROMPT),
     "2026-09-29: the doctor's appointment across Monday, Wednesday and Thursday"
   );
+  // The rule this guards was REWRITTEN on 2026-09-30, on purpose: the old one told her to go and
+  // CONSULT a register, which is the thing that kept failing (he was offered chickpeas five days after
+  // saying there were none). The register is now injected into every turn and edited with
+  // update_register, so the guard checks the stronger promise: it is in her context, and she has a way
+  // to change it.
   check(
-    "4d. food suggestions must consult the register, and a rule is not a note",
-    /FOOD SUGGESTIONS CHECK THE REGISTER FIRST/.test(SYSTEM_PROMPT) &&
+    "4d. the register is in her context and she can edit it, and a rule is not a note",
+    /REGISTER IS[^\n]*IN YOUR CONTEXT/.test(SYSTEM_PROMPT) &&
+      /update_register/.test(SYSTEM_PROMPT) &&
       /STANDING INSTRUCTION/.test(SYSTEM_PROMPT),
     "chickpeas twice in five days, and a rule that had been superseded"
   );

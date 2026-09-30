@@ -1,0 +1,185 @@
+// The register: a memory slot that is KEPT CURRENT instead of accumulated.
+//
+// Run: npm run registers:test
+//   (= node --env-file=.env.local --import tsx scripts/registers-test.ts)
+//
+// WHY EACH PART IS HERE, from the live record:
+//   1. THE EDIT IS AN EDIT. He told us twice in one week that something was out ("Karotten und
+//      Kichererbsen gibt es nicht" on 2026-09-24, "ich hab keine kichererbsen" on 2026-09-29), and on
+//      2026-09-30 he said what he expected: "wenn dann halt Kichererbsen alle sind, dann entfernst du
+//      Kichererbsen von dort ... dann musst du nicht immer die ganze Historie checken."
+//   2. ONE LIVE VALUE. An edit replaces; the previous value is superseded, never deleted and never
+//      read. The old failure was four pantry facts of different ages, none of them authoritative.
+//   3. ALWAYS IN THE CONTEXT. "Kühlschrank" has to arrive on every turn — a register that has to be
+//      retrieved is a register that gets missed, and the miss is what he felt as having to repeat
+//      himself.
+//
+// It works on a marker register key and removes it again; nothing of his is touched.
+
+import { randomUUID } from "node:crypto";
+import { createServiceClient } from "../src/lib/supabase";
+import {
+  applyRegisterEdit,
+  formatRegisters,
+  getRegister,
+  itemMatches,
+  normaliseItem,
+  parseRegisterItems,
+  registerAge,
+  renderRegisterValue,
+  updateRegister,
+  type Register,
+} from "../src/lib/registers";
+
+const db = createServiceClient();
+const marker = `testregister-${Date.now()}`;
+
+let passed = 0;
+let failed = 0;
+
+function check(name: string, ok: boolean, detail = ""): void {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+  if (ok) passed++;
+  else failed++;
+}
+
+function reg(key: string, items: string[], updatedAt = new Date().toISOString()): Register {
+  return { key, label: key, topic: "", items, updatedAt, id: randomUUID() };
+}
+
+async function main(): Promise<void> {
+  console.log("The register: what he has, kept current.\n");
+
+  // --- 1. the edit, as pure logic ------------------------------------------
+  const start = ["Linsen (Dose)", "Kokosmilch", "Paprika"];
+  const removed = applyRegisterEdit(start, { remove: ["Linsen"] });
+  check(
+    "1a. 'Linsen sind alle' removes the line — including 'Linsen (Dose)'",
+    removed.items.length === 2 && !removed.items.some((i) => i.startsWith("Linsen")),
+    `removed ${JSON.stringify(removed.removed)}`
+  );
+  const added = applyRegisterEdit(start, { add: ["Hummus"] });
+  check(
+    "1b. buying something adds one line and touches nothing else",
+    added.added.join() === "Hummus" && added.items.length === 4 && added.removed.length === 0
+  );
+  const again = applyRegisterEdit(start, { add: ["linsen (dose)"] });
+  check(
+    "1c. the same thing said differently is not added twice",
+    again.changed === false && again.already.length === 1,
+    `already=${JSON.stringify(again.already)}`
+  );
+  const missing = applyRegisterEdit(start, { remove: ["Kichererbsen"] });
+  check(
+    "1d. removing something that was never there says so instead of inventing a change",
+    missing.changed === false && missing.notFound.join() === "Kichererbsen",
+    "this is the 2026-09-29 case: the register was right, the answer had to be"
+  );
+  const dictated = applyRegisterEdit(start, { set: ["Reis", "Tofu", "Reis"] });
+  check(
+    "1e. a full dictation replaces the value and de-duplicates inside itself",
+    dictated.items.length === 2 && dictated.removed.length === 3,
+    `items=${JSON.stringify(dictated.items)}`
+  );
+  // Normalising must NOT collapse a plural into a singular — that is the matcher's job, and keeping
+  // the two separate is what lets "Salz" stay out of "Salzstangerl".
+  check(
+    "1f. case and umlauts fold, but 'Zwiebeln' does not become 'zwiebel'",
+    normaliseItem("Zwiebeln") === "zwiebeln" &&
+      normaliseItem("Zwetschgen") === "zwetschgen" &&
+      normaliseItem("Käse") === "kaese",
+    normaliseItem("Käse")
+  );
+  check(
+    "1g. the matcher treats a German plural as the same item — and stops where it should",
+    itemMatches("Zwiebeln", "zwiebel") &&
+      itemMatches("Kichererbsen (Dose)", "Kichererbse") &&
+      itemMatches("Linsen (Dose)", "Linsen") &&
+      !itemMatches("Zwiebeln", "Käse") &&
+      !itemMatches("Salz", "Salzstangerl") &&
+      !itemMatches("Mais", "Maiskolben"),
+    "'Salz' must not swallow 'Salzstangerl'"
+  );
+  check(
+    "1g. the value is one item per line, and reads back the same way",
+    parseRegisterItems(renderRegisterValue(start)).join("|") === start.join("|"),
+    "so an edit is a line operation, not a parsing problem"
+  );
+
+  // --- 2. the register as a live slot -------------------------------------
+  const first = await updateRegister(marker, { set: ["Kichererbsen", "Linsen (Dose)", "Kokosmilch"] });
+  check(
+    "2a. a register can be created and reads back with every item",
+    !first.created === false && first.register.items.length === 3,
+    `${first.register.items.length} item(s)`
+  );
+  const afterRemove = await updateRegister(marker, { remove: ["Kichererbsen"] });
+  check(
+    "2b. and the removal is in the stored value (read back, not remembered)",
+    afterRemove.register.items.length === 2 &&
+      !afterRemove.register.items.includes("Kichererbsen"),
+    `now ${JSON.stringify(afterRemove.register.items)}`
+  );
+  const rows = await db
+    .from("memory_facts")
+    .select("id,status,kind,embedding")
+    .eq("key_norm", marker);
+  const all = (rows.data ?? []) as { id: string; status: string; kind: string; embedding: unknown }[];
+  const active = all.filter((r) => r.status === "active");
+  check(
+    "2c. ONE live value, and the earlier values are superseded — not deleted",
+    // TWO writes have happened by now (the dictation, then the removal): one live value, plus the
+    // value it replaced, still there. Total rows = 2, active = 1, and nothing is ever deleted.
+    active.length === 1 && all.length === 2,
+    `${all.length} row(s) in total, ${active.length} active — nothing is ever deleted`
+  );
+  check(
+    "2d. the live row is a register, so it arrives with the context",
+    active[0]?.kind === "register",
+    `kind=${active[0]?.kind}`
+  );
+  check(
+    "2e. and it carries no embedding: a register is never found by similarity search",
+    active[0]?.embedding === null,
+    "it is injected whole on every turn; embedding it would cost a call per fridge edit"
+  );
+
+  // --- 3. what the assistant actually sees --------------------------------
+  const block = formatRegisters([reg("kuehlschrank", ["Tofu Natur", "Hummus"])]);
+  check(
+    "3a. the block shows the contents and how old they are",
+    block.includes("Tofu Natur") && block.includes("changed") && block.includes("## Register"),
+    "age matters: the kitchen he dictated days ago is not today's kitchen"
+  );
+  check(
+    "3b. an empty register is not injected at all",
+    formatRegisters([reg("leer", [])]) === "",
+    "an empty section is context spent on nothing"
+  );
+  check(
+    "3c. the age label says days when it is days",
+    registerAge(new Date(Date.now() - 6 * 864e5).toISOString()).startsWith("6 day"),
+    registerAge(new Date(Date.now() - 6 * 864e5).toISOString())
+  );
+
+  // --- cleanup -------------------------------------------------------------
+  const ids = all.map((r) => r.id);
+  if (ids.length) await db.from("memory_facts").delete().in("id", ids);
+  console.log("\ncleanup: the marker register and its superseded rows were removed");
+
+  console.log(
+    `\n${passed} passed, ${failed} failed ` +
+      `(${failed === 0 ? "THE REGISTER HOLDS" : "FAILURES ABOVE"})`
+  );
+  process.exitCode = failed === 0 ? 0 : 1;
+}
+
+main().catch(async (err) => {
+  console.error("registers test crashed:", err);
+  try {
+    await db.from("memory_facts").delete().eq("key_norm", marker);
+  } catch {
+    // best effort
+  }
+  process.exitCode = 1;
+});

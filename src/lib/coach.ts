@@ -31,6 +31,7 @@ import { listLoops, staleLoops, type OpenLoop } from "./loops";
 import { listCommitments } from "./commitments";
 import { getBacklog, formatBacklogForContext } from "./backlog";
 import { getHabitSummaries, habitLine } from "./habits";
+import { registersForContext } from "./registers";
 
 // --- types ------------------------------------------------------------------
 
@@ -195,6 +196,16 @@ export async function buildAssistantContext(
   // "plan my day" is a different answer at 08:00 and at 22:00, and until now the assistant only ever
   // knew the DATE: it could not tell which part of the day it was in. (dates.ts dayPhaseLine.)
   parts.push(dayPhaseLine());
+
+  // THE REGISTER — what he HAS right now, before anything about goals or plans.
+  //
+  // It is injected WHOLE rather than retrieved, because the failure it fixes was a miss and not a
+  // ranking error: he was offered chickpeas five days after saying there were none, and on 2026-09-24
+  // he dictated his fridge twice in one evening. A register that has to be found by a similarity
+  // search is a register that gets missed, and this one costs a few hundred characters and is always
+  // worth them. (registers.ts)
+  const registers = await registersForContext();
+  if (registers) parts.push(registers);
 
   if (goals.length) {
     // Habits carry a STREAK, not a milestone tree. The model reasons about progress, so it gets

@@ -1,4 +1,5 @@
 import type OpenAI from "openai";
+import { getRegister, updateRegister } from "./registers";
 import {
   createItem,
   updateItem,
@@ -277,8 +278,49 @@ const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// The registers: what he HAS right now. One tool, because there is one kind of edit — this value is
+// overwritten, item by item, instead of being added to. See registers.ts for why this exists at all.
+const REGISTER_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "update_register",
+      description:
+        "Change what is CURRENTLY in one of his places: kuehlschrank (fridge), vorratsschrank (dry goods), tiefkuehlfach (freezer), haushalt (household/cleaning). Use this whenever he says he bought something ('ich hab Linsen gekauft'), that something is finished ('Linsen sind alle', 'hab keine Kichererbsen mehr'), or when he dictates the contents again. Pass the change as add/remove item lists — do NOT rewrite the whole list, unless he is dictating it in full, in which case use 'set'. The result is the register read back from the database: report only what it says, including when something he asked to remove was not in there.",
+      parameters: {
+        type: "object",
+        properties: {
+          register: {
+            type: "string",
+            description:
+              "Which register: kuehlschrank, vorratsschrank, tiefkuehlfach, haushalt. If he lists mixed things ('mein Kühlschrank und der Vorratsschrank'), make one call per place.",
+          },
+          add: {
+            type: "array",
+            items: { type: "string" },
+            description: "Items he now has, e.g. ['Linsen (Dose)', 'Kokosmilch'].",
+          },
+          remove: {
+            type: "array",
+            items: { type: "string" },
+            description: "Items that are gone, e.g. ['Kichererbsen', 'Karotten'].",
+          },
+          set: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "The COMPLETE contents, only when he dictates everything again. Replaces the register.",
+          },
+        },
+        required: ["register"],
+      },
+    },
+  },
+];
+
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...COMMITMENT_LOOP_TOOLS,
+  ...REGISTER_TOOLS,
   {
     type: "function",
     function: {
@@ -2311,6 +2353,54 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         (bits.length > 0 ? " (" + bits.join(", ") + ")" : "") +
         ". Streak updated."
       );
+    }
+
+    case "update_register": {
+      const registerKey = (input.register as string | undefined)?.trim();
+      if (!registerKey) {
+        return "Which place? kuehlschrank, vorratsschrank, tiefkuehlfach or haushalt.";
+      }
+      const list = (v: unknown): string[] =>
+        Array.isArray(v)
+          ? v.map((x) => String(x)).filter((s) => s.trim().length > 0)
+          : [];
+      const add = list(input.add);
+      const remove = list(input.remove);
+      const set = list(input.set);
+      if (!add.length && !remove.length && !set.length) {
+        return "Tell me what changed: add items, remove items, or dictate the whole contents.";
+      }
+
+      const before = await getRegister(registerKey);
+      const result = await updateRegister(registerKey, { add, remove, set });
+
+      // The report is built from what the CODE did to the value that is actually stored, not from what
+      // was asked for: "Kichererbsen sind alle" when the register never had them is worth saying out
+      // loud, and an item that was already there is not an addition.
+      const notes: string[] = [];
+      if (result.edit.removed.length) notes.push(`removed: ${result.edit.removed.join(", ")}`);
+      if (result.edit.added.length) notes.push(`added: ${result.edit.added.join(", ")}`);
+      if (result.edit.already.length) notes.push(`already in there: ${result.edit.already.join(", ")}`);
+      if (result.edit.notFound.length) {
+        notes.push(`not in the register, so nothing was removed: ${result.edit.notFound.join(", ")}`);
+      }
+      if (!result.edit.changed) notes.push("nothing changed");
+
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        register: result.register.key,
+        label: result.register.label,
+        changed: result.edit.changed,
+        created: result.created,
+        changes: notes.join("; "),
+        count: result.register.items.length,
+        now_in_register: result.register.items,
+        previous: before?.items ?? [],
+        note:
+          "This value is read back from the database. Say what changed in one line and move on — do " +
+          "not list everything again unless he asks what is in there.",
+      });
     }
 
     case "remember_fact": {

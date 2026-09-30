@@ -23,7 +23,11 @@ export type FactStatus = "active" | "superseded" | "pending_removal";
  *   state   — true until reality moves: pantry, current reading, where he is
  *   derived — a conclusion Nova drew itself, not something the user said
  */
-export type FactKind = "durable" | "state" | "derived";
+export type FactKind = "durable" | "state" | "derived" | "register";
+// `register` is the one kind that is NOT a record of something that happened: it is a value that gets
+// overwritten, is injected whole on every turn, and is edited item by item (see registers.ts). The
+// other three are events — a newer value supersedes an older one, and the older one is history worth
+// keeping. A register is the fridge, not the story of the fridge.
 
 /** Topics whose facts rot fast, so a state fact in them ages sooner. */
 const VOLATILE_TOPIC_HINTS = [
@@ -508,6 +512,12 @@ export interface UpsertFactInput {
   /** Defaults to `durable`; `state` facts also get a verify_after date. */
   kind?: FactKind;
   confidence?: number;
+  /**
+   * Skip the embedding call. Only for values that are never found by similarity search — a register
+   * is loaded whole on every turn, so embedding it would cost an API call per fridge edit and return
+   * nothing. Everything searchable stays embedded.
+   */
+  skipEmbedding?: boolean;
   verify_after?: string | null;
   pinned?: boolean;
   /**
@@ -665,9 +675,11 @@ export async function upsertFact(
   }
 
   // M1: embed on write — but only here, after the "pinned" and "same value"
-  // paths have already returned, so a no-op write costs no embedding call.
-  const embedding =
-    input.embedding ?? (await safeEmbed(factText(topic.title, key, value)));
+  // paths have already returned, so a no-op write costs no embedding call. A register opts out: it is
+  // never retrieved by similarity, it is injected whole (see registers.ts).
+  const embedding = input.skipEmbedding
+    ? null
+    : (input.embedding ?? (await safeEmbed(factText(topic.title, key, value))));
 
   // M2: the semantics. A `state` fact gets a re-check date so it can age; a
   // `durable` fact never does.
@@ -846,7 +858,9 @@ export async function formatForContext(opts?: {
   try {
     const topics = await getTopics();
     if (!topics.length) return "";
-    const facts = await getActiveFacts();
+    // Registers are excluded here: they are injected separately and in FULL (see registers.ts), so
+    // including them in this dump would print the fridge twice and pay for its characters twice.
+    const facts = (await getActiveFacts()).filter((f) => f.kind !== "register");
     if (!facts.length) return "";
 
     const byTopic = new Map<string, MemoryFact[]>();
