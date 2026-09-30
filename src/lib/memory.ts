@@ -1023,7 +1023,10 @@ export async function retrieveMemory(
   try {
     const [matched, recent, topics] = await Promise.all([
       intent.trim() ? matchFacts(intent, opts.matchLimit ?? 40) : Promise.resolve([]),
-      getActiveFacts(), // pinned first, then most recently updated
+      // Registers are NOT part of retrieval: they are injected whole on every turn (registers.ts).
+      // Leaving them in here was a real defect — a register value is hundreds of characters and always
+      // "recent", so it took the budget the newest ordinary facts needed, and the fridge arrived twice.
+      getActiveFacts().then((all) => all.filter((f) => f.kind !== "register")),
       getTopics(),
     ]);
 
@@ -1073,6 +1076,35 @@ export async function retrieveMemory(
     }
     const ranked = [...byId.values()].sort(
       (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.similarity - a.similarity
+    );
+
+    // PRIORITY, not "pinned first, then similarity" (2026-09-30).
+    //
+    // WHAT WAS WRONG: with 688 active facts the block filled with the floor (pinned + whatever the
+    // fetch returned first) and the budget below then dropped whole topics, so a fact written a minute
+    // ago — or the one fact that actually matched the question — could never reach the prompt while the
+    // store's oldest filler did. Measured, not guessed: a fresh fact planted for the retrieval test
+    // came back in none of the three checks that expect it, and the block was full at 2,499 of 2,600
+    // characters with unrelated facts.
+    //
+    // The order is now: a rule (pinned) always first; then anything he said or that changed in the last
+    // two days, because "what I just told you" is the highest-value unretrievable thing; then facts
+    // that actually matched this intent; then recency filler. Within a rank, relevance still decides.
+    const matchedIds = new Set(matched.map((f) => f.id));
+    const recentCut = Date.now() - 2 * 864e5;
+    const priorityOf = (f: RankedFact): number =>
+      f.pinned
+        ? 3
+        : f.updated_at && Date.parse(f.updated_at) >= recentCut
+          ? 2
+          : matchedIds.has(f.id)
+            ? 1
+            : 0;
+    ranked.sort(
+      (a, b) =>
+        priorityOf(b) - priorityOf(a) ||
+        b.similarity - a.similarity ||
+        (b.updated_at ?? "").localeCompare(a.updated_at ?? "")
     );
 
     const perTopic = new Map<string, number>();
