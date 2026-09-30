@@ -15,8 +15,9 @@
 
 import { randomUUID } from "node:crypto";
 import { createServiceClient } from "../src/lib/supabase";
-import { getActiveFacts, type MemoryFact } from "../src/lib/memory";
+import { getActiveFacts, upsertFact, type MemoryFact } from "../src/lib/memory";
 import { applyCompaction, planCompaction } from "../src/lib/memory-compact";
+import { mergeSlots, moveFact, retireSlot } from "../src/lib/memory-structure";
 
 const db = createServiceClient();
 const marker = `compacttest-${Date.now()}`;
@@ -114,6 +115,73 @@ async function main(): Promise<void> {
     dup.merge[0]?.reason ?? "no merge proposed"
   );
 
+  // --- 3b. the same rules when SHE does it, not the cron --------------------
+  //
+  // He asked twice whether she can restructure her own memory; the capability now exists as tools
+  // (memory-structure.ts). These are the two refusals that keep it from being dangerous.
+  const registerMerge = await mergeSlots(["kuehlschrank", "vorratsschrank"]);
+  check(
+    "3b. merging TWO REGISTERS is refused and points at update_register",
+    registerMerge.changed === false && /register/i.test(registerMerge.note),
+    registerMerge.note
+  );
+  // PLANTED, not borrowed from his store: the first version of this check used one of his real slots,
+  // and it broke the moment that slot was retired — a test that depends on live data fails for the
+  // wrong reason. "regel_" is what makes it a standing instruction, by key shape (memory.ts).
+  await upsertFact({
+    topic: `CompTest ${marker} merge`,
+    key: `regel_${marker}`,
+    value: "a rule that must survive a merge",
+    kind: "durable",
+  });
+  await upsertFact({
+    topic: `CompTest ${marker} merge`,
+    key: `${marker}_job`,
+    value: "Process & AI Engineer",
+    kind: "durable",
+  });
+  const ruleMerge = await mergeSlots([`regel_${marker}`, `${marker}_job`]);
+  check(
+    "3c. a standing instruction is never merged away by the assistant",
+    ruleMerge.changed === false && /standing instruction/i.test(ruleMerge.note),
+    ruleMerge.note
+  );
+  const noReason = await retireSlot("wohnort", "");
+  check(
+    "3d. retiring something without a reason is refused",
+    noReason.changed === false && /reason/i.test(noReason.note),
+    noReason.note
+  );
+  // PLANTED, and this one is not a matter of taste: the first version used his real "kuehlschrank",
+  // and a run of it MOVED his fridge register into a topic called "Irgendwas" — the write it produced
+  // came out as kind="state", so the register quietly stopped being one. A test never touches his live
+  // slots; it plants its own and removes them.
+  await upsertFact({
+    topic: `CompTest ${marker} reg`,
+    key: `kuehlschrank_${marker}`,
+    value: "a slot that must not be restructured like a fact",
+    kind: "register",
+  });
+  const moveRegister = await moveFact(`kuehlschrank_${marker}`, "Irgendwas");
+  check(
+    "3e. a register cannot be moved into another topic either",
+    moveRegister.changed === false,
+    moveRegister.note
+  );
+  // And by NAME, not only by kind: the guard must hold even for a row whose kind was lost.
+  await upsertFact({
+    topic: `CompTest ${marker} reg`,
+    key: "vorratsschrank",
+    value: "a slot named like a register but stored as a plain fact",
+    kind: "state",
+  });
+  const byName = await moveFact("vorratsschrank", "Irgendwas");
+  check(
+    "3f. a slot NAMED like a register is protected even when its kind was lost",
+    byName.changed === false && /register/i.test(byName.note),
+    byName.note
+  );
+
   // --- 4. it really does it, and it really records it ----------------------
   const staleTopic = `CompTest ${marker}`;
   const { data: topic } = await db
@@ -199,6 +267,10 @@ async function main(): Promise<void> {
   // --- cleanup --------------------------------------------------------------
   await db.from("memory_facts").delete().in("id", [staleId, pinnedId]);
   await db.from("memory_topics").delete().eq("id", topicId);
+  // The planted merge rows use keys that only CONTAIN the marker (regel_<marker>), so the cleanup
+  // matches on "contains" — a cleanup that misses a row leaves litter in his store.
+  await db.from("memory_facts").delete().like("key", `%${marker}%`);
+  await db.from("memory_topics").delete().like("slug", `%${marker}%`);
   await db.from("memory_compaction_runs").delete().eq("id", runId);
   console.log("\ncleanup: the marker topic, its facts and the test's ledger row were removed");
 

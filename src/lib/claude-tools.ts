@@ -1,5 +1,7 @@
 import type OpenAI from "openai";
 import { getRegister, updateRegister } from "./registers";
+import { compactMemory } from "./memory-compact";
+import { memoryOverview, mergeSlots, moveFact, retireSlot } from "./memory-structure";
 import {
   createItem,
   updateItem,
@@ -318,9 +320,95 @@ const REGISTER_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// RESTRUCTURING HER OWN MEMORY (2026-09-30). He asked, twice in one conversation, whether she can
+// change her own memory — "du kannst deine Erinnerungen nicht löschen oder neu umstrukturieren und
+// so?" — and her answer was the gap: "Fakten zu ersetzen statt zu stapeln, und Themen umzuschneiden —
+// beides habe ich nicht." Compaction existed only as my script and a cron; a capability she cannot
+// exercise is not a capability. These are the same rules in her hands: nothing is deleted, retiring
+// records a reason, a register is edited rather than restructured, and a rule is his to reword.
+const MEMORY_STRUCTURE_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "review_memory",
+      description:
+        "See your own memory as slots, grouped by topic: key, current value, kind, whether it is pinned, and when it last changed. Use this BEFORE restructuring anything, and when he asks what you know or why you think something. Pass a topic or a word to narrow it.",
+      parameters: {
+        type: "object",
+        properties: {
+          topic: { type: "string", description: "Only slots in a topic (or whose key contains this), e.g. 'Küche'." },
+          limit_per_topic: { type: "number", description: "How many slots per topic to show (default 40)." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "merge_memory_slots",
+      description:
+        "Merge slots that are one truth under several names into ONE. The newer value is kept, the other rows are retired with the reason (never deleted). Use it when you notice the same thing stored twice, or when he says 'das steht doch schon drin'. Refuses registers and standing instructions.",
+      parameters: {
+        type: "object",
+        properties: {
+          keys: {
+            type: "array",
+            items: { type: "string" },
+            description: "The keys that mean the same thing, e.g. ['beruf', 'Beruf', 'job'].",
+          },
+          into_key: { type: "string", description: "Which key should survive (defaults to the most recently changed)." },
+        },
+        required: ["keys"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "move_memory_fact",
+      description:
+        "Move a slot into the topic where it belongs, so topics can be reshaped instead of only grown. The old row is retired with the reason. Refuses registers and standing instructions, and refuses a key that exists in several topics (merge first).",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: "The slot to move, e.g. 'linsendal'." },
+          to_topic: { type: "string", description: "The topic it belongs in, e.g. 'Küche & Vorräte'." },
+        },
+        required: ["key", "to_topic"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "retire_memory_fact",
+      description:
+        "Stop treating a slot as current, WITH the reason recorded on the row. The row stays readable; it only stops being something you assert. Use it for a fact that is no longer true, or one that has been replaced by a register (the fridge holds stock, not a fact). Never for a register itself or one of his rules.",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: "The slot to retire." },
+          reason: { type: "string", description: "Why it is no longer true — this is stored and shown to him." },
+        },
+        required: ["key", "reason"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "compact_memory",
+      description:
+        "Run a compaction over your own memory now: merge slots that are one truth under two names, retire snapshots long past their re-check date, and report what was read, kept, merged and retired. Every run is recorded. Use it when he says your memory should be tidied, or when the store has grown noisy — and say what it actually did.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+];
+
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...COMMITMENT_LOOP_TOOLS,
   ...REGISTER_TOOLS,
+  ...MEMORY_STRUCTURE_TOOLS,
   {
     type: "function",
     function: {
@@ -2400,6 +2488,72 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         note:
           "This value is read back from the database. Say what changed in one line and move on — do " +
           "not list everything again unless he asks what is in there.",
+      });
+    }
+
+    case "review_memory": {
+      const overview = await memoryOverview({
+        topic: (input.topic as string | undefined)?.trim() || undefined,
+        limitPerTopic: Number(input.limit_per_topic) || undefined,
+      });
+      return JSON.stringify({
+        success: true,
+        total_slots: overview.total,
+        truncated: overview.truncated,
+        topics: overview.topics.map((t) => ({
+          topic: t.title,
+          count: t.slots.length,
+          slots: t.slots.map(
+            (s) => `${s.key} = ${s.value.slice(0, 120)}${s.value.length > 120 ? "…" : ""}` +
+              `${s.pinned ? " [pinned]" : ""} (${s.kind}, changed ${s.updatedAt?.slice(0, 10)})`
+          ),
+        })),
+        note: "This is what you actually hold. Restructure with merge_memory_slots, move_memory_fact, retire_memory_fact or compact_memory — and say what you changed.",
+      });
+    }
+
+    case "merge_memory_slots": {
+      const keys = Array.isArray(input.keys) ? (input.keys as unknown[]).map((k) => String(k)) : [];
+      const result = await mergeSlots(keys, (input.into_key as string | undefined)?.trim() || undefined);
+      return JSON.stringify({
+        success: result.changed,
+        verified: true,
+        kept: result.keptKey,
+        kept_value: result.keptValue,
+        retired: result.retired,
+        note: result.note,
+      });
+    }
+
+    case "move_memory_fact": {
+      const key = (input.key as string | undefined)?.trim();
+      const toTopic = (input.to_topic as string | undefined)?.trim();
+      if (!key || !toTopic) return "Tell me which slot and which topic.";
+      const result = await moveFact(key, toTopic);
+      return JSON.stringify({ success: result.changed, verified: true, ...result });
+    }
+
+    case "retire_memory_fact": {
+      const key = (input.key as string | undefined)?.trim();
+      if (!key) return "Which slot should stop being current?";
+      const result = await retireSlot(key, (input.reason as string | undefined) ?? "");
+      return JSON.stringify({ success: result.changed, verified: true, ...result });
+    }
+
+    case "compact_memory": {
+      const summary = await compactMemory("tool");
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        read: summary.read,
+        kept: summary.kept,
+        merged: summary.merged,
+        retired: summary.retired,
+        left_alone: summary.skipped,
+        run: summary.runId,
+        note:
+          "Nothing was deleted: merged and retired rows keep their reason. Say what changed in two " +
+          "lines — he can read the run himself.",
       });
     }
 
