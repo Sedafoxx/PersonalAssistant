@@ -257,6 +257,133 @@ export async function moveFact(key: string, toTopic: string): Promise<MoveResult
   return { changed: true, key, from: topic, to: target, note: `"${key}" moved from ${topic} to ${target}` };
 }
 
+// ── THE LAYER BENEATH THE REGISTERS ──────────────────────────────────────────
+//
+// MEASURED 2026-09-30, after the register and the first compaction pass: 112 active slots in food
+// topics, of which 3 are registers (the one home) and 109 are the layer that came before them —
+// `onions = in stock`, `garlic = none left`, `spaghetti = none left`, `beeren = gefroren vorhanden`,
+// and the same items again in English (`canned_tomatoes = not needed`). Two of them contradict the
+// register outright, which is the contradiction the nightly review kept reporting.
+//
+// Compaction cannot merge these, and it is not a bug that it cannot: it groups by KEY, and
+// `onions` is not `zwiebeln`. Recognising that those are the same onion needs meaning, and meaning is
+// what the model is for. So this pass does the part that is mechanical and safe — retire the slots
+// that describe STOCK, since the register is the one home for it — and it deliberately keeps anything
+// that is not stock: `Curry-Kochskill = Anfänger bei Curry` is a skill, `lunch = essen von zuhause` is
+// a habit, and both would be knowledge destroyed by a blanket delete.
+
+const FOOD_TOPIC = /küche|kueche|ernährung|ernaehrung|vorrat|essen|food|pantry|einkauf/i;
+const STOCK_WORD =
+  /\b(in stock|stock|none left|no more|not needed|not stored|vorhanden|aufgebraucht|keine mehr|to buy|gekauft|leftover|rest|im kühlschrank|im schrank|in fridge|gefroren vorhanden|auf der einkaufsliste|einkaufsliste|unbekannt|nicht gespeichert|alle|leer)\b/i;
+const KEEP_WORD =
+  /skill|rezept|recipe|kochskill|mag ich|mag kein|mag nicht|vorliebe|abneigung|gewohnheit|routine|präferenz|preference|allergie|unverträglich|vegan|isst gern|bestes gericht|lieblings|source of truth|regel|prinzip|loop|bereitet|nimmt .{0,20}mit|meal prep|lunch/i;
+// A "to buy" slot is not stock and not knowledge: it belongs on the shopping list, and it is retired
+// with THAT reason so nobody later thinks it was forgotten pantry knowledge.
+const SHOPPING_WORD = /auf der einkaufsliste|auf einkaufsliste|to buy|einkaufsliste/i;
+
+export interface StockSlot {
+  id: string;
+  topic: string;
+  key: string;
+  value: string;
+}
+
+export interface StockCleanupPlan {
+  read: number;
+  retire: (StockSlot & { reason: string })[];
+  /** Slots that LOOK like stock but were kept, with the reason — a cleanup must show its refusals. */
+  keep: (StockSlot & { why: string })[];
+}
+
+/** Does this slot describe what he HAS (rather than a skill, habit or taste)? PURE, so it is testable. */
+export function isStockSlot(key: string, value: string, topic: string): boolean {
+  const blob = `${key} ${value}`;
+  if (!FOOD_TOPIC.test(topic)) return false;
+  if (KEEP_WORD.test(blob)) return false;
+  return STOCK_WORD.test(value);
+}
+
+export async function planStockLayerCleanup(): Promise<StockCleanupPlan> {
+  const [topics, facts] = await Promise.all([getTopics(), getActiveFacts()]);
+  const titleOf = new Map(topics.map((t) => [t.id, t.title]));
+  const retire: StockCleanupPlan["retire"] = [];
+  const keep: StockCleanupPlan["keep"] = [];
+
+  for (const f of facts) {
+    const topic = titleOf.get(f.topic_id) ?? "Other";
+    const slot: StockSlot = { id: f.id, topic, key: f.key, value: f.value };
+    const looksStocky = FOOD_TOPIC.test(topic) && STOCK_WORD.test(f.value);
+    if (!looksStocky) continue;
+
+    const refusal = refusalFor(f.key, f.kind);
+    if (refusal) {
+      keep.push({ ...slot, why: refusal });
+      continue;
+    }
+    if (f.pinned) {
+      keep.push({ ...slot, why: "pinned" });
+      continue;
+    }
+    if (KEEP_WORD.test(`${f.key} ${f.value}`)) {
+      keep.push({ ...slot, why: "not stock: a skill, habit or taste" });
+      continue;
+    }
+    // FOUND BY RUNNING IT (2026-09-30): the first version would have retired `register_prinzip`,
+    // because the rule quotes him saying "Linsen sind alle" and a stock word matched inside a RULE.
+    // A rule is protected wherever it lives — by key shape, and now by what it says too.
+    if (/source of truth|regel|prinzip/i.test(`${f.key} ${f.value}`)) {
+      keep.push({ ...slot, why: "a rule, whatever its key is called" });
+      continue;
+    }
+    retire.push({
+      ...slot,
+      reason: SHOPPING_WORD.test(f.value)
+        ? `belongs on the shopping list, not in memory: "${f.value.slice(0, 60)}" (the list is the home for "to buy")`
+        : `the register is the one home for what he has (registers.ts): this slot described stock as its own fact ("${f.value.slice(0, 60)}")`,
+    });
+  }
+
+  return { read: facts.length, retire, keep };
+}
+
+/**
+ * Apply the stock-layer cleanup, into the same ledger as every other restructure.
+ *
+ * Nothing is deleted: each row is retired with its reason in source_ref, so "this was stock and the
+ * register owns that now" is readable on the row itself, months later.
+ */
+export async function applyStockLayerCleanup(plan: StockCleanupPlan, scope = "stock-layer"): Promise<string> {
+  const db = createServiceClient();
+  const now = new Date().toISOString();
+  const { data: run, error: runErr } = await db
+    .from("memory_compaction_runs")
+    .insert({
+      scope,
+      read_count: plan.read,
+      kept: plan.read - plan.retire.length,
+      merged: 0,
+      retired: plan.retire.length,
+      details: {
+        retired: plan.retire.map((r) => ({ key: r.key, topic: r.topic, value: r.value, reason: r.reason })),
+        kept: plan.keep.map((k) => ({ key: k.key, topic: k.topic, why: k.why })),
+      },
+    })
+    .select("id")
+    .maybeSingle();
+  if (runErr) throw new Error(runErr.message);
+  const runId = (run as { id: string } | null)?.id;
+
+  try {
+    for (const r of plan.retire) await retire(r.id, r.reason);
+    if (runId) await db.from("memory_compaction_runs").update({ finished_at: now }).eq("id", runId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (runId) await db.from("memory_compaction_runs").update({ finished_at: now, error: message }).eq("id", runId);
+    throw err;
+  }
+  return runId ?? "(no run row)";
+}
+
 export interface RetireResult {
   changed: boolean;
   key: string;
