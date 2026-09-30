@@ -112,12 +112,12 @@ async function findSlots(key: string): Promise<{ fact: MemoryFact; topic: string
  */
 const REGISTER_KEYS = new Set(["kuehlschrank", "vorratsschrank", "tiefkuehlfach", "haushalt"]);
 
-function isRegisterSlot(key: string, kind: string): boolean {
+export function isRegisterSlot(key: string, kind: string): boolean {
   return kind === "register" || REGISTER_KEYS.has(key.trim().toLowerCase());
 }
 
 /** Why restructuring must refuse this slot, or null when it may proceed. */
-function refusalFor(key: string, kind: string): string | null {
+export function refusalFor(key: string, kind: string): string | null {
   if (isRegisterSlot(key, kind)) {
     return `"${key}" is a register: edit what he HAS with update_register, not here`;
   }
@@ -219,6 +219,13 @@ export async function moveFact(key: string, toTopic: string): Promise<MoveResult
   const target = toTopic.trim();
   const hits = await findSlots(key);
   if (!hits.length) return { changed: false, key, from: null, to: target, note: `no active slot "${key}"` };
+  // A register (or a rule) is refused BEFORE the duplicate branch. A stray second copy of a register
+  // used to turn the refusal into "merge it first, then move the survivor" — which is exactly how his
+  // fridge register got moved today. The protection has to hold whatever else is true about the key.
+  const refusal = refusalFor(hits[0].fact.key, hits[0].fact.kind);
+  if (refusal) {
+    return { changed: false, key, from: hits[0].topic, to: target, note: refusal };
+  }
   if (hits.length > 1) {
     return {
       changed: false,

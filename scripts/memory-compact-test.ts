@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { createServiceClient } from "../src/lib/supabase";
 import { getActiveFacts, upsertFact, type MemoryFact } from "../src/lib/memory";
 import { applyCompaction, planCompaction } from "../src/lib/memory-compact";
-import { mergeSlots, moveFact, retireSlot } from "../src/lib/memory-structure";
+import { mergeSlots, moveFact, refusalFor, retireSlot } from "../src/lib/memory-structure";
 
 const db = createServiceClient();
 const marker = `compacttest-${Date.now()}`;
@@ -168,18 +168,16 @@ async function main(): Promise<void> {
     moveRegister.changed === false,
     moveRegister.note
   );
-  // And by NAME, not only by kind: the guard must hold even for a row whose kind was lost.
-  await upsertFact({
-    topic: `CompTest ${marker} reg`,
-    key: "vorratsschrank",
-    value: "a slot named like a register but stored as a plain fact",
-    kind: "state",
-  });
-  const byName = await moveFact("vorratsschrank", "Irgendwas");
+  // And by NAME, not only by kind — tested as a PURE predicate, because the honest way to test it with
+  // the real names is to call the guard, not to write rows that collide with his live registers (the
+  // first version planted "vorratsschrank" and hit his real one).
   check(
     "3f. a slot NAMED like a register is protected even when its kind was lost",
-    byName.changed === false && /register/i.test(byName.note),
-    byName.note
+    refusalFor("vorratsschrank", "state") !== null &&
+      refusalFor("kuehlschrank", "state") !== null &&
+      refusalFor("ingwer", "state") === null &&
+      refusalFor("regel_vorrat_register", "state") !== null,
+    `${refusalFor("kuehlschrank", "state")} | ${refusalFor("ingwer", "state")}`
   );
 
   // --- 4. it really does it, and it really records it ----------------------
