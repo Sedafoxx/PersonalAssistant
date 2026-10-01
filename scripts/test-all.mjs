@@ -45,6 +45,7 @@ const TESTS = [
   { file: "claim-check-test.ts", tier: "cheap", what: "a claim with no call behind it is caught, an honest answer is left alone" },
   { file: "atomic-writes-test.ts", tier: "cheap", what: "a plan written in one call (idempotent), one appointment row, rules that stay rules" },
   { file: "registers-test.ts", tier: "cheap", what: "a register is kept current: 'Linsen sind alle' removes a line, nothing accumulates" },
+  { file: "auth-gate-test.ts", tier: "cheap", what: "who gets in: the browser, the NextAuth handshake, the crons, and the one owner" },
   // The eval tier: behaviour on his own sentences. It makes model calls, so it runs in --tier all (and
   // on its own via `npm run eval`), never in the fast loop.
   { file: "eval-run.ts", tier: "eval", what: "behaviour on his own cases: the tool calls made, the state left behind, and how many turns it took" },
