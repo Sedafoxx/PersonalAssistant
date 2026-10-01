@@ -201,6 +201,27 @@ async function main(): Promise<void> {
   // --- cleanup -------------------------------------------------------------
   const ids = all.map((r) => r.id);
   if (ids.length) await db.from("memory_facts").delete().in("id", ids);
+  // --- 4. a register cannot be overwritten by a plain write (2026-10-01) -----
+  //
+  // FOUND IN HIS LIVE STORE: `kuehlschrank` and `vorratsschrank` were ACTIVE as ordinary facts while
+  // the register rows sat superseded — the fridge and the pantry had stopped being registers, the
+  // register block showed only the freezer, and his "ich hab eingekauft …" failed with "nothing to
+  // store". Any other write path (the extractor after a turn, a remember_fact) could take a
+  // register's slot, because a register was protected only by nobody having tried yet.
+  await updateRegister(`${marker}_reg`, { set: ["Kichererbsen", "Linsen"] });
+  const overwrite = await upsertFact({
+    topic: "Küche & Vorräte",
+    key: `${marker}_reg`,
+    value: "a fact about the fridge trying to take the register's slot",
+    kind: "state",
+  });
+  const survived = await getRegister(`${marker}_reg`);
+  check(
+    "4. a plain fact write cannot take a register's slot",
+    overwrite.changed === false && survived?.items.join() === "Kichererbsen,Linsen",
+    `changed=${overwrite.changed}, register still holds ${JSON.stringify(survived?.items ?? null)}`
+  );
+
   console.log("\ncleanup: the marker register and its superseded rows were removed");
 
   console.log(
