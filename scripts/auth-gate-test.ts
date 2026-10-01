@@ -15,6 +15,8 @@
 import { NextRequest } from "next/server";
 import { encode } from "next-auth/jwt";
 import { middleware } from "../src/middleware";
+import { readFileSync, readdirSync } from "fs";
+import { join, relative } from "path";
 
 let passed = 0;
 let failed = 0;
@@ -30,6 +32,18 @@ function request(path: string, init: { cookie?: string; bearer?: string } = {}):
   if (init.cookie) headers.set("cookie", init.cookie);
   if (init.bearer) headers.set("authorization", `Bearer ${init.bearer}`);
   return new NextRequest(new URL(`https://example.test${path}`), { headers });
+}
+
+/** Every .ts/.tsx under a directory, skipping the builds and the dependencies. */
+function listSources(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".next") continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listSources(full));
+    else if (/\.tsx?$/.test(entry.name)) out.push(full);
+  }
+  return out;
 }
 
 async function main(): Promise<void> {
@@ -128,6 +142,44 @@ async function main(): Promise<void> {
     "4b. a signed-in session opens the API and the app",
     ownerApi.status === 200 && ownerPage.status === 200,
     `api ${ownerApi.status}, page ${ownerPage.status}`
+  );
+
+  // --- 5. the login page is a page he can actually SEE ------------------------
+  //
+  // WHY THIS SECTION EXISTS. Every check above passed, and the deployed site said "Application error:
+  // a client-side exception has occurred" the first time he opened it. The login page was a client
+  // component calling useSession(), and this app has no <SessionProvider /> in layout.tsx — so the
+  // hook threw on mount. The page was still a 200, because a status code cannot see a thrown hook.
+  // That is how a gate turns into a blank screen that looks like the deployment is broken.
+  //
+  // So the invariants are asserted directly, in the source, where the mistake was made:
+  const repo = process.cwd();
+  const sources = listSources(join(repo, "src"));
+
+  // The IMPORT is the signal, not the word: both login files explain in their comments why they do not
+  // use useSession, and a scan over raw text is then satisfied by prose instead of by code.
+  const hookImport = /import\s*\{[^}]*\buseSession\b[^}]*\}\s*from/;
+  const hookUsers = sources.filter((f) => hookImport.test(readFileSync(f, "utf8")));
+  check(
+    "5a. nothing IMPORTS useSession — there is no SessionProvider here, so the hook would throw on mount",
+    hookUsers.length === 0,
+    hookUsers.map((f) => relative(repo, f)).join(", ") || "none"
+  );
+
+  const loginSource = readFileSync(join(repo, "src/app/login/page.tsx"), "utf8");
+  check(
+    "5b. the login route asks the SERVER who is signed in, so it cannot throw on mount",
+    loginSource.includes("getServerSession") && !loginSource.includes('"use client"'),
+    loginSource.includes("getServerSession") ? "server component" : "does not call getServerSession"
+  );
+
+  const formSource = readFileSync(join(repo, "src/app/login/LoginForm.tsx"), "utf8");
+  check(
+    "5c. the button he presses lives in the client half, which signs in without a provider",
+    formSource.includes('"use client"') &&
+      formSource.includes("Continue with Google") &&
+      formSource.includes("signIn("),
+    formSource.includes("Continue with Google") ? "button present" : "button missing"
   );
 
   console.log(
