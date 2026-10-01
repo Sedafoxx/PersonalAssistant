@@ -624,6 +624,24 @@ export async function upsertFact(
   // rule differently, the newer words are the truth — so a `regel_…` fact falls through to the
   // normal supersede path instead of being frozen. (Everything else pinned, a diet for instance,
   // stays exactly as strict as before.)
+  // A REGISTER IS NOT OVERWRITABLE BY A PLAIN WRITE (2026-10-01, found in his morning).
+  //
+  // In the live store `kuehlschrank` and `vorratsschrank` were ACTIVE as ordinary facts while the
+  // register rows sat superseded: the fridge and the pantry had quietly stopped being registers, the
+  // register block showed only the freezer, and his "ich hab eingekauft …" failed with "nothing to
+  // store". Any other write path — the memory extractor after a chat turn, a remember_fact — replaced
+  // a register, because a register was protected only by nobody having tried.
+  //
+  // The live row now decides, the same way a standing instruction is decided by its key: a register
+  // stays a register, and a plain write to one is REFUSED rather than obeyed. Registers are edited
+  // with update_register, which passes kind = register and therefore still works.
+  if (live && live.kind === "register" && kind !== "register") {
+    console.log(
+      `  [memory] refused a plain write to the register "${key}": registers are edited with update_register`
+    );
+    return { fact: live as MemoryFact, supersededId: null, changed: false };
+  }
+
   if (live && live.pinned && !isStandingInstruction(key)) {
     const corrected = await relabel(live as MemoryFact, kind);
     return { fact: live as MemoryFact, supersededId: null, changed: corrected };

@@ -18,6 +18,7 @@
 
 import { randomUUID } from "node:crypto";
 import { createServiceClient } from "../src/lib/supabase";
+import { upsertFact } from "../src/lib/memory";
 import {
   applyRegisterEdit,
   formatRegisters,
