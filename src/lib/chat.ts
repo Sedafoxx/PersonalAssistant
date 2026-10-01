@@ -244,6 +244,10 @@ export async function runAssistant(
       const reply = choice.message.content ?? "";
       // A register edit done in code counts as satisfied: the claim check must not flag a sentence
       // that describes something that really happened.
+      // Imported dynamically: this module is on the hot path of every turn, and the check is only
+      // needed when a reply is being finished.
+      const { writeMismatches, writeMismatchInstruction } = await import("./claims");
+      const mismatches = writeMismatches(reply, calls);
       const missing = unsupportedClaims(
         reply,
         calls,
@@ -290,6 +294,50 @@ export async function runAssistant(
             .join(", ")}`,
         });
         return `${reply}\n\n${honestyLine(missing, reply)}`;
+      }
+
+      // THE MIRROR (2026-10-01): a write that HAPPENED, reported as a failure.
+      //
+      // His conversation of 2026-09-30: three `update_register` calls all returned ok — Linsen,
+      // Kichererbsen, Spinat, Beeren, Orangensaft, each in the right place — and the summary said
+      // "Nicht durchgegangen — das Register hat nichts dazugewonnen." Reading that, he repeats himself,
+      // which is the whole frustration this thread exists to remove. It is the same class as a claim
+      // with no call, in the other direction, so it gets the same treatment: one repair round, then an
+      // honest label that says which call DID succeed.
+      if (mismatches.length && !repaired) {
+        repaired = true;
+        console.log(
+          `  [chat] verification: the reply reports a failed write while ${mismatches[0].wrote.join(", ")} succeeded — one repair round`
+        );
+        await recordToolEvent({
+          conversationId: opts.conversationId ?? null,
+          turnId,
+          name: "verification",
+          args: { reported_failed: mismatches.map((m) => m.sentence) },
+          ok: false,
+          error: `the reply reports a failed write, but these calls succeeded: ${mismatches[0].wrote.join(", ")}`,
+        });
+        apiMessages.push({ role: "assistant", content: reply });
+        apiMessages.push({ role: "user", content: writeMismatchInstruction(mismatches) });
+        continue;
+      }
+      if (mismatches.length) {
+        await recordToolEvent({
+          conversationId: opts.conversationId ?? null,
+          turnId,
+          name: "verification",
+          args: { reported_failed: mismatches.map((m) => m.sentence) },
+          ok: false,
+          error: `still reporting a failed write after the repair round: ${mismatches
+            .map((m) => m.sentence)
+            .join(" | ")}`,
+        });
+        const wrote = mismatches[0].wrote.join(", ");
+        return (
+          `${reply}\n\n⚠️ Hinweis: Diese Antwort sagt, es sei nicht durchgegangen — der Aufruf war ` +
+          `aber erfolgreich (${wrote}). Was wirklich passiert ist, steht unter Stats → „What I ` +
+          `actually did“.`
+        );
       }
 
       return reply;

@@ -59,6 +59,7 @@ import {
   type ListKind,
 } from "./lists";
 import { findBadId } from "./ids";
+import { resolveItemIdByTitle } from "./db";
 import { recordToolEvent } from "./tool-events";
 import {
   listUpcomingEvents,
@@ -1430,7 +1431,20 @@ export async function executeTool(
   const started = Date.now();
   const args = loggableArgs(input);
 
-  const bad = findBadId(input);
+  // A TITLE WHERE AN ID BELONGS (2026-10-01, from his morning).
+  //
+  // "das mit den Use Cases ist erledigt, okay?" arrived as `update_item { id: "COMOS-Use-Cases" }`.
+  // The guard refused it — correctly, ids are UUIDs — and the item never moved, so he had to say it
+  // twice. The guard stays (an invented id must never reach the database), but a non-UUID "id" is now
+  // read as a TITLE first: exactly one match resolves, an ambiguous one still refuses.
+  let bad = findBadId(input);
+  if (bad && bad.key === "id") {
+    const resolved = await resolveItemIdByTitle(String(bad.value));
+    if (resolved) {
+      input = { ...input, id: resolved };
+      bad = findBadId(input);
+    }
+  }
   if (bad) {
     const message =
       `"${bad.value}" is not a valid id for "${bad.key}". Ids are UUIDs and only come from a ` +

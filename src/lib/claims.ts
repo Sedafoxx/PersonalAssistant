@@ -160,6 +160,79 @@ export function unsupportedClaims(
   return findClaims(reply).filter((c) => !c.satisfiedBy.some((name) => okNames.has(name)));
 }
 
+// ── THE MIRROR: a write that happened, reported as a failure (2026-10-01) ────
+//
+// The check above catches a CLAIM with no call behind it. His conversation the night before showed the
+// other direction, and it is just as confusing from where he sits:
+//
+//   21:03  three `update_register` calls all returned ok — Linsen, Kichererbsen, Spinat, Beeren,
+//          Orangensaft, each in the right place — and her summary said
+//          "Nicht durchgegangen — das Register hat nichts dazugewonnen."
+//
+// The work was done and the answer said it was not. He then repeated himself, which is the exact
+// frustration this whole thread exists to remove. Nothing was lying: the model read the state wrong
+// after writing it. But "I did it and told you I failed" is indistinguishable from failure for the
+// person reading it, and it costs him the same second attempt.
+
+const WRITE_TOOLS = new Set([
+  "update_register",
+  "create_item",
+  "update_item",
+  "delete_item",
+  "add_day_task",
+  "triage_day_task",
+  "plan_day",
+  "add_to_list",
+  "remove_from_list",
+  "create_calendar_event",
+  "update_calendar_event",
+  "delete_calendar_event",
+  "remember_fact",
+  "forget_fact",
+  "log_streak_day",
+  "save_reflection",
+  "merge_memory_slots",
+  "move_memory_fact",
+  "retire_memory_fact",
+]);
+
+const DENIAL =
+  /\b(nicht durchgegangen|nichts (durchgegangen|geschrieben|gespeichert|geändert|geaendert|dazugewonnen)|hat (nichts|nicht) (geklappt|funktioniert)|keine änderung|keine aenderung|konnte nicht (speichern|schreiben|anlegen|ändern|aendern)|ist nicht angekommen|nicht angelegt|fehlgeschlagen|failed to (save|write|create|update)|nothing was (written|saved|changed)|did ?n[o']t go through)\b/i;
+
+export interface WriteMismatch {
+  /** The denial sentence, for the repair instruction. */
+  sentence: string;
+  /** The tools whose calls SUCCEEDED in that same turn. */
+  wrote: string[];
+}
+
+/**
+ * Sentences that report a failed write in a turn where writes succeeded.
+ *
+ * Deliberately narrow: one successful write plus one negation of writing is a contradiction worth
+ * naming; a reply that merely says "I changed nothing" about something IT was asked not to touch is
+ * not. The caller decides what to do with it — the model gets one chance to fix its own words.
+ */
+export function writeMismatches(reply: string, calls: TurnCall[]): WriteMismatch[] {
+  const wrote = [...new Set(calls.filter((c) => c.ok && WRITE_TOOLS.has(c.name)).map((c) => c.name))];
+  if (!wrote.length) return [];
+  return sentences(reply)
+    .filter((s) => DENIAL.test(s))
+    .map((sentence) => ({ sentence, wrote }));
+}
+
+/** What the model is told to fix a report that contradicts its own successful calls. */
+export function writeMismatchInstruction(mismatches: WriteMismatch[]): string {
+  const list = mismatches.map((m) => `"${m.sentence}"`).join(" | ");
+  return (
+    `STOP — your reply describes a write that FAILED while this same turn's calls SUCCEEDED ` +
+    `(${mismatches[0].wrote.join(", ")}). Both cannot be true. The tool results are the truth: read ` +
+    `them again, then say what actually changed in one sentence — or, if you really did not change ` +
+    `anything, do not blame a call that worked. He has to be able to trust the difference between ` +
+    `"done" and "not done"; saying "not done" about work that landed makes him do it twice.`
+  );
+}
+
 /** What the model is told before its one repair round. */
 export function repairInstruction(missing: Claim[]): string {
   const list = missing.map((c) => `"${c.word}" (${c.kind})`).join(", ");

@@ -492,6 +492,40 @@ export async function getItemSummary(id: string): Promise<{
   }
 }
 
+/**
+ * The id of the item whose title matches, or null when none match or several do (2026-10-01).
+ *
+ * WHY: he wrote "das mit den Use Cases ist erledigt, okay?" and the call reached the guard as
+ * `update_item { id: "COMOS-Use-Cases" }`. The guard refused it — correctly, ids are UUIDs — and the
+ * item never moved, so he had to say it a second time, which is the frustration this whole thread is
+ * about. A title is how he refers to things; resolving it is the app's job, not his.
+ *
+ * Deliberately conservative: EXACTLY ONE match resolves, an exact title beats a partial one, and
+ * anything ambiguous returns null so the guard keeps refusing and the model has to look it up.
+ */
+export async function resolveItemIdByTitle(title: string): Promise<string | null> {
+  const clean = title.trim();
+  if (clean.length < 3) return null;
+  try {
+    const db = createServiceClient();
+    const { data, error } = await db
+      .from("items")
+      .select("id,title")
+      .ilike("title", `%${clean}%`)
+      .neq("status", "archived")
+      .limit(5);
+    if (error) return null;
+    const rows = (data ?? []) as { id: string; title: string }[];
+    if (!rows.length) return null;
+    const exact = rows.filter((r) => r.title.trim().toLowerCase() === clean.toLowerCase());
+    if (exact.length === 1) return exact[0].id;
+    return rows.length === 1 ? rows[0].id : null;
+  } catch {
+    // A resolution failure must never break the refusal path it is helping.
+    return null;
+  }
+}
+
 export async function deleteItem(id: string): Promise<void> {
   const db = createServiceClient();
   const { error } = await db.from("items").delete().eq("id", id);
