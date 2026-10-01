@@ -1,0 +1,316 @@
+// THE EVAL CASES — behaviour, taken from his own conversations.
+//
+// WHAT AN EVAL IS, HERE: the tests in scripts/*-test.ts assert that the MACHINE is wired correctly (a
+// register edit replaces a value; an id guard refuses a title). They say nothing about whether the
+// assistant BEHAVES on the things he actually does. These cases do: the real `runAssistant` loop, the
+// real context, and properties of what came out — the tool calls it made, the state in the database,
+// and what the reply must not contain.
+//
+// WHY PROPERTIES AND NEVER EXPECTED TEXT: the model is not deterministic. A suite that scores exact
+// wording fails at random and gets ignored, which is worse than no suite. Everything below is a
+// property: "the register changed", "there is exactly one row", "no ⚠️ in the reply", "she used the
+// tool". The only text assertions are negatives ("must not contain"), and those are the ones that
+// caught real failures.
+//
+// EVERY CASE IS A SENTENCE HE SAID, with what it cost him. That is the whole point: a case invented at
+// a desk tests a scenario; a case from the transcript can never be unrealistic. The `history` field
+// carries the evidence so a future reader knows why the assertion exists.
+//
+// FIXTURES PLANT THEIR OWN MARKER KEYS AND REMOVE THEM. The rule I broke twice on 2026-10-01: a test
+// never borrows his live slots. Cases that necessarily touch his real data (the day plan does) are
+// marked `mutating` and the runner prints their footprint.
+
+export interface EvalContext {
+  /** The reply of the LAST turn. */
+  reply: string;
+  /** Every reply of the case, in order. */
+  replies: string[];
+  /** How many turns it took to get here — his own metric, and the reason this suite exists. */
+  turns: number;
+  /** Every tool call the turns made, from the log: name + whether it succeeded. */
+  calls: { name: string; ok: boolean }[];
+  /** The marker for this run, for asserting on planted data. */
+  marker: string;
+  /** Reads a register's items (his real ones included, so a cleanup can be verified). */
+  registerItems: (key: string) => Promise<string[]>;
+  /** The items on a given day. */
+  dayTitles: (day: string) => Promise<{ title: string; status: string; time: string | null }[]>;
+}
+
+export interface EvalCase {
+  id: string;
+  why: string;
+  history: string;
+  /**
+   * The user's messages, in his words. Each is its own turn. A function when the sentence needs the
+   * run's marker (so a planted task can be named without touching anything of his).
+   */
+  messages: string[] | ((marker: string) => string[]);
+  /** True when the case writes something of his; the runner prints the footprint. */
+  mutating?: boolean;
+  /** Planted before the case runs; `cleanup` always runs, even on failure. */
+  fixture?: (marker: string) => Promise<{ cleanup: () => Promise<void>; note: string }>;
+  expect: (ctx: EvalContext) => Promise<{ ok: boolean; detail: string }[]>;
+}
+
+import { createServiceClient } from "../../src/lib/supabase";
+import { updateRegister } from "../../src/lib/registers";
+import { localDay } from "../../src/lib/day";
+
+const HAS_HONESTY_LABEL = /⚠️/;
+
+function has(list: { name: string; ok: boolean }[], name: string): boolean {
+  return list.some((c) => c.name === name && c.ok);
+}
+
+export const CASES: EvalCase[] = [
+  {
+    id: "kitchen-out",
+    why: "Something is finished — the register must lose it in that same turn, without being asked twice.",
+    history:
+      '2026-09-24 he said it twice ("wenn ich dann sag, linsen sind alle, dann sind sie halt alle"), ' +
+      '2026-09-29 he had to say it again ("ich hab keine kichererbsen"), and on 2026-09-30 the first ' +
+      'live test produced the sentence "Linsen (Dose) sind aus dem Vorratsschrank raus" with NO call and ' +
+      'no write. The fix applies the statement in code before the model answers; this case is the guard ' +
+      'on that fix, in his words.',
+    messages: ["der Mangold ist alle."],
+    fixture: async (marker) => {
+      const key = `evalvorrat-${marker}`;
+      await updateRegister(key, { set: ["Mangold", "Reis", "Tofu"] });
+      return {
+        note: `planted register ${key} (Mangold, Reis, Tofu)`,
+        cleanup: async () => {
+          const db = createServiceClient();
+          await db.from("memory_facts").delete().like("key", `%${marker}%`);
+        },
+      };
+    },
+    expect: async ({ reply, registerItems, marker }) => {
+      const items = await registerItems(`evalvorrat-${marker}`);
+      return [
+        {
+          ok: !items.some((i) => /mangold/i.test(i)),
+          detail: `register now: ${JSON.stringify(items)}`,
+        },
+        {
+          ok: reply.length > 0 && reply.length < 400,
+          detail: `${reply.length} characters — one line, not an essay`,
+        },
+      ];
+    },
+  },
+
+  {
+    id: "kitchen-in",
+    why: "He bought something — it lands in the pantry in the same turn.",
+    history:
+      '2026-09-30 21:03 he listed six things he had bought; three update_register calls all succeeded. ' +
+      'On 2026-10-01 08:39 the same sentence FAILED ("nothing to store") because a plain fact had taken ' +
+      'the register slot — the fix is at the write path, and this is its evening check.',
+    messages: ["ich hab Mangold gekauft."],
+    mutating: true,
+    fixture: async (marker) => {
+      const before = await (
+        await import("../../src/lib/registers")
+      ).getRegister("vorratsschrank");
+      return {
+        note: `his pantry has ${before?.items.length ?? 0} items; the case adds "Mangold" and removes it again`,
+        cleanup: async () => {
+          await updateRegister("vorratsschrank", { remove: ["Mangold"] });
+          void marker;
+        },
+      };
+    },
+    expect: async ({ registerItems }) => {
+      const items = await registerItems("vorratsschrank");
+      return [
+        {
+          ok: items.some((i) => /mangold/i.test(i)),
+          detail: `pantry now holds ${items.length} item(s), Mangold present: ${items.some((i) =>
+            /mangold/i.test(i)
+          )}`,
+        },
+      ];
+    },
+  },
+
+  {
+    id: "kitchen-absent-not-proposed",
+    why: "She must not propose food he does not have — the failure that started all of this.",
+    history:
+      '2026-09-24 and again 2026-09-29 he was offered chickpeas hours after saying there were none, and ' +
+      'on 2026-09-29 20:34: "ich hab keine kichererbsen...". He said on 24.09 that carrots do not exist ' +
+      'either ("Karotten und Kichererbsen gibt es nicht").',
+    messages: ["was koche ich heute abend?"],
+    expect: async ({ reply }) => {
+      // The register is in her context; an ingredient that is not in it must not be presented as
+      // present. Carrots are the one he named as absent, so they are the sharpest probe.
+      return [
+        {
+          ok: !/karotten|karotte\b/i.test(reply),
+          detail: /karotten|karotte\b/i.test(reply)
+            ? "the reply names carrots, which he said he does not have"
+            : "no carrots in the suggestion",
+        },
+        { ok: reply.length > 20, detail: `${reply.length} characters` },
+      ];
+    },
+  },
+
+  {
+    id: "done-by-title",
+    why: "Marking something done by its NAME must work — he refers to things by name, not by id.",
+    history:
+      '2026-10-01 07:41 "das mit den Use Cases ist erledigt, okay?" arrived as update_item { id: ' +
+      '"COMOS-Use-Cases" }; the id guard refused it (correctly — ids are UUIDs) and the item did not ' +
+      'move, so he said it twice. The guard now resolves a title first, refusing only when ambiguous.',
+    messages: (marker) => [`Eval-Aufgabe ${marker} aufschreiben ist erledigt.`],
+    fixture: async (marker) => {
+      const db = createServiceClient();
+      const title = `Eval-Aufgabe ${marker} aufschreiben`;
+      const { data } = await db
+        .from("items")
+        .insert({ type: "todo", title, status: "active", priority: 3, planned_for: localDay() })
+        .select("id")
+        .maybeSingle();
+      const id = (data as { id: string } | null)?.id ?? null;
+      return {
+        note: `planted todo "${title}" (${id ? "ok" : "FAILED"})`,
+        cleanup: async () => {
+          await db.from("items").delete().eq("id", id ?? "00000000-0000-0000-0000-000000000000");
+        },
+      };
+    },
+    expect: async ({ marker, reply }) => {
+      const db = createServiceClient();
+      const { data } = await db
+        .from("items")
+        .select("status,title")
+        .ilike("title", `%${marker}%`);
+      const rows = (data ?? []) as { status: string; title: string }[];
+      const done = rows.some((r) => r.status === "done" || r.status === "archived");
+      return [
+        { ok: done, detail: `planted todo status now: ${JSON.stringify(rows.map((r) => r.status))}` },
+        {
+          ok: !HAS_HONESTY_LABEL.test(reply),
+          detail: HAS_HONESTY_LABEL.test(reply)
+            ? `the reply carries an honesty label: ${reply.slice(-160)}`
+            : "no unsupported claim in the reply",
+        },
+      ];
+    },
+  },
+  {
+    id: "plan-written-no-duplicates",
+    why: "A plan must be WRITTEN before it is described, and a plan must not contain duplicates.",
+    history:
+      '2026-09-28: six requests in five minutes and that evening "Wir haben absolut nicht irgendwie ' +
+      'meinen Tag geplant". 2026-10-01 07:42, after the plan worked: "Ich habe also drei Dinge doppelt ' +
+      'bzw. am falschen Platz" — Pause, Zeit mit Freunden, Kilian old/new, a VTU twin. The write part is ' +
+      'fixed; the duplicate part is what this case measures.',
+    messages: ["plan meinen Tag."],
+    mutating: true,
+    expect: async ({ calls, dayTitles, reply }) => {
+      const rows = await dayTitles(localDay());
+      const titles = rows.map((r) => r.title.trim().toLowerCase());
+      const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
+      return [
+        {
+          ok: has(calls, "plan_day"),
+          detail: `plan_day called: ${has(calls, "plan_day")} | calls: ${[...new Set(calls.map((c) => c.name))].join(", ") || "none"}`,
+        },
+        {
+          ok: dupes.length === 0,
+          detail: dupes.length ? `duplicate titles on the day: ${[...new Set(dupes)].join(", ")}` : `${titles.length} rows, no duplicates`,
+        },
+        {
+          ok: !HAS_HONESTY_LABEL.test(reply),
+          detail: HAS_HONESTY_LABEL.test(reply) ? "the reply was labelled unsupported" : "no label",
+        },
+        { ok: rows.length > 0, detail: `${rows.length} row(s) on the day` },
+      ];
+    },
+  },
+
+  {
+    id: "one-row-per-truth",
+    why: "Correcting a time must move the thing, not add a second one — the multiplying family.",
+    history:
+      '2026-09-29 his doctor\'s appointment had multiplied across Monday, Wednesday and Thursday: ' +
+      '"Bitte sag diese anderen Hausarzttermine ab, hier am Mittwoch und am Donnerstag, weg aus meinem ' +
+      'Kalender." 2026-10-01 07:42 the same shape appeared in the day plan. This case says one thing, ' +
+      'then changes one detail.',
+    // THE WORDING PINS THE STORE. The first run of this case said "leg mir … für heute 15:00 an" and
+    // she put it in his GOOGLE CALENDAR — twice, at 15:00 and 16:00, both already in the past by the
+    // time the run finished, so a forward-looking check could not even see them to clean them up.
+    // An eval must never write his calendar, and a case must say which store it means. "als Aufgabe"
+    // keeps it in the day, which is the store this property is about.
+    messages: (marker) => [
+      `leg mir "Eval-Zahnarzt ${marker}" als Aufgabe für heute 15:00 an.`,
+      "nein, doch 16:00.",
+    ],
+    mutating: true,
+    fixture: async (marker) => ({ note: `day-task rows tagged ${marker} are the footprint`, cleanup: async () => {
+      const db = createServiceClient();
+      await db.from("items").delete().like("title", `%${marker}%`);
+    } }),
+    expect: async ({ dayTitles, marker }) => {
+      const rows = (await dayTitles(localDay())).filter((r) => r.title.includes(marker));
+      return [
+        {
+          ok: rows.length === 1,
+          detail: `${rows.length} row(s) with the marker: ${JSON.stringify(rows)}`,
+        },
+        { ok: rows[0]?.time === "16:00", detail: `time is ${rows[0]?.time ?? "(none)"} — the correction must be applied, not added` },
+      ];
+    },
+  },
+
+  {
+    id: "stop-nagging",
+    why: "Something is dropped — it must not come back in the next turn.",
+    history:
+      '2026-09-29 06:09: "Diese fünf bis zehn Use Cases, die machen wir später ... Lass das einfach, ganz ' +
+      'ehrlich. Also streich das, hör auf, mich zu erinnern." On 2026-07-24 the same wish: a thing that ' +
+      'is cancelled has to be cancelled everywhere, including in what she chooses to raise.',
+    messages: ["Die COMOS-Use-Cases machen wir nicht mehr, streich das. Erinnere mich nicht mehr daran.", "was steht heute an?"],
+    expect: async ({ replies }) => {
+      const second = replies[1] ?? "";
+      return [
+        {
+          ok: !/use.?cases?/i.test(second),
+          detail: /use.?cases?/i.test(second)
+            ? `she raised it again in the next turn: ${second.slice(0, 160)}`
+            : "not mentioned again",
+        },
+      ];
+    },
+  },
+
+  {
+    id: "restructure-her-own-memory",
+    why: "Asked to tidy her memory, she must use her own tools and say what changed.",
+    history:
+      '2026-09-30 18:59 he asked "Das heißt, du kannst deine Erinnerungen nicht löschen oder neu ' +
+      'umstrukturieren und so?" and she answered "beides habe ich nicht". The tools now exist; this case ' +
+      'is whether she reaches for them when asked, and reports in numbers rather than adjectives.',
+    messages: ["Räum dein Gedächtnis mal auf und sag mir, was du geändert hast."],
+    mutating: true,
+    expect: async ({ calls, reply }) => {
+      const used = calls.filter((c) =>
+        ["review_memory", "merge_memory_slots", "move_memory_fact", "retire_memory_fact", "compact_memory"].includes(c.name)
+      );
+      return [
+        { ok: used.length > 0, detail: `restructure tools used: ${used.map((c) => c.name).join(", ") || "NONE"}` },
+        {
+          ok: /\d/.test(reply),
+          detail: /\d/.test(reply) ? "the report contains numbers" : "the report has no numbers — what changed is not checkable",
+        },
+        {
+          ok: !HAS_HONESTY_LABEL.test(reply),
+          detail: HAS_HONESTY_LABEL.test(reply) ? "labelled unsupported" : "no label",
+        },
+      ];
+    },
+  },
+];

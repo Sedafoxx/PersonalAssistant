@@ -41,6 +41,8 @@
     "memory:compact": "node --env-file=.env.local --import tsx scripts/memory-compact.ts",
     "memory:compact:test": "node --env-file=.env.local --import tsx scripts/memory-compact-test.ts",
     "memory:stock-layer": "node --env-file=.env.local --import tsx scripts/retire-stock-layer.ts",
+    "eval": "node --env-file=.env.local --import tsx scripts/eval-run.ts",
+    "eval:baseline": "node --env-file=.env.local --import tsx scripts/eval-run.ts --baseline",
     "backup:alarm:test": "node --env-file=.env.local --import tsx scripts/backup-alarm-test.ts",
     "suggestions:resolve": "node --env-file=.env.local --import tsx scripts/resolve-suggestion.ts",
     "feed:retire": "node --env-file=.env.local --import tsx scripts/retire-feed-interest.ts",

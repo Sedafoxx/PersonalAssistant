@@ -1,0 +1,32 @@
+{
+  "ranAt": "2026-10-01T17:59:53.410Z",
+  "passed": 1,
+  "total": 1,
+  "turns": 2,
+  "results": [
+    {
+      "id": "one-row-per-truth",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-578479\",\"status\":\"active\",\"time\":\"16:00\"}]"
+        },
+        {
+          "ok": true,
+          "detail": "time is 16:00 — the correction must be applied, not added"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "add_day_task",
+        "search_items",
+        "list_items",
+        "update_item"
+      ],
+      "ms": 14824,
+      "mutating": true,
+      "got": "Umgestellt — \"Eval-Zahnarzt one-row-per-truth-578479\" steht jetzt auf 16:00 (1.10.)."
+    }
+  ]
+}
