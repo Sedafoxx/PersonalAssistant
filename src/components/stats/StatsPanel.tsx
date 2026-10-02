@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { STAT_KEYS, type StatKey } from "@/lib/stats";
+import type { LifeKpis } from "@/lib/kpi-rules";
 import { MemoryPanel } from "@/components/memory/MemoryPanel";
 import { ToolLogPanel } from "@/components/tools/ToolLogPanel";
+import { LifeVerdict } from "@/components/stats/LifeVerdict";
 
 // The Stats tab: milestones CRUD per active goal plus a hand-rolled metrics
 // dashboard (SVG / CSS only — no chart dependency). One call to
@@ -70,6 +72,11 @@ interface Overview {
   mood: { day: string; mood: number | null }[];
   today: { planned: number; done: number };
   movementToday: DayMovement;
+  /**
+   * The life board (lib/kpis.ts): consistency per life dimension, the one goal that went quiet, and
+   * planned-vs-done split by origin. Optional because the API sources it best-effort.
+   */
+  kpis?: LifeKpis | null;
   // Today's wins — the summary the Coach tab used to render. Optional in the
   // type on purpose: the card renders from whatever the API managed to gather.
   wins?: {
@@ -179,6 +186,10 @@ export function StatsPanel() {
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
       <div className="px-4 py-4 pb-16 max-w-xl mx-auto space-y-4">
+        {/* THE VERDICT FIRST. Everything below this is detail — and the detail was already here, which is
+            why the tab felt like a drawer: numbers without an opinion. */}
+        <LifeVerdict kpis={data.kpis} />
+
         {/* Level + XP */}
         <section className="dg-panel p-4">
           <div className="flex items-center justify-between mb-2">

@@ -10,6 +10,7 @@ import {
 } from "@/lib/milestones";
 import { getTaskTrend, getDayMetrics, getMovementToday, localDay } from "@/lib/day";
 import { getMoodHistory, getDailyWins } from "@/lib/coach";
+import { getLifeKpis } from "@/lib/kpis";
 
 export const dynamic = "force-dynamic";
 
@@ -95,8 +96,12 @@ export async function GET() {
     // card lived there) — the Stats tab is where it belongs. Best-effort, and
     // null-safe all the way down: a missing reflection must not blank the page.
     const wins = await getDailyWins().catch(() => null);
+    // The life board: per-dimension consistency, the one goal that went quiet, and planned-vs-done split
+    // by who planned it. Best-effort like every other source, so a missing table cannot blank the tab.
+    const kpis = await getLifeKpis().catch(() => null);
 
     return NextResponse.json({
+      kpis,
       life: {
         ...life,
         totalXp: num(life.totalXp),

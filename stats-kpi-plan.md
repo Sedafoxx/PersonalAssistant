@@ -191,3 +191,46 @@ Four rules, each earned from a failure mode:
    KPIs, not a separate board.
 5. **XP: demote or delete.** My recommendation is demote: coins already pay for things, but XP is the
    long-horizon number and deleting a scoreboard people like is a bad trade for tidiness.
+
+---
+
+# Rev 3 — decisions taken, and what the data changed (2026-10-02, evening)
+
+He answered the interview. Three of his answers changed the design, and one measurement changed my mind.
+
+**1. The lens is consistency.** *"judge the streak, focus on consistency always."* So every dimension's
+lead number is **days it happened out of days possible**, never a score, level or percentage of a target.
+This settles the reading question too: the streak of days (20/30), not the depth (avg 1.45 pages, max 10) —
+a run of one-page days beats one heroic ten-page day, which is what the ledger already stores.
+
+**2. Work is DISABLED, not guessed.** *"the kpi i need to figure out. it is my next milestone here. you can
+maybe disable the work stat for now."* So `Arbeit & Wirkung` renders as **not defined** with his own reason
+on it and its next dated milestone (2026-10-09) beside it — no invented number. Money stays out of the
+working set until he decides, but the "no data" mechanism exists so it can be added as a named gap later.
+
+**3. The one call-out names a GOAL, not a department.** This came from a *failing test*, not a preference:
+with a department-level check, "Morgens Sport machen" collapsing from 21 straight days to one was invisible
+while "Gesund essen" was still going — the department read "on track" while a habit died. "Gesundheit is
+slipping" is also too vague to act on tonight. `Morgens Sport machen: 1/7 after 21/28` is not.
+
+**4. The state family is reported as measured, not assumed.** Mood lives in `coach_checkins`, *not* in the
+reflections (which have no mood column at all), and there are 16 readings in 28 days — enough to be an
+instrument, barely. `energy` is dead (1 reading in 60 days) so it is dropped rather than asked for again.
+The board says `n von 28 Tagen erfasst` and refuses to draw a line when there are too few readings, because
+a confident line through four points is the same class of lie as a percentage of nothing.
+
+**5. The denominator was never 44%.** The board splits generated habit todos from his own plans (22 of 30
+generated in 28 days — the app's litter, not his week). His real 28-day execution rate is **108/125 = 86%**,
+with the last two days genuinely weak (45% and 44%) — a real recent dip inside a strong month, which is a
+different and more useful statement than the one I first made. This is also the split surfaced in the UI.
+
+**6. Days, not rows — the number that moved the most.** His habit streaks looked like 29/30 days; they are
+**16 distinct days**, because task, checklist and manual entries all write the same day. My earlier probe
+counted rows and called them days. Consistency is days, and it is roughly half of what the row count
+suggested. Found only because the board's number disagreed with the probe's.
+
+**What is built and live in this step:** `src/lib/kpi-rules.ts` (all rules, imports nothing, 29 assertions
+in `npm run kpis:test`), `src/lib/kpis.ts` (the only half allowed to read the database),
+`src/components/stats/LifeVerdict.tsx` (band 1), served by `/api/stats/overview`. Nothing below it was
+removed yet — band 2 and 3 (per-dimension detail, and the collapsed record with XP demoted, milestone CRUD
+moved to Goals, mood kept) are the next step, along with `0043` for the KPIs that need recording.

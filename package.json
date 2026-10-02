@@ -38,6 +38,7 @@
     "log:clean": "node --env-file=.env.local --import tsx scripts/tool-log-clean.ts",
     "registers:seed": "node --env-file=.env.local --import tsx scripts/seed-registers.ts",
     "registers:test": "node --env-file=.env.local --import tsx scripts/registers-test.ts",
+    "kpis:test": "node --import tsx scripts/kpis-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",
