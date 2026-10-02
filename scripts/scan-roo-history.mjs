@@ -2,16 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 // scan-roo-history.mjs [tasksDir]
-// Reports, for every Zoo/Roo-Code task, whether its api_conversation_history.json has an
-// assistant tool_use with no matching tool_result (which makes DeepSeek 400 forever) or
-// duplicated tool_results. Broken tasks are printed first.
-//
-// With no argument it uses the default Zoo Code task store, so it can be run as
-//   npm run zoo:doctor
-//
-// NOTE: the task you are currently chatting in always looks broken to this scanner — the
-// extension writes the assistant message before its tool results, so a mid-turn file has
-// unpaired calls. Only frozen tasks matter.
+// Audits every Zoo/Roo-Code task. DeepSeek's tool protocol is POSITIONAL: for every
+// assistant message carrying tool_calls, the NEXT message must be a tool-result message
+// answering each of those ids. Four faults all produce a 400, and only the first is
+// visible by counting:
+//   unpaired   a call with no result anywhere
+//   misplaced  results exist but do not immediately follow their call
+//   orphan     a result whose call is absent
+//   duplicated a result id appearing twice
+// Run as `npm run zoo:doctor`.
 const DEFAULT_DIR = path.join(
   process.env.APPDATA ?? path.join(process.env.HOME ?? "", "AppData", "Roaming"),
   "Code",
@@ -29,6 +28,14 @@ if (!fs.existsSync(dir)) {
 console.log(`task store: ${dir}\n`);
 
 const contentOf = (m) => (Array.isArray(m?.content) ? m.content : []);
+const resultIdsOf = (m) =>
+  contentOf(m)
+    .filter((b) => b?.type === "tool_result" && b.tool_use_id)
+    .map((b) => b.tool_use_id);
+const useIdsOf = (m) =>
+  contentOf(m)
+    .filter((b) => b?.type === "tool_use" && b.id)
+    .map((b) => b.id);
 
 function analyze(h) {
   const uses = [];
@@ -40,13 +47,29 @@ function analyze(h) {
   });
   const counts = new Map();
   for (const m of h) {
-    for (const b of contentOf(m)) {
-      if (b?.type === "tool_result" && b.tool_use_id)
-        counts.set(b.tool_use_id, (counts.get(b.tool_use_id) ?? 0) + 1);
-    }
+    for (const id of resultIdsOf(m)) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
+  const allUses = new Set(uses.map((u) => u.id));
+
+  const misplaced = [];
+  h.forEach((m, i) => {
+    if (m?.role !== "assistant") return;
+    const ids = useIdsOf(m);
+    if (!ids.length) return;
+    const answered = new Set(resultIdsOf(h[i + 1]));
+    const missing = ids.filter((id) => !answered.has(id));
+    if (missing.length) misplaced.push({ msg: i, missing });
+  });
+
+  const orphans = [];
+  h.forEach((m, i) => {
+    for (const id of resultIdsOf(m)) if (!allUses.has(id)) orphans.push({ msg: i, id });
+  });
+
   return {
     uses,
+    misplaced,
+    orphans,
     unpaired: uses.filter((u) => !counts.has(u.id)),
     dupes: [...counts.entries()].filter(([, n]) => n > 1),
   };
@@ -72,11 +95,21 @@ for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
   if (!d.isDirectory()) continue;
   const file = path.join(dir, d.name, "api_conversation_history.json");
   if (!fs.existsSync(file)) {
-    rows.push({ id: d.name, mb: 0, msgs: 0, unpaired: 0, dupes: 0, first: "no api history" });
+    rows.push({
+      id: d.name,
+      mb: 0,
+      msgs: 0,
+      unpaired: 0,
+      misplaced: 0,
+      orphans: 0,
+      dupes: 0,
+      first: "no api history",
+    });
     continue;
   }
-  const mb = fs.statSync(file).size / 1048576;
-  const ageMin = (Date.now() - fs.statSync(file).mtimeMs) / 60000;
+  const stat = fs.statSync(file);
+  const mb = stat.size / 1048576;
+  const ageMin = (Date.now() - stat.mtimeMs) / 60000;
   try {
     const h = JSON.parse(fs.readFileSync(file, "utf8"));
     const a = analyze(h);
@@ -86,9 +119,11 @@ for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
       ageMin,
       msgs: h.length,
       unpaired: a.unpaired.length,
+      misplaced: a.misplaced.length,
+      orphans: a.orphans.length,
       dupes: a.dupes.length,
       first: firstText(h),
-      sample: a.unpaired.slice(0, 3),
+      sample: [...a.unpaired.map((u) => `unpaired #${u.msg} ${u.id}`), ...a.misplaced.slice(0, 2).map((m) => `misplaced #${m.msg} missing ${m.missing[0]}`)],
     });
   } catch (e) {
     rows.push({
@@ -97,24 +132,32 @@ for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
       ageMin,
       msgs: -1,
       unpaired: 999,
+      misplaced: 0,
+      orphans: 0,
       dupes: 0,
       first: `PARSE ERROR: ${e.message}`,
     });
   }
 }
 
-rows.sort((x, y) => y.unpaired - x.unpaired || y.dupes - x.dupes || y.mb - x.mb);
+const badness = (r) => r.unpaired + r.misplaced + r.orphans + r.dupes;
+rows.sort((x, y) => badness(y) - badness(x) || y.mb - x.mb);
 
 let broken = 0;
 for (const r of rows) {
-  const flag = r.unpaired > 0 ? "*** BROKEN" : r.dupes > 0 ? "  dupes  " : "    ok   ";
-  if (r.unpaired > 0) broken++;
-  const age = r.ageMin !== undefined ? `  written ${r.ageMin < 60 ? `${Math.round(r.ageMin)}min` : `${(r.ageMin / 60).toFixed(1)}h`} ago` : "";
+  const bad = r.unpaired + r.misplaced + r.orphans > 0;
+  if (bad) broken++;
+  const flag = bad ? "*** BROKEN" : r.dupes > 0 ? "  dupes  " : "    ok   ";
+  const age =
+    r.ageMin !== undefined
+      ? `  written ${r.ageMin < 60 ? `${Math.round(r.ageMin)}min` : `${(r.ageMin / 60).toFixed(1)}h`} ago`
+      : "";
   console.log(
-    `${flag}  ${r.id.slice(0, 8)}  ${r.mb.toFixed(1).padStart(7)}MB  ${String(r.msgs).padStart(6)} msgs  unpaired=${r.unpaired} dupes=${r.dupes}${age}`
+    `${flag}  ${r.id.slice(0, 8)}  ${r.mb.toFixed(1).padStart(7)}MB  ${String(r.msgs).padStart(6)} msgs  ` +
+      `unpaired=${r.unpaired} misplaced=${r.misplaced} orphans=${r.orphans} dupes=${r.dupes}${age}`
   );
   if (r.first) console.log(`            "${r.first}"`);
-  for (const s of r.sample ?? []) console.log(`            -> msg #${s.msg}  ${s.id}  (${s.name})`);
+  for (const s of r.sample ?? []) console.log(`            -> ${s}`);
 }
 console.log(`\n${rows.length} tasks scanned, ${broken} broken.`);
 console.log("A task written in the last few minutes is the one you are chatting in — ignore it.");

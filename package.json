@@ -66,6 +66,7 @@
     "zoo:doctor": "node scripts/scan-roo-history.mjs",
     "zoo:heal": "node scripts/heal-all-roo-history.mjs",
     "zoo:watch": "node scripts/watch-roo-history.mjs",
+    "zoo:export": "node scripts/export-roo-task.mjs",
     "ask:deploy": "npm run ask:prepare && ask deploy",
     "coach:test": "node --env-file=.env.local --import tsx scripts/coach-test.ts",
     "feed:test": "node --env-file=.env.local --import tsx scripts/feed-test.ts",
