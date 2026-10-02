@@ -40,6 +40,8 @@
     "registers:test": "node --env-file=.env.local --import tsx scripts/registers-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
+    "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",
+    "rewards:probe": "node --env-file=.env.local scripts/_probe-earnings.mjs",
     "memory:compact": "node --env-file=.env.local --import tsx scripts/memory-compact.ts",
     "memory:compact:test": "node --env-file=.env.local --import tsx scripts/memory-compact-test.ts",
     "memory:stock-layer": "node --env-file=.env.local --import tsx scripts/retire-stock-layer.ts",

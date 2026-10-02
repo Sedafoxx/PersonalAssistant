@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { compactMemory } from "@/lib/memory-compact";
+import { awardCoins } from "@/lib/rewards";
 import { latestReview, runNightlyReview } from "@/lib/review";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,17 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       compaction = { error: (err as Error).message };
     }
-    return NextResponse.json({ review, compaction });
+    // AND THE ROOM GETS PAID. The reward payout belongs to the same night: it is the other thing that
+    // reads the day's achievements, and running it here means his balance is already right when he
+    // opens the tab in the morning. It is idempotent by construction (the ledger's unique index on
+    // kind+source_ref), so a night that pays nothing is a night with nothing new — not a failure.
+    let coins: unknown = null;
+    try {
+      coins = await awardCoins();
+    } catch (err) {
+      coins = { error: (err as Error).message };
+    }
+    return NextResponse.json({ review, compaction, coins });
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

@@ -6,6 +6,7 @@ import { ListsPanel } from "@/components/lists/ListsPanel";
 import { TodayPanel } from "@/components/today/TodayPanel";
 import { FeedPanel, prefetchFeed } from "@/components/feed/FeedPanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
+import { RewardsPanel } from "@/components/rewards/RewardsPanel";
 import { ItemsSidebar } from "@/components/sidebar/ItemsSidebar";
 import { setupNotifications } from "@/lib/notifications";
 
@@ -20,9 +21,14 @@ import { setupNotifications } from "@/lib/notifications";
 // had become a second, staler door onto the same brain. What did NOT belong to
 // the conversation — the notebook of facts, and the ability to correct it — moved
 // to the Stats tab (see MemoryPanel), which is the record, not the coaching.
-type Tab = "chat" | "today" | "feed" | "lists" | "stats";
+//
+// The Rewards tab is the one screen that is not about getting things done: it is where the things
+// that ARE done turn into a room. Coins come from the achievement record that already existed
+// (finished tasks, habit days, milestones, goals) — see src/lib/rewards.ts for the rates and why
+// they are what they are.
+type Tab = "chat" | "today" | "feed" | "lists" | "rewards" | "stats";
 
-const TABS: Tab[] = ["chat", "today", "feed", "lists", "stats"];
+const TABS: Tab[] = ["chat", "today", "feed", "lists", "rewards", "stats"];
 
 export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -146,6 +152,8 @@ export default function Home() {
             <FeedPanel />
           ) : tab === "lists" ? (
             <ListsPanel refreshKey={refreshKey} />
+          ) : tab === "rewards" ? (
+            <RewardsPanel />
           ) : (
             <StatsPanel />
           )}
