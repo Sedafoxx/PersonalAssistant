@@ -190,8 +190,15 @@ export function TodayPanel({
     await fetchDay();
   }
 
+  // REMOVE IT FROM TODAY WITHOUT DELETING IT — his words: "i wanna be able to remove todos from the
+  // today tab. that does not delete the todo but it just does not appear in the today tab anymore".
+  //
+  // The server decides what that means for the row it is handed, because it differs by kind: a plain
+  // todo goes back to the backlog, while a HABIT todo has to be dropped for the day or the morning
+  // sweep would recreate it seconds later. So this sends the ACTION and lets removeFromToday (lib/day.ts)
+  // own the rule, instead of the client guessing at it.
   async function moveToBacklog(item: Item) {
-    await patchDay({ id: item.id, planned_for: null, day_order: null });
+    await patchDay({ id: item.id, action: "remove-from-today" });
     await fetchDay();
   }
 
@@ -677,8 +684,8 @@ function TodoRow({
 
       <button
         onClick={onBacklog}
-        aria-label="Move to backlog"
-        title="Move to backlog"
+        aria-label="Remove from today — the todo itself is kept"
+        title="Remove from today (the todo is kept)"
         className="flex-shrink-0 w-10 h-10 bg-dg-well text-dg-muted hover:text-dg-gold flex items-center justify-center transition-colors"
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

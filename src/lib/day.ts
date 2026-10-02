@@ -139,18 +139,78 @@ export async function resolveFinishedTodos(day?: string): Promise<number> {
   }
 }
 
+/**
+ * A HABIT'S TODO IS FOR TODAY ONLY.
+ *
+ * It used to be neither finished nor put away, and it carried `due_date = its own day`, so getDay()
+ * — which surfaces every active todo whose due date has arrived — showed an undone "Regelmäßig Sport
+ * machen" as overdue the next morning, and the morning after that, forever. He asked for exactly what
+ * this does: "these are todos from habits. i feel like these should have an expiry date. if i dont do
+ * them they are resolved automatically".
+ *
+ * RESOLVED, and deliberately neither done nor archived: the day ended without it, which is not an
+ * achievement, and it is not a decision to drop the habit either. So `status` stays 'active' — it must
+ * never be confused with archived, which ensureHabitTodos reads as the instruction "he said no today"
+ * — `due_date` is cleared so it can never resurface as a deadline, and `resolved_at` records that the
+ * day is closed. The row and its goal link survive, so the history is still there to read.
+ */
+export async function expireStaleHabitTodos(day?: string): Promise<number> {
+  const today = isDayString(day) ? day : localDay();
+  const db = createServiceClient();
+  try {
+    const { data, error } = await db
+      .from("items")
+      .select("id,planned_for,title")
+      .eq("type", "todo")
+      .eq("status", "active")
+      .is("resolved_at", null)
+      .contains("tags", ["habit"]);
+    if (error) throw new Error(error.message);
+
+    const stale = ((data ?? []) as { id: string; planned_for: string | null; title: string }[]).filter(
+      (row) => row.planned_for != null && row.planned_for < today
+    );
+    if (stale.length === 0) return 0;
+
+    const stamp = new Date().toISOString();
+    let expired = 0;
+    for (const row of stale) {
+      const { error: upErr } = await db
+        .from("items")
+        .update({ resolved_at: stamp, due_date: null })
+        .eq("id", row.id);
+      if (upErr) throw new Error(upErr.message);
+      expired++;
+    }
+    console.log(
+      `  [day] ${expired} habit todo${expired === 1 ? "" : "s"} expired with their day (not done, not dropped)`
+    );
+    return expired;
+  } catch (err) {
+    // Best-effort like every other sweep: an expiry that fails leaves one stale row, and the next
+    // morning picks it up. It must never cost him the day view.
+    console.log(`  [day] could not expire stale habit todos: ${(err as Error).message}`);
+    return 0;
+  }
+}
+
 export async function getDay(day?: string): Promise<DayView> {
   const date = isDayString(day) ? day : localDay();
 
-  // Opening the day is the natural moment to put yesterday's finished work away.
+  // Opening the day is the natural moment to put yesterday's finished work away, and to close the
+  // books on yesterday's habit todos that never happened.
   await resolveFinishedTodos();
+  await expireStaleHabitTodos(date);
 
   const all = await fetchTodos();
 
   // A resolved item no longer occupies its day. It keeps its planned_for, it just
-  // stops being planned.
+  // stops being planned. An ARCHIVED one does not occupy it either: archiving is how he says "not
+  // this one", and removeFromToday uses it to take a habit todo off the day without the sweep putting
+  // it straight back — so an archived row must not still be visible here, or removing it would do
+  // nothing visible at all.
   const todayAll = all.filter(
-    (i) => i.planned_for === date && i.resolved_at == null
+    (i) => i.planned_for === date && i.resolved_at == null && i.status !== "archived"
   );
   const inToday = new Set(todayAll.map((i) => i.id));
   const today = sortToday(todayAll);
@@ -162,6 +222,10 @@ export async function getDay(day?: string): Promise<DayView> {
     .filter(
       (i) =>
         i.status === "active" &&
+        // A resolved item is closed — it must never come back as a deadline. Without this, expiring a
+        // habit todo would hide it from today and then show it again here, which is the same pile-up
+        // wearing a different hat.
+        i.resolved_at == null &&
         i.due_date != null &&
         i.due_date <= date &&
         !inToday.has(i.id)
@@ -678,6 +742,38 @@ export async function pullIntoDay(id: string, day?: string): Promise<Item> {
 
 export async function pushOutOfDay(id: string): Promise<Item> {
   return updateDayTask(id, { planned_for: null, day_order: null });
+}
+
+/**
+ * TAKE IT OFF TODAY WITHOUT DELETING IT — his words: "i wanna be able to remove todos from the today
+ * tab. that does not delete the todo but it just does not appear in the today tab anymore".
+ *
+ * TWO KINDS OF ROW, and they need different treatment for the same reason:
+ *
+ *  - an ordinary todo simply goes back to the BACKLOG (planned_for cleared). It is still a real thing
+ *    he intends to do — just not today — so it stays pullable from the backlog and stays in the list;
+ *  - a HABIT todo cannot be unplanned, because ensureHabitTodos would recreate it the instant the day
+ *    is planned again. That is not hypothetical: on 2026-09-27 a dropped streak todo came back seconds
+ *    later ("Ich hab 'Regelmäßig Sport machen' von heute gedroppt, und eine Sekunde später hat das
+ *    System es neu angelegt"). So it is ARCHIVED, which is the sweep's own word for "he said no today",
+ *    and its planned_for is deliberately LEFT ON so the sweep can still see that no happened. getDay
+ *    skips archived rows, so it leaves the day view while the row, its goal link and its history stay.
+ */
+export async function removeFromToday(id: string): Promise<Item> {
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("items")
+    .select("id,tags,goal_id,status")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const row = data as { tags?: string[] | null; goal_id?: string | null } | null;
+  const isHabitTodo = !!row && Array.isArray(row.tags) && row.tags.includes("habit");
+  if (isHabitTodo) {
+    console.log(`  [day] habit todo ${id} dropped for today (kept, not deleted)`);
+    return updateDayTask(id, { status: "archived" });
+  }
+  return pushOutOfDay(id);
 }
 
 export async function listLeftovers(beforeDay?: string): Promise<Item[]> {

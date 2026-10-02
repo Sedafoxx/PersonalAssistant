@@ -7,7 +7,7 @@ import { getGoalReview } from "./coach";
 import { generateSuggestions } from "./suggestions";
 import { daysUntil } from "./dates";
 import { captureCheck } from "./commitments";
-import { resolveFinishedTodos } from "./day";
+import { expireStaleHabitTodos, resolveFinishedTodos } from "./day";
 import { listLoops, staleLoops } from "./loops";
 import { latestReview, formatReviewForMorning, type ReviewObservation } from "./review";
 
@@ -78,6 +78,9 @@ export async function runNotificationRun(kind: NotifyKind) {
   let resolvedTodos = 0;
   try {
     resolvedTodos = await resolveFinishedTodos();
+    // And close yesterday's habit todos that never happened — the same sweep getDay runs when he opens
+    // the tab, run here too so the books are closed even on a day he never looks.
+    await expireStaleHabitTodos();
   } catch {
     // non-fatal
   }

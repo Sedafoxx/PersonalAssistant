@@ -4,6 +4,7 @@ import {
   addDayTask,
   updateDayTask,
   reorderDay,
+  removeFromToday,
   isDayString,
   localDay,
   type UpdateDayTaskInput,
@@ -72,10 +73,19 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
-    const { id, ...patch } = body as { id?: string } & UpdateDayTaskInput;
+    const { id, ...patch } = body as { id?: string; action?: string } & UpdateDayTaskInput;
     if (!id) {
       return NextResponse.json({ error: "id is required" }, { status: 400 });
     }
+
+    // TAKE IT OFF TODAY, WITHOUT DELETING IT. An explicit action rather than a patch, because the
+    // right behaviour depends on what the row IS: a habit todo has to be dropped for the day or the
+    // sweep recreates it, while an ordinary todo just goes back to the backlog — see removeFromToday.
+    // (A stray `action` in a normal patch is harmless: updateDayTask whitelists its keys.)
+    if ((body as { action?: string }).action === "remove-from-today") {
+      return NextResponse.json(await removeFromToday(id));
+    }
+
     const item = await updateDayTask(id, patch);
     return NextResponse.json(item);
   } catch (err) {

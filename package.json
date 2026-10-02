@@ -42,6 +42,8 @@
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",
     "rewards:probe": "node --env-file=.env.local scripts/_probe-earnings.mjs",
+    "day:lifecycle:test": "node --env-file=.env.local --import tsx scripts/day-lifecycle-test.ts",
+    "feed:probe": "node --env-file=.env.local --import tsx scripts/_probe-bluesky.mjs",
     "memory:compact": "node --env-file=.env.local --import tsx scripts/memory-compact.ts",
     "memory:compact:test": "node --env-file=.env.local --import tsx scripts/memory-compact-test.ts",
     "memory:stock-layer": "node --env-file=.env.local --import tsx scripts/retire-stock-layer.ts",

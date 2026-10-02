@@ -726,7 +726,16 @@ function FeedCard({
         {item.creator && (
           <span className="text-[11px] text-dg-bevel truncate">{item.creator}</span>
         )}
-        {host && <span className="text-[11px] text-dg-bevel-dark truncate">· {host}</span>}
+        {/* The host is a LINK, not a label: it is the smallest possible version of the thing he
+            actually wants from a card, so it is clickable wherever it appears. */}
+        {host && (
+          <SmartLink
+            href={item.url}
+            className="text-[11px] text-dg-cyan underline underline-offset-2 truncate hover:text-white"
+          >
+            {host} ↗
+          </SmartLink>
+        )}
       </div>
 
       <p className="text-xs text-dg-bevel mt-2 leading-snug">because {reason}</p>
@@ -778,24 +787,37 @@ function FeedCard({
         {isMedia ? (
           <SmartLink
             href={item.url}
-            className="flex-1 h-10 bg-dg-green hover:bg-dg-lime text-white text-xs font-medium transition-colors flex items-center justify-center"
+            className="dg-btn dg-btn-lime flex flex-1 items-center justify-center px-3 py-2.5 text-[10px]"
           >
             {item.kind === "podcast" ? "Play in the app" : "Watch in the app"}
           </SmartLink>
         ) : (
-          <button
-            onClick={toggleReader}
-            disabled={busy}
-            className="flex-1 h-10 bg-dg-green hover:bg-dg-lime disabled:opacity-50 text-white text-xs font-medium transition-colors"
-          >
-            {reading ? "Close" : "Read here"}
-          </button>
+          // THE LINK IS THE PRIMARY ACTION (2026-10-02). He never reads an article inside the app:
+          // "these news and articles in the feed i will never read directly in the app. please always
+          // have the link there". So opening the original is the green button and reading here is the
+          // option BESIDE it — the card used to push him into a reader he was never going to use, with
+          // the actual link buried under it.
+          <>
+            <SmartLink
+              href={item.url}
+              className="dg-btn dg-btn-lime flex flex-1 items-center justify-center gap-1 px-3 py-2.5 text-[10px]"
+            >
+              Open{host ? ` · ${host}` : " the original"} ↗
+            </SmartLink>
+            <button
+              onClick={toggleReader}
+              disabled={busy}
+              className="dg-btn dg-btn-quiet px-3 py-2.5 text-[10px]"
+            >
+              {reading ? "Close" : "Read here"}
+            </button>
+          </>
         )}
         {isMedia && item.summary && (
           <button
             onClick={toggleReader}
             disabled={busy}
-            className="h-10 px-3 bg-dg-well text-dg-muted text-xs font-medium hover:bg-dg-panel-hi transition-colors"
+            className="dg-btn dg-btn-quiet px-3 py-2.5 text-[10px]"
           >
             {reading ? "Hide" : "About"}
           </button>
@@ -805,16 +827,10 @@ function FeedCard({
             it has ("finished it and liked it"). It replaces Save, which asked him to file something
             for later when the only thing he ever wanted to say was "I listened to it" — and there
             is no saved list on screen to file it into. */}
-        <button
-          onClick={onDone}
-          className="h-10 px-3 bg-dg-green/20 text-indigo-200 border border-dg-cyan/30 text-xs font-medium hover:bg-dg-green/30 transition-colors"
-        >
+        <button onClick={onDone} className="dg-btn px-3 py-2.5 text-[10px]">
           Done
         </button>
-        <button
-          onClick={onDismiss}
-          className="h-10 px-3 bg-dg-well text-dg-muted text-xs font-medium hover:text-white hover:bg-dg-panel-hi transition-colors"
-        >
+        <button onClick={onDismiss} className="dg-btn dg-btn-quiet px-3 py-2.5 text-[10px]">
           Not for me
         </button>
       </div>

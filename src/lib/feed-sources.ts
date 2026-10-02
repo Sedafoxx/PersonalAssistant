@@ -872,10 +872,29 @@ async function arxiv(query: string): Promise<Candidate[]> {
 
 async function bluesky(query: string): Promise<Candidate[]> {
   try {
+    // THE HOST IS api.bsky.app, NOT public.api.bsky.app (fixed 2026-10-02).
+    //
+    // The "public" appview host answers 403 Forbidden to every request from here — with a browser
+    // User-Agent, with Accept: application/json, always — while api.bsky.app answers 200 to the very
+    // same query, with five posts, every one of which then passes validate(). And because EVERY source
+    // in this file is deliberately best-effort and returns [] on failure, a dead source is
+    // indistinguishable from a quiet day: this one contributed ZERO items for its entire life, and the
+    // store proves it — 756 stored feed items, not one of them from Bluesky.
+    //
+    // He is the one who noticed: "what happened with the blue sky news on ai? i dont see a single
+    // post?" So the failure is now LOUD as well as fixed. A source that cannot answer says so in the
+    // log, because a silent empty array is exactly how this stayed hidden.
     const res = await safeFetch(
-      `https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(query)}&limit=5&sort=top`
+      `https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(query)}&limit=5&sort=top`
     );
-    if (!res || !res.ok) return [];
+    if (!res || !res.ok) {
+      console.log(
+        `  [feed] bluesky search failed for "${query}" (${
+          res ? `http ${res.status}` : "no response"
+        }) — this source contributes nothing to this run`
+      );
+      return [];
+    }
     const data = (await res.json()) as {
       posts?: {
         uri?: string;
