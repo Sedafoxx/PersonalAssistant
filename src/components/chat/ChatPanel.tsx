@@ -262,6 +262,22 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // ...AND WHEN THE COMPOSER GROWS, which is the half that was missing. His words, twice on
+  // 2026-10-02: "Das Chatfenster ist zu klein. Es soll beim Tippen expandieren und automatisch zur
+  // letzten Zeile scrollen, damit man ... die eigene letzte Nachricht prüfen/korrigieren kann."
+  //
+  // The scroll above fires on NEW MESSAGES, and typing adds none — so while he wrote a long message
+  // the composer grew, the message list was squeezed by that much, and his own last line slid out of
+  // view with nothing re-anchoring it. That is the whole bug: not a missing scroll, an un-repeated one.
+  const composerHeight = useRef(0);
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const grew = el.scrollHeight > composerHeight.current;
+    composerHeight.current = el.scrollHeight;
+    if (grew) bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [input]);
+
   // A new conversation. Nothing is deleted — but since past conversations are not shown
   // anywhere in the app, this is the one action that can lose your place on screen, so it
   // asks first and says plainly where the old one went.
@@ -609,7 +625,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                 : "Message your assistant…"
             }
             rows={1}
-            className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 resize-none outline-none max-h-40 overflow-y-auto leading-relaxed"
+            // max-h-40 was a fixed 160px, which is small for something he dictates into. A share of the
+            // viewport lets it actually expand on a real screen while the message list keeps a floor.
+            className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 resize-none outline-none max-h-[45vh] overflow-y-auto leading-relaxed"
             style={{ height: "auto" }}
             onInput={(e) => {
               const t = e.currentTarget;
