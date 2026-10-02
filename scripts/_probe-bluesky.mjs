@@ -19,6 +19,16 @@ const env = Object.fromEntries(
 );
 const headers = { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` };
 
+// With --refresh it first asks the DEPLOYED app to run a discovery round, so the check is end to end:
+// source → candidate → validator → store. Without it, it only inspects what is already stored.
+if (process.argv.includes("--refresh")) {
+  const res = await fetch("https://personal-assistant-two-pi.vercel.app/api/feed/refresh", {
+    headers: { Authorization: `Bearer ${env.CRON_SECRET}` },
+  });
+  console.log(`feed refresh on the live app: http ${res.status}`);
+  console.log(`   ${(await res.text()).slice(0, 200)}\n`);
+}
+
 // The concept list, lifted out of the source so this probe asks what the app asks.
 const source = readFileSync("src/lib/feed-sources.ts", "utf8");
 const conceptBlock = /const NEWS_CONCEPTS[^=]*=\s*\[([\s\S]*?)\]/.exec(source);
