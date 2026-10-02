@@ -77,6 +77,9 @@ export function TodayPanel({
   const [required, setRequired] = useState(true);
   const [adding, setAdding] = useState(false);
   const [backlogOpen, setBacklogOpen] = useState(false);
+  /** The last thing taken off today, so the app SAYS so. He tapped this button and reported "nothing
+   *  happens" — the row did leave, but a control that leaves no trace reads as broken. */
+  const [removed, setRemoved] = useState<string | null>(null);
   const [detail, setDetail] = useState<Item | null>(null);
   const [milestones, setMilestones] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -198,7 +201,14 @@ export function TodayPanel({
   // sweep would recreate it seconds later. So this sends the ACTION and lets removeFromToday (lib/day.ts)
   // own the rule, instead of the client guessing at it.
   async function moveToBacklog(item: Item) {
+    // OPTIMISTIC, and said out loud. The row leaves the list NOW — a control that appears to do nothing
+    // is worse than one that is slow — and the confirmation names what happened and where the todo went.
+    // If the server refuses, the refetch puts the row back and the error box says why.
+    setView((prev) => (prev ? { ...prev, today: prev.today.filter((i) => i.id !== item.id) } : prev));
+    setRemoved(item.title);
     await patchDay({ id: item.id, action: "remove-from-today" });
+    // The refetch reconciles: a row the server KEPT (or re-created) simply reappears, and the error
+    // box explains why if the request itself failed.
     await fetchDay();
   }
 
@@ -357,6 +367,17 @@ export function TodayPanel({
             <span>{error}</span>
             <button onClick={fetchDay} className="underline flex-shrink-0">
               Retry
+            </button>
+          </div>
+        )}
+
+        {removed && (
+          <div className="dg-well flex items-center justify-between gap-2 px-3 py-2">
+            <span className="text-[11px] text-dg-cyan">
+              “{removed}” is off today — the todo itself is still in your list.
+            </span>
+            <button onClick={() => setRemoved(null)} className="shrink-0 text-[11px] text-dg-bevel hover:text-white">
+              ok
             </button>
           </div>
         )}
@@ -682,17 +703,21 @@ function TodoRow({
         </button>
       </div>
 
+      {/* NAMED, not an icon. He was looking straight at it and asked "how can i remove a todo from my
+          today tab" — an unlabelled glyph with a tooltip is not a control on a phone. NOT TODAY also
+          says what it does without saying "delete", because the todo is kept. */}
       <button
         onClick={onBacklog}
         aria-label="Remove from today — the todo itself is kept"
         title="Remove from today (the todo is kept)"
-        className="flex-shrink-0 w-10 h-10 bg-dg-well text-dg-muted hover:text-dg-gold flex items-center justify-center transition-colors"
+        className="dg-btn dg-btn-quiet flex-shrink-0 flex items-center gap-1 px-2 py-2 text-[9px]"
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M3 7h18v12H3z" strokeLinejoin="round" />
           <path d="M3 11h18" />
           <path d="M9 3v4M15 3v4" strokeLinecap="round" />
         </svg>
+        NOT TODAY
       </button>
     </li>
   );
