@@ -23,10 +23,23 @@ import {
   EARN,
   ledgerTail,
   ownedAll,
+  placeItem,
+  placements,
   rewardsState,
   roomFrom,
 } from "../src/lib/rewards";
-import { catalogue, priceFor, slotById, TIER_FACTOR, COPY_FACTOR, validateArt, TIERS } from "../src/lib/reward-art";
+import {
+  catalogue,
+  clampToRoom,
+  COPY_FACTOR,
+  priceFor,
+  ROOM_H,
+  slotById,
+  surfaceRects,
+  TIER_FACTOR,
+  TIERS,
+  validateArt,
+} from "../src/lib/reward-art";
 
 let passed = 0;
 let failed = 0;
@@ -280,11 +293,57 @@ async function main(): Promise<void> {
       );
     }
 
-    // ── 8. the whole payload the panel reads
-    const state = await rewardsState({ award: false });
-    check("8a. the panel's state has a room, a shop and a balance", state.shop.length === TIERS.length * 12 || state.shop.length > 0, `${state.shop.length} slots`);
+    // ── 8. arranging, and the room that must not look already-furnished
+    //
+    // 8a is the one that matters most: he bought the CARDBOARD WALLPAPER for 60 coins and saw NO
+    // change, because the empty room was drawn in the same material. An empty room has to look empty
+    // or the first purchase is invisible and the shop reads as broken.
+    const bareWall = JSON.stringify(surfaceRects("wallpaper", 0));
+    const cardboardWall = JSON.stringify(surfaceRects("wallpaper", 1));
+    const bareFloor = JSON.stringify(surfaceRects("floor", 0));
+    const cardboardFloor = JSON.stringify(surfaceRects("floor", 1));
     check(
-      "8b. the shop never offers a price the server would refuse",
+      "8a. an EMPTY room does not look like a bought one — the first purchase is visible",
+      bareWall !== cardboardWall && bareFloor !== cardboardFloor,
+      `${bareWall.length} vs ${cardboardWall.length} chars of wall`
+    );
+
+    const chairSlot = slotById("chair")!;
+    const clamped = clampToRoom(chairSlot, -50, 999);
+    check(
+      "8b. a drag cannot push a thing off the wall or through the floor",
+      clamped.x === 0 && clamped.y === ROOM_H - chairSlot.art.length,
+      `dragged to (-50, 999) and landed at (${clamped.x}, ${clamped.y})`
+    );
+
+    const placedBefore = (await placements()).chair;
+    const moved = await placeItem("chair", 20, 40);
+    const storedPlace = (await placements()).chair;
+    check(
+      "8c. where he drags something is remembered",
+      moved.ok && storedPlace?.x === 20 && storedPlace?.y === 40,
+      `stored (${storedPlace?.x}, ${storedPlace?.y})`
+    );
+
+    // Restored immediately, so this test cannot leave his room rearranged (and nothing is left behind
+    // if it stops here — the very next statement is the restore).
+    if (placedBefore) await placeItem("chair", placedBefore.x, placedBefore.y);
+    else await db.from("reward_placement").delete().eq("slot", "chair");
+
+    const fakeOwned = new Map([["desk_t1", { item_id: "desk_t1", copies: 1, coins_spent: 0 }]]);
+    const arranged = roomFrom(fakeOwned, {}, { desk: { x: 30, y: 44 } });
+    const unarranged = roomFrom(fakeOwned, {});
+    check(
+      "8d. the room puts a thing where HE put it, not where it was designed to sit",
+      arranged[0]?.x === 30 && arranged[0]?.y === 44 && unarranged[0]?.x === 8 && unarranged[0]?.y === 70,
+      `arranged (${arranged[0]?.x}, ${arranged[0]?.y}) vs designed (${unarranged[0]?.x}, ${unarranged[0]?.y})`
+    );
+
+    // ── 9. the whole payload the panel reads
+    const state = await rewardsState({ award: false });
+    check("10a. the panel's state has a room, a shop and a balance", state.shop.length > 0, `${state.shop.length} slots, ${state.ownedCount} owned`);
+    check(
+      "10b. the shop never offers a price the server would refuse",
       state.shop.flatMap((s) => s.items).every((i) => i.price > 0 && Number.isFinite(i.price)),
       ""
     );

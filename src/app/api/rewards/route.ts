@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buy, chooseDisplay, rewardsState } from "@/lib/rewards";
+import { buy, chooseDisplay, placeItem, rewardsState } from "@/lib/rewards";
 
 // THE SHOP'S DOOR. Behind the session gate like every other route (see src/middleware.ts) — there is
 // no widget or cron caller here, so nothing needs an exception.
@@ -41,6 +41,16 @@ export async function POST(req: NextRequest) {
       }
       const result = await buy(body.slot, body.tier);
       return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+    }
+
+    if (body.action === "place") {
+      // Where he dragged something. The SERVER clamps (clampToRoom) and returns where it actually
+      // ended up, so the client never has to guess and an item cannot be parked off the wall.
+      if (typeof body.slot !== "string" || typeof body.x !== "number" || typeof body.y !== "number") {
+        return NextResponse.json({ ok: false, reason: "place needs a slot, x and y" }, { status: 400 });
+      }
+      const placed = await placeItem(body.slot, body.x, body.y);
+      return NextResponse.json(placed, { status: placed.ok ? 200 : 400 });
     }
 
     if (body.action === "display") {

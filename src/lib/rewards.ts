@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { createServiceClient } from "./supabase";
 import {
   catalogue,
+  clampToRoom,
   itemId,
   priceFor,
   slotById,
@@ -61,6 +62,7 @@ export interface AwardResult {
 const LEDGER = "coin_ledger";
 const OWNED = "reward_owned";
 const DISPLAY = "reward_display";
+const PLACEMENT = "reward_placement";
 
 // ── Money in ────────────────────────────────────────────────────────────────────────────────────
 
@@ -329,20 +331,64 @@ export interface RoomPiece {
   slot: Slot;
   tier: number;
   itemId: string;
+  /** Where it actually stands: his own arrangement if he moved it, otherwise the designed spot. */
+  x: number;
+  y: number;
+}
+
+export type Placements = Record<string, { x: number; y: number }>;
+
+/** Everything he has ever dragged, so the room can render his arrangement instead of the default one. */
+export async function placements(): Promise<Placements> {
+  const db = createServiceClient();
+  const { data, error } = await db.from(PLACEMENT).select("slot,x,y");
+  if (error) return {}; // a missing table is not worth blanking the room over
+  const out: Placements = {};
+  for (const row of (data ?? []) as { slot: string; x: number; y: number }[]) {
+    out[row.slot] = { x: row.x, y: row.y };
+  }
+  return out;
+}
+
+/** Remember where he put something. Surfaces (wall, floor) are not movable — they ARE the room. */
+export async function placeItem(slotId: string, x: number, y: number): Promise<{ ok: boolean; reason?: string; at?: { x: number; y: number } }> {
+  const slot = slotById(slotId);
+  if (!slot) return { ok: false, reason: "there is no such slot" };
+  if (slot.surface) return { ok: false, reason: "the wall and the floor are the room itself" };
+  const at = clampToRoom(slot, x, y);
+  const db = createServiceClient();
+  const { error } = await db
+    .from(PLACEMENT)
+    .upsert({ slot: slotId, x: at.x, y: at.y, updated_at: new Date().toISOString() });
+  if (error) return { ok: false, reason: error.message };
+  return { ok: true, at };
 }
 
 /** The highest thing he owns in each slot, unless he has said which one he wants. */
-export function roomFrom(owned: Map<string, OwnedRow>, choices: Record<string, string>): RoomPiece[] {
+export function roomFrom(
+  owned: Map<string, OwnedRow>,
+  choices: Record<string, string>,
+  placed: Placements = {}
+): RoomPiece[] {
   const out: RoomPiece[] = [];
   for (const slot of SLOTS) {
     const chosen = choices[slot.id];
+    let tier = 0;
+    let id = "";
     if (chosen && owned.has(chosen)) {
       const parsed = parseItemId(chosen);
-      if (parsed) out.push({ slot, tier: parsed.tier, itemId: chosen });
-      continue;
+      if (parsed) {
+        tier = parsed.tier;
+        id = chosen;
+      }
     }
-    const tier = highestOwnedTier(owned, slot.id);
-    if (tier > 0) out.push({ slot, tier, itemId: itemId(slot.id, tier) });
+    if (tier === 0) {
+      tier = highestOwnedTier(owned, slot.id);
+      if (tier > 0) id = itemId(slot.id, tier);
+    }
+    if (tier === 0) continue;
+    const at = placed[slot.id] ?? { x: slot.x, y: slot.y };
+    out.push({ slot, tier, itemId: id, x: at.x, y: at.y });
   }
   return out;
 }
@@ -357,16 +403,19 @@ export interface RewardsState {
   ledger: LedgerRow[];
   room: RoomPiece[];
   shop: ShopSlot[];
+  /** How many things he owns in total, so the panel can say "3 of 72" instead of nothing. */
+  ownedCount: number;
   /** Just paid, this request: the panel shows it so opening the tab feels like collecting. */
   justPaid: AwardResult;
 }
 
 export async function rewardsState(opts: { award?: boolean } = {}): Promise<RewardsState> {
   const justPaid = opts.award === false ? { coins: 0, byKind: {}, scanned: 0 } : await awardCoins();
-  const [wallet, owned, choices, byKind, ledger] = await Promise.all([
+  const [wallet, owned, choices, placed, byKind, ledger] = await Promise.all([
     balance(),
     ownedAll(),
     displayChoices(),
+    placements(),
     earningsByKind(),
     ledgerTail(40),
   ]);
@@ -411,9 +460,11 @@ export async function rewardsState(opts: { award?: boolean } = {}): Promise<Rewa
     spent: spentTotal,
     byKind,
     ledger,
-    room: roomFrom(owned, choices),
+    room: roomFrom(owned, choices, placed),
     shop,
     justPaid,
+    /** How many things he owns in total, so the panel can say "you own 3 of 72" instead of nothing. */
+    ownedCount: owned.size,
   };
 }
 

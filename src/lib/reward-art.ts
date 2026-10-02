@@ -334,6 +334,36 @@ export const SLOTS: Slot[] = [
 
 export const slotById = (id: string): Slot | undefined => SLOTS.find((s) => s.id === id);
 
+/**
+ * THE BARE ROOM — what stands there before he owns anything.
+ *
+ * Deliberately drab, and deliberately NOT tier 1. The old default was the cardboard wallpaper, so the
+ * first thing he bought — CARDBOARD WALLPAPER, 60 coins — produced a pixel-identical wall and looked
+ * like nothing had happened at all. He then said "i bought some stuff in the app... how can I put it
+ * now in my room? i dont see my stuff?" An empty room has to look EMPTY, or the first purchase is
+ * invisible and the whole shop reads as broken.
+ */
+/**
+ * Keep a thing inside the room. PURE and shared: the server clamps what it stores, and the drag clamps
+ * what it shows while he is moving it, and those two must be the same rule or an item jumps on save.
+ */
+export function clampToRoom(slot: Slot, x: number, y: number): { x: number; y: number } {
+  const w = slot.surface ? slot.surface.w : Math.max(...slot.art.map((r) => r.length));
+  const h = slot.surface ? slot.surface.h : slot.art.length;
+  return {
+    x: Math.min(Math.max(0, Math.round(x)), Math.max(0, ROOM_W - w)),
+    y: Math.min(Math.max(0, Math.round(y)), Math.max(0, ROOM_H - h)),
+  };
+}
+
+export const BARE_PALETTE: Palette = {
+  outline: INK,
+  main: "#33333a",
+  shade: "#232329",
+  highlight: "#43434c",
+  accent: "#2b2b31",
+};
+
 // ── THE ECONOMY'S SHAPE (the numbers live in rewards.ts; the shape is art-independent) ──────────
 /** Each tier costs this much more than the one below it. Exponential on purpose. */
 export const TIER_FACTOR = 3;
@@ -420,9 +450,19 @@ export function spriteRects(art: Art, palette: Palette, ox: number, oy: number):
  * the shop, and the reason the two cheapest things in it are the wallpaper and the floor.
  */
 export function surfaceRects(kind: "wallpaper" | "floor", tier: number): Rect[] {
-  const p = tierOf(tier).palette;
+  // tier <= 0 means BARE (nothing bought yet) — see BARE_PALETTE.
+  const bare = tier <= 0;
+  const p = bare ? BARE_PALETTE : tierOf(tier).palette;
   const rects: Rect[] = [];
   if (kind === "wallpaper") {
+    if (bare) {
+      // A primed, empty wall: flat, no stripes, no motif, nothing to look at.
+      rects.push({ x: 0, y: 0, w: ROOM_W, h: FLOOR_Y, fill: p.main });
+      rects.push({ x: 0, y: 0, w: ROOM_W, h: 4, fill: p.outline });
+      rects.push({ x: 0, y: FLOOR_Y - 6, w: ROOM_W, h: 6, fill: p.shade });
+      rects.push({ x: 0, y: FLOOR_Y - 7, w: ROOM_W, h: 1, fill: p.highlight });
+      return rects;
+    }
     // One base fill plus broad stripes — NOT one rect per column. A repeating pattern is both
     // cheaper in SVG nodes (178 rects became ~34) and far more like actual wallpaper.
     rects.push({ x: 0, y: 0, w: ROOM_W, h: FLOOR_Y, fill: p.main });
@@ -445,6 +485,13 @@ export function surfaceRects(kind: "wallpaper" | "floor", tier: number): Rect[] 
     rects.push({ x: 0, y: FLOOR_Y - 7, w: ROOM_W, h: 1, fill: p.highlight });
   } else {
     const h = ROOM_H - FLOOR_Y;
+    if (bare) {
+      // Bare boards: one flat fill and faint seams, so a bought floor is unmistakably a floor.
+      rects.push({ x: 0, y: FLOOR_Y, w: ROOM_W, h, fill: p.main });
+      for (let i = 0; i < h; i += 12) rects.push({ x: 0, y: FLOOR_Y + i, w: ROOM_W, h: 1, fill: p.shade });
+      rects.push({ x: 0, y: FLOOR_Y, w: ROOM_W, h: 2, fill: p.outline });
+      return rects;
+    }
     // Planks running away from the camera: horizontal bands, then vertical seams.
     for (let i = 0; i < h; i += 6) {
       rects.push({ x: 0, y: FLOOR_Y + i, w: ROOM_W, h: 6, fill: i % 12 === 0 ? p.main : p.shade });
