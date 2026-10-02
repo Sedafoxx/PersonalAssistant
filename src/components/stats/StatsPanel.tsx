@@ -77,6 +77,8 @@ interface Overview {
    * planned-vs-done split by origin. Optional because the API sources it best-effort.
    */
   kpis?: LifeKpis | null;
+  /** The coin balance, so XP can sit beside the scoreboard that actually buys something. */
+  coins?: number | null;
   // Today's wins — the summary the Coach tab used to render. Optional in the
   // type on purpose: the card renders from whatever the API managed to gather.
   wins?: {
@@ -190,27 +192,28 @@ export function StatsPanel() {
             why the tab felt like a drawer: numbers without an opinion. */}
         <LifeVerdict kpis={data.kpis} />
 
-        {/* Level + XP */}
-        <section className="dg-panel p-4">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-baseline gap-2">
-              <span className="text-lg font-bold text-dg-cyan">Lv {life.level}</span>
-              <span className="text-xs text-dg-bevel">{life.totalXp} XP total</span>
-            </div>
-            <span className="text-xs text-dg-bevel tabular-nums">
-              {life.xpIntoLevel}/{life.xpForNextLevel} to next
+        {/* Level + XP — DEMOTED, not deleted. The coin economy is the scoreboard that buys something, so XP
+            sits on one line beside the balance instead of owning a panel at the top of a tab about his life.
+            Still the long-horizon number; no longer the headline. */}
+        <section className="dg-panel px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-sm font-bold text-dg-cyan">Lv {life.level}</span>
+            <span className="text-[11px] text-dg-bevel tabular-nums truncate">
+              {life.totalXp} XP · {life.xpIntoLevel}/{life.xpForNextLevel} bis Lv {life.level + 1}
             </span>
           </div>
-          <div className="h-2.5 bg-dg-panel-hi overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
-              style={{ width: `${xpPct}%` }}
-            />
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <Metric label="Todo XP" value={life.tasksXp} />
-            <Metric label="Todos done" value={life.tasksCompleted} />
-            <Metric label="Entries" value={life.entryCount} />
+          <div className="flex items-center gap-3 shrink-0">
+            {typeof data.coins === "number" && (
+              <span className="text-sm text-amber-300 tabular-nums" title="Münzen (Rewards)">
+                ◈ {data.coins}
+              </span>
+            )}
+            <div className="w-16 h-1.5 bg-dg-panel-hi overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
+                style={{ width: `${xpPct}%` }}
+              />
+            </div>
           </div>
         </section>
 
@@ -280,11 +283,14 @@ export function StatsPanel() {
 
         {/* Moved forward today — across life dimensions */}
         <MovementToday movement={data.movementToday} />
-        {/* Milestones */}
-        <section>
-          <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">
-            Goals and milestones
-          </h3>
+        {/* Milestones — COLLAPSED, and deliberately not moved: there is no Goals tab to move it to
+            (TABS is chat, today, feed, lists, rewards, stats — checked, not assumed), and inventing one is
+            his decision, not mine. So the editing surface stays but stops being the third thing he sees on
+            a screen that is supposed to tell him how his life is going. */}
+        <details>
+          <summary className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2 cursor-pointer">
+            Goals and milestones — bearbeiten
+          </summary>
           {data.goals.length === 0 ? (
             <div className="dg-panel px-4 py-8 text-center">
               <p className="text-sm text-dg-bevel">No active goals yet.</p>
@@ -304,7 +310,7 @@ export function StatsPanel() {
               ))}
             </div>
           )}
-        </section>
+        </details>
 
         {/* Planned vs done — 14 days */}
         <section className="dg-panel p-4">
@@ -416,15 +422,18 @@ export function StatsPanel() {
           )}
         </section>
 
-        {/* What Nova remembers. Moved here when the Coach tab was removed: this
-            is the only place the user can read and correct the assistant's
-            notebook, and it belongs with the record, not with coaching. */}
-        <MemoryPanel />
-
-        {/* ...and WHAT THE ASSISTANT ACTUALLY DID, which he asked for by name on 2026-09-26: the
-            tool log. It belongs here, next to the notebook: both are the record of what is true,
-            one about him and one about the assistant's own behaviour. */}
-        <ToolLogPanel />
+        {/* THE RECORD, behind one door. Both of these are the assistant's own bookkeeping — what it
+            remembers, and what it actually did — and leaving them open by default is why this tab read as a
+            maintenance drawer rather than a readout about his life. Nothing removed, one tap away. */}
+        <details className="dg-panel p-4">
+          <summary className="text-[11px] uppercase tracking-wide text-dg-bevel cursor-pointer">
+            System — was Nova sich merkt, und was es tatsächlich getan hat
+          </summary>
+          <div className="mt-3 space-y-4">
+            <MemoryPanel />
+            <ToolLogPanel />
+          </div>
+        </details>
       </div>
     </div>
   );

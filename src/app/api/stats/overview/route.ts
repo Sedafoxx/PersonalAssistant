@@ -11,6 +11,7 @@ import {
 import { getTaskTrend, getDayMetrics, getMovementToday, localDay } from "@/lib/day";
 import { getMoodHistory, getDailyWins } from "@/lib/coach";
 import { getLifeKpis } from "@/lib/kpis";
+import { balance as coinBalance } from "@/lib/rewards";
 
 export const dynamic = "force-dynamic";
 
@@ -99,9 +100,14 @@ export async function GET() {
     // The life board: per-dimension consistency, the one goal that went quiet, and planned-vs-done split
     // by who planned it. Best-effort like every other source, so a missing table cannot blank the tab.
     const kpis = await getLifeKpis().catch(() => null);
+    // The coins, so XP can sit BESIDE the real scoreboard instead of competing with it: the rewards economy
+    // is what actually buys something, and two currencies for one reward was part of why this tab read as a
+    // drawer. XP stays (it is the long-horizon number), but smaller.
+    const coins = await coinBalance().catch(() => null);
 
     return NextResponse.json({
       kpis,
+      coins,
       life: {
         ...life,
         totalXp: num(life.totalXp),

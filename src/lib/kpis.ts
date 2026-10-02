@@ -36,11 +36,17 @@ export async function getStateCoverage(days = 28): Promise<StateCoverage> {
     const rows = (data ?? []) as { day: string; mood: number | null }[];
     const readings28 = new Set(rows.map((r) => r.day)).size;
     const readings7 = new Set(rows.filter((r) => r.day >= from7).map((r) => r.day)).size;
+    const today = new Date().toISOString().slice(0, 10);
     // Coverage, not variance: a reading on most days is an instrument; a handful is a souvenir. Below
     // half the days, the board refuses to draw a mood line and says why instead.
-    return { readings7, readings28, usable: readings28 >= Math.floor(days / 2) };
+    return {
+      readings7,
+      readings28,
+      usable: readings28 >= Math.floor(days / 2),
+      moodToday: rows.some((r) => r.day === today),
+    };
   } catch {
-    return { readings7: 0, readings28: 0, usable: false };
+    return { readings7: 0, readings28: 0, usable: false, moodToday: false };
   }
 }
 
@@ -52,7 +58,9 @@ export async function getLifeKpis(todayDay?: string): Promise<LifeKpis> {
 
   const [goals, evidenceRes, itemsRes, milestonesRes, state] = await Promise.all([
     getGoals("active").catch(() => [] as Goal[]),
-    db.from("goal_evidence").select("goal_id,day").gte("day", from).lte("day", today).limit(5000),
+    // `amount` is fetched now: consistency decides the state, but band 2 shows the size of the days, because
+    // "one page" and "ten pages" are not the same event (his own idea about the reading streak).
+    db.from("goal_evidence").select("goal_id,day,amount").gte("day", from).lte("day", today).limit(5000),
     db
       .from("items")
       .select("title,planned_for,status,type")

@@ -34,6 +34,13 @@ export interface DimensionGoalRow {
   trend: number;
   state: DimensionState;
   nextDate: string | null;
+  /**
+   * The AMOUNT, because for some goals the size of a day is the whole point: "Eine Seite lesen" reads
+   * 13 days with a best day of 10. Consistency decides the state (his instruction), but a day of one page
+   * and a day of ten are not the same event, and the ledger has stored the difference all along.
+   */
+  amount28: number;
+  bestDay: number;
 }
 
 /**
@@ -82,6 +89,24 @@ export interface StateCoverage {
   readings28: number;
   /** Whether there are enough readings to be an instrument rather than a souvenir. */
   usable: boolean;
+  /** Whether TODAY already has a reading — the one gap the reflection can still close tonight. */
+  moodToday: boolean;
+}
+
+/**
+ * A gap the reflection can legitimately ask about.
+ *
+ * His invitation, 2026-10-02: "when i do the evening reflections, Nova can ask me to supplement missing
+ * data for tracking either way. i invite it." So the board publishes exactly what it is missing TODAY, and
+ * the evening reflection asks about that instead of inventing a questionnaire: a goal he is actually
+ * keeping up (it has history) that has no entry for today.
+ */
+export interface KpiGap {
+  dimension: DimensionId;
+  goalId: string;
+  title: string;
+  days7: number;
+  days28: number;
 }
 
 export interface LifeKpis {
@@ -91,6 +116,8 @@ export interface LifeKpis {
   worst: WorstGoal | null;
   execution: ExecutionRate;
   state: StateCoverage;
+  /** What is missing today, for the reflection to ask about. Never more than a few, never a form. */
+  gaps: KpiGap[];
 }
 
 // ── WHICH GOAL BELONGS TO WHICH DEPARTMENT ────────────────────────────────────────────────────────
@@ -134,6 +161,8 @@ export const WORK_KPI_PENDING = "no KPI defined yet — your next milestone";
 export interface EvidenceRow {
   goal_id: string;
   day: string;
+  /** The daily amount ("one page", "three calls"). Absent = 1, matching migration 0036's default. */
+  amount?: number | null;
 }
 
 export interface ItemRow {
@@ -202,6 +231,7 @@ export function summariseLifeKpis(input: SummariseInput): LifeKpis {
     const goalRows: DimensionGoalRow[] = mine.map((g) => {
       const d7 = dayCount(g.id, from7);
       const d28 = dayCount(g.id, from);
+      const rows = evidence.filter((e) => e.goal_id === g.id && e.day >= from && e.day <= today);
       return {
         id: g.id,
         title: g.title,
@@ -217,6 +247,8 @@ export function summariseLifeKpis(input: SummariseInput): LifeKpis {
             .filter((m) => m.goal_id === g.id && !m.done && m.target_date)
             .map((m) => (m.target_date as string).slice(0, 10))
             .sort()[0] ?? null,
+        amount28: rows.reduce((sum, r) => sum + (r.amount ?? 1), 0),
+        bestDay: rows.reduce((best, r) => Math.max(best, r.amount ?? 1), 0),
       };
     });
 
@@ -272,22 +304,42 @@ export function summariseLifeKpis(input: SummariseInput): LifeKpis {
   const rateOf = (rows: ItemRow[]) =>
     rows.length ? rows.filter((i) => i.status === "done").length / rows.length : null;
 
-  return {
-    window: { days: 28, from, to: today },
-    dimensions,
-    worst,
-    execution: {
-      byYou: {
-        planned: byYou.length,
-        done: byYou.filter((i) => i.status === "done").length,
-        rate: rateOf(byYou),
+  // What the reflection may ask about: a goal he is actually keeping up that has nothing recorded TODAY.
+  // Goals with no history at all are deliberately excluded — asking "did you see friends today?" about a
+  // goal that has never had an entry is not tracking, it is nagging a stranger about his hobbies.
+  const gaps: KpiGap[] = dimensions
+    .filter((d) => d.state !== "undefined")
+    .flatMap((d) =>
+      d.goals
+        .filter((g) => g.days28 > 0 && !evidence.some((e) => e.goal_id === g.id && e.day === today))
+        .map((g) => ({
+          dimension: d.id,
+          goalId: g.id,
+          title: g.title,
+          days7: g.days7,
+          days28: g.days28,
+        }))
+    )
+    .sort((a, b) => b.days28 - a.days28)
+    .slice(0, 3);
+
+    return {
+      window: { days: 28, from, to: today },
+      dimensions,
+      worst,
+      execution: {
+        byYou: {
+          planned: byYou.length,
+          done: byYou.filter((i) => i.status === "done").length,
+          rate: rateOf(byYou),
+        },
+        generated: {
+          planned: generated.length,
+          done: generated.filter((i) => i.status === "done").length,
+        },
       },
-      generated: {
-        planned: generated.length,
-        done: generated.filter((i) => i.status === "done").length,
-      },
-    },
-    // Filled by getLifeKpis, which is the only part allowed to touch the database.
-    state: { readings7: 0, readings28: 0, usable: false },
-  };
+      gaps,
+      // Filled by getLifeKpis, which is the only part allowed to touch the database.
+      state: { readings7: 0, readings28: 0, usable: false, moodToday: false },
+    };
 }

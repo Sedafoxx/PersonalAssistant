@@ -455,7 +455,38 @@ export async function coachReply(
     hints?.focus ? `\nUser focus today: ${hints.focus}` : "";
   const yPart = hints?.yesterday ? `\nYesterday they reflected: ${hints.yesterday}` : "";
 
-  const userContent = `${dayPart}${hintPart}${hintPart2}${yPart}\n\n${context}\n\nNow ask your question and propose one next action (JSON).`;
+  // HIS INVITATION, 2026-10-02: "when i do the evening reflections, Nova can ask me to supplement missing
+  // data for tracking either way. i invite it."
+  //
+  // So the evening check-in gets exactly one extra job: ask about the single most valuable thing the life
+  // board is missing TODAY — a goal he is actually keeping up that has no entry, or the mood reading. The
+  // list comes from lib/kpis (the same rules the Stats tab shows, so the app can never ask him for something
+  // it does not measure), it is capped at three, and the instruction is explicit that this is not a
+  // questionnaire: he asked for a coach that thinks with him, and interrogating him would be the same
+  // mistake in a new place. Imported dynamically only because the board is needed at this one moment.
+  let gapsPart = "";
+  if (kind === "evening") {
+    try {
+      const { getLifeKpis } = await import("./kpis");
+      const board = await getLifeKpis();
+      const lines = [
+        ...board.gaps.map((g) => `${g.title} (${g.days7}/7 diese Woche, ${g.days28}/28 diesen Monat)`),
+        ...(board.state.moodToday ? [] : ["Stimmung (für heute ist keine Zahl erfasst)"]),
+      ];
+      if (lines.length) {
+        gapsPart =
+          `\n\n## Missing data for today — ask about ONE of these, briefly, inside your reply` +
+          lines.map((l) => `\n- ${l}`).join("") +
+          `\nIf he answers, that answer is the useful part: log the habit day or keep the mood, and let your` +
+          ` proposed action follow from it. Never ask about more than one, and never turn it into a form.`;
+      }
+    } catch {
+      // A missing board must never block the reflection: the check-in is the older, more important thing.
+      gapsPart = "";
+    }
+  }
+
+  const userContent = `${dayPart}${hintPart}${hintPart2}${yPart}${gapsPart}\n\n${context}\n\nNow ask your question and propose one next action (JSON).`;
 
   const res = await llm().chat.completions.create({
     model: MODEL,

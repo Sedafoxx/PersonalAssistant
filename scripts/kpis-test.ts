@@ -154,5 +154,26 @@ check("a full month is never called a decline", rh.goals.find((g) => g.id === "g
 const half = summariseLifeKpis(input({ evidence: [...evAgo("g-sport", 4, 0), ...evAgo("g-eat", 27, 20)] }));
 check("the live goal sets the dimension, not the average", half.dimensions.find((d) => d.id === "health")!.days7 === 5, String(half.dimensions.find((d) => d.id === "health")!.days7));
 
+// 11. Amounts: consistency decides the state (his instruction), but the SIZE of the days is shown when it
+//     carries information — "Eine Seite lesen" has days of one page and one day of ten.
+const withAmounts = summariseLifeKpis(
+  input({
+    evidence: evAgo("g-read", 12, 0).map((e, i) => ({ ...e, amount: i === 0 ? 10 : 2 })),
+  })
+);
+const readRow = withAmounts.dimensions.find((d) => d.id === "growth")!.goals.find((g) => g.id === "g-read")!;
+check("amounts sum over the month", readRow.amount28 === 10 + 2 * 12, String(readRow.amount28));
+check("the best day is kept", readRow.bestDay === 10, String(readRow.bestDay));
+check("days, not amounts, still decide the state", readRow.days7 === 7 && readRow.state === "on-track", `${readRow.days7}/${readRow.state}`);
+
+// 12. Gaps: what the reflection may ask about. His invitation — "Nova can ask me to supplement missing
+//     data ... i invite it" — so it must ask about the right thing and never nag about a goal he has never
+//     started.
+const gapBoard = summariseLifeKpis(input());
+check("a kept-up goal with nothing today is a gap", gapBoard.gaps.some((g) => g.goalId === "g-gym"), JSON.stringify(gapBoard.gaps));
+check("a goal that already has today is not", !gapBoard.gaps.some((g) => g.goalId === "g-sport"), JSON.stringify(gapBoard.gaps));
+check("a goal with no history at all is never nagged about", !gapBoard.gaps.some((g) => g.goalId === "g-home"), JSON.stringify(gapBoard.gaps));
+check("the reflection is never handed a form", gapBoard.gaps.length <= 3, String(gapBoard.gaps.length));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
