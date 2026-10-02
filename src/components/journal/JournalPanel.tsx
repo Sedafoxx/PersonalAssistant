@@ -171,7 +171,7 @@ export function JournalPanel() {
     <div className="flex flex-col h-full relative">
       {/* Toast */}
       {toast && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-full bg-emerald-600 text-white text-xs shadow-lg">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 bg-emerald-600 text-white text-xs">
           {toast}
         </div>
       )}
@@ -182,19 +182,19 @@ export function JournalPanel() {
 
       {/* Life areas */}
       {categories.length > 0 && (
-        <div className="px-4 py-3 border-b border-white/5">
+        <div className="px-4 py-3 border-b border-dg-ink">
           <div className="flex items-center justify-between mb-1.5">
-            <p className="text-[11px] uppercase tracking-wide text-gray-500">
+            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
               Life areas
             </p>
-            <p className="text-[10px] text-gray-600">✦ = created by the AI</p>
+            <p className="text-[10px] text-dg-bevel-dark">✦ = created by the AI</p>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {categories.map((c) => (
               <span
                 key={c.id}
                 title={c.description ?? ""}
-                className="text-[11px] px-2.5 py-1 rounded-full bg-indigo-600/15 border border-indigo-500/30 text-indigo-200"
+                className="text-[11px] px-2.5 py-1 bg-dg-green/15 border border-dg-cyan/30 text-indigo-200"
               >
                 {c.is_auto && "✦ "}
                 {c.name}
@@ -206,15 +206,15 @@ export function JournalPanel() {
 
       {/* Memories */}
       {memories.length > 0 && (
-        <div className="px-4 py-3 border-b border-white/5">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1.5">
+        <div className="px-4 py-3 border-b border-dg-ink">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-1.5">
             🧠 What I remember
           </p>
           <div className="space-y-1">
             {memories.slice(0, 8).map((m) => (
-              <p key={m.id} className="text-xs text-gray-400">
+              <p key={m.id} className="text-xs text-dg-muted">
                 {m.category ? (
-                  <span className="text-indigo-400 mr-1">[{m.category}]</span>
+                  <span className="text-dg-cyan mr-1">[{m.category}]</span>
                 ) : null}
                 {m.text}
               </p>
@@ -225,8 +225,8 @@ export function JournalPanel() {
 
       {/* Goals */}
       {goals.length > 0 && (
-        <div className="px-4 py-3 border-b border-white/5 space-y-2">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500">Goals</p>
+        <div className="px-4 py-3 border-b border-dg-ink space-y-2">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel">Goals</p>
           {goals.map((g) => {
             const pct =
               g.target && g.target > 0
@@ -235,13 +235,13 @@ export function JournalPanel() {
             return (
               <div key={g.id} className="text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-200">{g.title}</span>
-                  <span className="text-xs text-gray-500">
+                  <span className="text-white">{g.title}</span>
+                  <span className="text-xs text-dg-bevel">
                     {g.target ? `${g.progress}/${g.target}` : `${g.progress}`}
                   </span>
                 </div>
                 {pct !== null && (
-                  <div className="h-1.5 mt-1 rounded-full bg-white/5 overflow-hidden">
+                  <div className="h-1.5 mt-1 bg-dg-well overflow-hidden">
                     <div
                       className="h-full bg-emerald-500 transition-all"
                       style={{ width: `${pct}%` }}
@@ -257,26 +257,26 @@ export function JournalPanel() {
       {/* Entry list */}
       <div className="px-4 py-4 space-y-3">
         {entries.length === 0 && (
-          <p className="text-sm text-gray-600 text-center mt-8">
+          <p className="text-sm text-dg-bevel-dark text-center mt-8">
             No entries yet. Answer the AI below — speak or type.
           </p>
         )}
         {entries.map((e) => (
           <div
             key={e.id}
-            className="bg-[#1a1a1a] border border-white/5 rounded-xl px-4 py-3"
+            className="bg-dg-panel border border-dg-ink px-4 py-3"
           >
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs text-gray-500">
+              <span className="text-xs text-dg-bevel">
                 {new Date(e.created_at).toLocaleString()}
               </span>
               <div className="flex items-center gap-2">
-                {e.mood && <span className="text-xs text-indigo-300">{e.mood}</span>}
-                <span className="text-xs text-amber-300">+{e.xp} XP</span>
+                {e.mood && <span className="text-xs text-dg-cyan">{e.mood}</span>}
+                <span className="text-xs text-dg-gold">+{e.xp} XP</span>
               </div>
             </div>
-            {e.summary && <p className="text-sm text-gray-200">{e.summary}</p>}
-            <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap">
+            {e.summary && <p className="text-sm text-white">{e.summary}</p>}
+            <p className="text-xs text-dg-bevel mt-1 whitespace-pre-wrap">
               {e.raw_text}
             </p>
             {(e.topics.length > 0 || e.categories.length > 0) && (
@@ -284,7 +284,7 @@ export function JournalPanel() {
                 {e.categories.map((c) => (
                   <span
                     key={`c-${c}`}
-                    className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-600/15 text-indigo-300"
+                    className="text-[10px] px-2 py-0.5 bg-dg-green/15 text-dg-cyan"
                   >
                     {c}
                   </span>
@@ -292,7 +292,7 @@ export function JournalPanel() {
                 {e.topics.map((t) => (
                   <span
                     key={t}
-                    className="text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-gray-400"
+                    className="text-[10px] px-2 py-0.5 bg-dg-well text-dg-muted"
                   >
                     #{t}
                   </span>
@@ -304,16 +304,16 @@ export function JournalPanel() {
       </div>
 
       {/* Reflection transcript — the AI's question sits right above the input */}
-      <div className="px-4 pt-3 border-t border-white/5">
+      <div className="px-4 pt-3 border-t border-dg-ink">
         <div className="flex items-center justify-between mb-1.5">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
             💬 Your journal AI
           </p>
           {reflectMsgs.length > 0 && (
             <button
               onClick={startReflect}
               disabled={reflecting}
-              className="text-[10px] text-gray-500 hover:text-gray-300 disabled:opacity-40"
+              className="text-[10px] text-dg-bevel hover:text-dg-muted disabled:opacity-40"
             >
               start over
             </button>
@@ -323,17 +323,17 @@ export function JournalPanel() {
           {reflectMsgs.map((m, i) => (
             <div
               key={i}
-              className={`max-w-[85%] rounded-xl px-3 py-2 text-sm whitespace-pre-wrap ${
+              className={`max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap ${
                 m.role === "assistant"
-                  ? "bg-indigo-600/15 border border-indigo-500/20 text-gray-100"
-                  : "bg-white/5 border border-white/10 text-gray-200 ml-auto"
+                  ? "bg-dg-green/15 border border-dg-cyan/20 text-white"
+                  : "bg-dg-well border border-dg-bevel-dark text-white ml-auto"
               }`}
             >
               {m.content}
             </div>
           ))}
           {reflecting && (
-            <div className="text-xs text-gray-500">thinking…</div>
+            <div className="text-xs text-dg-bevel">thinking…</div>
           )}
           <div ref={reflEndRef} />
         </div>
@@ -342,8 +342,8 @@ export function JournalPanel() {
       </div>
 
       {/* Composer — the single input, pinned at the bottom */}
-      <div className="px-4 pt-2 border-t border-white/5 bg-[#0f0f0f] pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex gap-2 items-end bg-[#1a1a1a] border border-white/10 rounded-2xl px-4 py-3 focus-within:border-indigo-500/50 transition-colors">
+      <div className="px-4 pt-2 border-t border-dg-ink bg-dg-ink pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="flex gap-2 items-end dg-panel px-4 py-3 focus-within:border-dg-cyan transition-colors">
           <textarea
             ref={taRef}
             value={text}
@@ -356,7 +356,7 @@ export function JournalPanel() {
                 : "Speak or type — the AI will ask you more…"
             }
             rows={1}
-            className="flex-1 bg-transparent text-sm text-gray-100 placeholder-gray-500 resize-none outline-none max-h-40 overflow-y-auto leading-relaxed"
+            className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 resize-none outline-none max-h-40 overflow-y-auto leading-relaxed"
             onInput={(e) => {
               const t = e.currentTarget;
               t.style.height = "auto";
@@ -368,14 +368,14 @@ export function JournalPanel() {
             onClick={toggle}
             disabled={saving || (transcribing && !recording)}
             aria-label={recording ? "Stop recording" : "Record voice"}
-            className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 ${
+            className={`flex-shrink-0 w-8 h-8 flex items-center justify-center transition-colors disabled:opacity-40 ${
               recording
-                ? "bg-red-600 hover:bg-red-500 animate-pulse"
-                : "bg-white/10 hover:bg-white/20"
+                ? "bg-dg-red hover:bg-red-500 animate-pulse"
+                : "bg-dg-panel-hi hover:bg-dg-panel-hi"
             }`}
           >
             {transcribing ? (
-              <span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              <span className="w-3 h-3 border-2 border-white/40 border-t-white animate-spin" />
             ) : (
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z" />
@@ -386,15 +386,15 @@ export function JournalPanel() {
           <button
             onClick={save}
             disabled={saving || !text.trim()}
-            className="flex-shrink-0 px-3 h-8 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs font-medium transition-colors"
+            className="flex-shrink-0 px-3 h-8 bg-dg-green hover:bg-dg-lime disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs font-medium transition-colors"
           >
             {saving ? "…" : "Send"}
           </button>
         </div>
         {voiceError ? (
-          <p className="text-xs text-red-400 mt-1.5 text-center">{voiceError}</p>
+          <p className="text-xs text-dg-red-hi mt-1.5 text-center">{voiceError}</p>
         ) : (
-          <p className="text-xs text-gray-600 mt-1.5 text-center">
+          <p className="text-xs text-dg-bevel-dark mt-1.5 text-center">
             {recording
               ? "Recording… speak as long as you like, tap mic to finish"
               : transcribing

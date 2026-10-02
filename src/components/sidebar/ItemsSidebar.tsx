@@ -144,7 +144,7 @@ export function ItemsSidebar({
       {reward && (
         <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-20">
           <div
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow-lg animate-bounce ${
+            className={`px-3 py-1.5 text-xs font-semibold animate-bounce ${
               reward.levelUp
                 ? "bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white"
                 : "bg-amber-500 text-black"
@@ -158,12 +158,12 @@ export function ItemsSidebar({
       )}
 
       {/* Header */}
-      <div className="px-4 pt-4 pb-3 border-b border-white/5">
+      <div className="px-4 pt-4 pb-3 border-b border-dg-ink">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-200 flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             Items
             {todoCount > 0 && (
-              <span className="text-[10px] bg-indigo-600 text-white px-1.5 py-0.5 rounded-full">
+              <span className="text-[10px] bg-dg-green text-white px-1.5 py-0.5">
                 {todoCount}
               </span>
             )}
@@ -173,10 +173,10 @@ export function ItemsSidebar({
               className="flex items-center gap-1.5"
               title={`${xp.totalXp} XP · ${xp.xpIntoLevel}/${xp.xpForNextLevel} to next level`}
             >
-              <span className="text-[11px] font-bold text-indigo-300">
+              <span className="text-[11px] font-bold text-dg-cyan">
                 Lv {xp.level}
               </span>
-              <div className="w-12 h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div className="w-12 h-1.5 bg-dg-panel-hi overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
                   style={{ width: `${xpPct}%` }}
@@ -189,7 +189,7 @@ export function ItemsSidebar({
         {/* Search */}
         <div className="relative mb-3">
           <svg
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-dg-bevel"
             width="12"
             height="12"
             viewBox="0 0 24 24"
@@ -205,7 +205,7 @@ export function ItemsSidebar({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search…"
-            className="w-full bg-[#1a1a1a] border border-white/10 rounded-lg pl-7 pr-3 py-1.5 text-xs text-gray-200 placeholder-gray-600 outline-none focus:border-indigo-500/50 transition-colors"
+            className="w-full dg-panel-flat pl-7 pr-3 py-1.5 text-xs text-white placeholder-gray-600 outline-none focus:border-dg-cyan transition-colors"
           />
         </div>
 
@@ -215,10 +215,10 @@ export function ItemsSidebar({
             <button
               key={f.value}
               onClick={() => setFilter(f.value)}
-              className={`flex-1 text-[10px] font-medium py-1 rounded-md transition-colors ${
+              className={`flex-1 text-[10px] font-medium py-1 transition-colors ${
                 filter === f.value
-                  ? "bg-indigo-600 text-white"
-                  : "text-gray-500 hover:text-gray-300 hover:bg-white/5"
+                  ? "bg-dg-green text-white"
+                  : "text-dg-bevel hover:text-dg-muted hover:bg-dg-well"
               }`}
             >
               {f.label}
@@ -228,11 +228,11 @@ export function ItemsSidebar({
 
         {/* Sort */}
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-[10px] text-gray-600">Sort:</span>
+          <span className="text-[10px] text-dg-bevel-dark">Sort:</span>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as SortKey)}
-            className="flex-1 text-[10px] bg-transparent text-gray-400 outline-none cursor-pointer"
+            className="flex-1 text-[10px] bg-transparent text-dg-muted outline-none cursor-pointer"
           >
             <option value="created_at">Newest</option>
             <option value="priority">Priority</option>
@@ -245,15 +245,15 @@ export function ItemsSidebar({
       <div ref={listRef} className="flex-1 overflow-y-auto py-2">
         {loading ? (
           <div className="flex items-center justify-center h-20">
-            <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+            <div className="w-4 h-4 border-2 border-dg-cyan border-t-transparent animate-spin" />
           </div>
         ) : items.length === 0 ? (
           <div className="text-center py-10 px-4">
-            <p className="text-gray-600 text-xs">
+            <p className="text-dg-bevel-dark text-xs">
               {search ? "No results found" : "Nothing here yet"}
             </p>
             {!search && (
-              <p className="text-gray-700 text-[10px] mt-1">
+              <p className="text-dg-bevel-dark text-[10px] mt-1">
                 Chat to create items
               </p>
             )}

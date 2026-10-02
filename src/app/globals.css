@@ -2,19 +2,90 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+   THE LOOK — Duck Game. Retro pixel, chunky bevels, hard shadows, no blur.
+   ----------------------------------------------------------------------------
+   Taken off the actual game rather than from memory: the Steam screenshots show
+
+     * BLACK UI BARS with all-caps pixel text, white with a black outline
+       ("MOON GRAVITY", "AINT IT TIME YOU GOT HIGHER?"), gold for numbers;
+     * GUNMETAL PANELS — a machined plate: black outline, a thick light-grey
+       bevel ring inside it, flat fill, and a hard offset shadow. No blur
+       anywhere, because nothing in a 1984 pixel game is ever soft;
+     * a handful of SATURATED accents and nothing else: lime (the platform
+       edges and pickups), brick red (the tiles), magenta, gold (costs), cyan;
+     * ONE LOUD SURFACE: the magenta→blue gradient behind the shop menu;
+     * flat fills with black outlines — shading is one shade darker, not a ramp.
+
+   WHY EVERYTHING LIVES IN THIS FILE: the same idioms repeat across a dozen
+   components (a panel, a well, a button, a chip, a label). Defining them once
+   means a component edit is a class swap, and it means the look can be tuned
+   in a single place when he says "less loud" or "denser".
+
+   WHY THE SELECTORS ARE DOUBLED (`.dg-panel.dg-panel`): Tailwind emits its
+   utilities layer AFTER this one, so a single leftover `bg-[#1a1a1a]` or
+   `rounded-xl` in a component's className would beat the component class on
+   cascade order alone. Doubling the class raises specificity to (0,2,0), which
+   beats any single utility regardless of order — so a class I missed while
+   restyling cannot silently undo the look. The sweep (scripts/pixelize.mjs)
+   still removes them; this is the belt to that braces.
+
+   THE TWO FONTS (loaded in app/layout.tsx via next/font):
+     --font-display  Press Start 2P — chrome: tab labels, titles, buttons.
+                     Very wide, so it is only ever used SHORT and ALL CAPS.
+     --font-body     Silkscreen — anything he has to actually read: chat,
+                     lists, item titles, German prose.
+   ========================================================================= */
+
 :root {
-  --background: #0f0f0f;
-  --foreground: #ededed;
+  --background: #0a0a0c;
+  --foreground: #ffffff;
+
+  /* Gunmetal, straight off the panels */
+  --dg-ink: #0a0a0c;
+  --dg-panel: #2b2b31;
+  --dg-panel-hi: #3a3a42;
+  --dg-well: #1b1b20;
+  --dg-bevel: #8d8d99;
+  --dg-bevel-dark: #4a4a55;
+  --dg-muted: #a9a9b8;
+
+  /* Accents. There are six, and there are no others. */
+  --dg-lime: #9fe021;
+  --dg-green: #35c94a;
+  --dg-red: #c62828;
+  --dg-red-hi: #e5383b;
+  --dg-magenta: #e01e8c;
+  --dg-purple: #4b1a8f;
+  --dg-blue: #1f7fd6;
+  --dg-cyan: #29c5f6;
+  --dg-gold: #ffc21f;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-body), "Courier New", monospace;
+  /* Silkscreen is a bitmap face: it is designed on a pixel grid, so the browser
+     must not smooth it, and it must not be squeezed by subpixel positions. */
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  text-rendering: geometricPrecision;
 }
 
 * {
   box-sizing: border-box;
+}
+
+::selection {
+  background: var(--dg-lime);
+  color: var(--dg-ink);
+}
+
+/* No rounded default focus ring — the focus state is a pixel outline instead. */
+:focus-visible {
+  outline: 3px dashed var(--dg-cyan);
+  outline-offset: 2px;
 }
 
 /* Native momentum scrolling + no bounce propagation on mobile scroll areas. */
@@ -24,13 +95,261 @@ body {
   overscroll-behavior-y: contain;
 }
 
+/* A chunky square scrollbar, because a rounded translucent one looks like macOS
+   and this app is meant to look like a cartridge. */
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 12px;
+  height: 12px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: var(--dg-ink);
+  border-left: 3px solid #000;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333;
-  border-radius: 3px;
+  background: var(--dg-bevel);
+  border: 3px solid var(--dg-ink);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b9b9c4;
+}
+* {
+  scrollbar-color: var(--dg-bevel) var(--dg-ink);
+}
+
+@layer components {
+  /* ── THE PLATE ──────────────────────────────────────────────────────────
+     Black outline, a 3px bevel ring inside it, a flat fill, a hard 6px shadow
+     offset down-right. This is the single most Duck-Game-shaped thing here. */
+  .dg-panel.dg-panel {
+    background: var(--dg-panel);
+    border: 3px solid var(--dg-ink);
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-bevel),
+      inset 0 3px 0 3px rgba(255, 255, 255, 0.1),
+      6px 6px 0 0 var(--dg-ink);
+  }
+
+  /* The same plate with no offset shadow, for dense lists where 6px of shadow
+     per row becomes noise. */
+  .dg-panel-flat.dg-panel-flat {
+    background: var(--dg-panel);
+    border: 3px solid var(--dg-ink);
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-bevel),
+      inset 0 3px 0 3px rgba(255, 255, 255, 0.08);
+  }
+
+  /* ── THE WELL ───────────────────────────────────────────────────────────
+     A dark recessed area for content: the inside of a panel, an input, the
+     chat log. Inset shadow only, so it reads as cut INTO the plate. */
+  .dg-well.dg-well {
+    background: var(--dg-well);
+    border: 3px solid var(--dg-ink);
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-bevel-dark),
+      inset 3px 3px 0 0 rgba(0, 0, 0, 0.55);
+  }
+
+  /* ── THE BAR ────────────────────────────────────────────────────────────
+     The black strip a title sits in. White text, black outline, and the whole
+     thing is one flat block of the darkest colour in the game. */
+  .dg-bar.dg-bar {
+    background: var(--dg-ink);
+    border: 3px solid #000;
+    border-radius: 0;
+    box-shadow: inset 0 3px 0 0 rgba(255, 255, 255, 0.12);
+  }
+
+  /* ── TEXT ───────────────────────────────────────────────────────────────
+     The 4-direction outline is what makes white pixel text readable on ANY
+     background — the game uses it on the loud gradient and on black alike. */
+  .dg-outline {
+    text-shadow:
+      2px 0 0 #000,
+      -2px 0 0 #000,
+      0 2px 0 #000,
+      0 -2px 0 #000,
+      2px 2px 0 #000,
+      -2px 2px 0 #000,
+      2px -2px 0 #000,
+      -2px -2px 0 #000;
+  }
+
+  /* Chrome: tab labels, section titles, buttons. Short and ALL CAPS only. */
+  .dg-title {
+    font-family: var(--font-display), monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.6;
+  }
+
+  /* A small caption/label in the body face. */
+  .dg-label {
+    font-family: var(--font-body), monospace;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* ── BUTTONS ────────────────────────────────────────────────────────────
+     A pixel button does not fade on hover and does not blur: it MOVES. Pressing
+     one slides the face onto its own shadow, which is the whole trick. */
+  .dg-btn.dg-btn {
+    font-family: var(--font-display), monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--dg-panel);
+    color: #fff;
+    border: 3px solid var(--dg-ink);
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-bevel),
+      4px 4px 0 0 var(--dg-ink);
+    transition: none;
+  }
+  .dg-btn.dg-btn:hover {
+    background: var(--dg-panel-hi);
+  }
+  .dg-btn.dg-btn:active,
+  .dg-btn.dg-btn[data-pressed="true"] {
+    transform: translate(4px, 4px);
+    box-shadow: inset 0 0 0 3px var(--dg-bevel);
+  }
+  .dg-btn.dg-btn:disabled {
+    opacity: 0.5;
+    transform: none;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-bevel-dark),
+      4px 4px 0 0 var(--dg-ink);
+  }
+
+  /* The green "BUY" pill, and the red one for anything destructive. */
+  .dg-btn-lime.dg-btn-lime {
+    background: var(--dg-green);
+    color: var(--dg-ink);
+    box-shadow:
+      inset 0 0 0 3px #7ee394,
+      4px 4px 0 0 var(--dg-ink);
+  }
+  .dg-btn-lime.dg-btn-lime:hover {
+    background: #4ade67;
+  }
+  .dg-btn-lime.dg-btn-lime:active {
+    transform: translate(4px, 4px);
+    box-shadow: inset 0 0 0 3px #7ee394;
+  }
+  .dg-btn-red.dg-btn-red {
+    background: var(--dg-red);
+    color: #fff;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-red-hi),
+      4px 4px 0 0 var(--dg-ink);
+  }
+  .dg-btn-red.dg-btn-red:hover {
+    background: #d43434;
+  }
+  .dg-btn-red.dg-btn-red:active {
+    transform: translate(4px, 4px);
+    box-shadow: inset 0 0 0 3px var(--dg-red-hi);
+  }
+  /* Quiet variant for the many small controls that must not shout. */
+  .dg-btn-quiet.dg-btn-quiet {
+    background: var(--dg-well);
+    color: var(--dg-muted);
+    box-shadow:
+      inset 0 0 0 2px var(--dg-bevel-dark),
+      3px 3px 0 0 var(--dg-ink);
+  }
+  .dg-btn-quiet.dg-btn-quiet:hover {
+    color: #fff;
+    background: var(--dg-panel);
+  }
+  .dg-btn-quiet.dg-btn-quiet:active {
+    transform: translate(3px, 3px);
+    box-shadow: inset 0 0 0 2px var(--dg-bevel-dark);
+  }
+
+  /* ── CHIPS ──────────────────────────────────────────────────────────────
+     The little black pills with a token and a number, bottom-left of every
+     shop screen. Used for counts, tags, ages, badges. */
+  .dg-chip.dg-chip {
+    background: var(--dg-ink);
+    border: 2px solid #000;
+    border-radius: 0;
+    box-shadow: inset 0 0 0 2px var(--dg-bevel-dark);
+    color: #fff;
+  }
+
+  /* ── INPUTS ─────────────────────────────────────────────────────────────
+     Recessed like the well, but with a cyan ring when focused. */
+  .dg-input.dg-input {
+    background: var(--dg-well);
+    color: #fff;
+    border: 3px solid var(--dg-ink);
+    border-radius: 0;
+    box-shadow: inset 0 0 0 3px var(--dg-bevel-dark);
+    font-family: var(--font-body), monospace;
+    caret-color: var(--dg-lime);
+  }
+  .dg-input.dg-input::placeholder {
+    color: var(--dg-bevel-dark);
+  }
+  .dg-input.dg-input:focus {
+    outline: none;
+    box-shadow:
+      inset 0 0 0 3px var(--dg-cyan),
+      0 0 0 3px rgba(41, 197, 246, 0.25);
+  }
+
+  /* ── THE ONE LOUD SURFACE ───────────────────────────────────────────────
+     The shop-menu gradient. Banded, not smooth, because the original is made
+     of flat strips of colour rather than a blend. */
+  .dg-psy {
+    background-color: var(--dg-purple);
+    background-image: linear-gradient(
+      160deg,
+      #e01e8c 0%,
+      #e01e8c 14%,
+      #b1179b 14%,
+      #b1179b 30%,
+      #7a1a9c 30%,
+      #7a1a9c 48%,
+      #4b1a8f 48%,
+      #4b1a8f 66%,
+      #26268f 66%,
+      #26268f 84%,
+      #16279b 84%,
+      #16279b 100%
+    );
+  }
+
+  /* ── CRT ────────────────────────────────────────────────────────────────
+     A fixed scanline sheet over the whole app. Deliberately weak: it should be
+     felt, not read, and it must never sit over the text in a way that costs
+     legibility on a phone. */
+  .dg-scanlines {
+    background-image: repeating-linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 2px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0) 4px
+    );
+  }
+
+  /* Sprites, icons and avatars: never interpolate a pixel. */
+  .dg-pixel {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* A pixel-perfect divider: 3px of black with one lighter row on top. */
+  .dg-rule {
+    height: 3px;
+    background: var(--dg-ink);
+    box-shadow: 0 -3px 0 0 var(--dg-bevel-dark);
+  }
 }

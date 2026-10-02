@@ -22,7 +22,7 @@ export function linkify(text: string): ReactNode[] {
       <SmartLink
         key={key++}
         href={href}
-        className="text-indigo-400 underline underline-offset-2 hover:text-indigo-300 break-all"
+        className="text-dg-cyan underline underline-offset-2 hover:text-dg-cyan break-all"
       >
         {raw}
       </SmartLink>

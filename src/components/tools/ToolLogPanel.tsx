@@ -83,11 +83,11 @@ export function ToolLogPanel() {
   const failed = events?.filter((e) => !e.ok).length ?? 0;
 
   return (
-    <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+    <section className="dg-panel p-4">
       <button onClick={toggle} className="w-full text-left flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-gray-200">What I actually did</h2>
-          <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
+          <h2 className="text-sm font-semibold text-white">What I actually did</h2>
+          <p className="text-xs text-dg-bevel mt-0.5 leading-relaxed">
             Every tool call, with what it was given and whether it worked. A claim with no row here
             never happened.
             {summary ? (
@@ -97,7 +97,7 @@ export function ToolLogPanel() {
                 {summary.total === 1 ? "" : "s"}
                 {summary.failed > 0 ? (
                   <>
-                    , <span className="text-amber-300 tabular-nums">{summary.failed}</span> failed
+                    , <span className="text-dg-gold tabular-nums">{summary.failed}</span> failed
                   </>
                 ) : (
                   ", none failed"
@@ -107,28 +107,28 @@ export function ToolLogPanel() {
             ) : null}
           </p>
         </div>
-        <span className="text-xs text-gray-500 flex-shrink-0 mt-0.5">{open ? "Hide" : "Show"}</span>
+        <span className="text-xs text-dg-bevel flex-shrink-0 mt-0.5">{open ? "Hide" : "Show"}</span>
       </button>
 
       {open && (
         <div className="mt-3">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[11px] text-gray-500">
+            <span className="text-[11px] text-dg-bevel">
               {events ? `${events.length} row(s)${failed ? `, ${failed} failed` : ""}` : ""}
             </span>
             <button
               onClick={() => void load()}
               disabled={loading}
-              className="text-[11px] text-gray-500 hover:text-gray-300 underline disabled:opacity-50"
+              className="text-[11px] text-dg-bevel hover:text-dg-muted underline disabled:opacity-50"
             >
               {loading ? "Loading…" : "Reload"}
             </button>
           </div>
 
-          {error && <p className="text-xs text-amber-300 mb-2">{error}</p>}
+          {error && <p className="text-xs text-dg-gold mb-2">{error}</p>}
 
           {events && events.length === 0 && (
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-dg-bevel">
               Nothing has been called yet. That is also the honest answer to &ldquo;did it do
               that?&rdquo; when it did nothing.
             </p>
@@ -138,30 +138,30 @@ export function ToolLogPanel() {
             {(events ?? []).map((e) => (
               <li
                 key={e.id}
-                className={`rounded-lg px-2.5 py-2 text-[11px] leading-snug border ${
+                className={` px-2.5 py-2 text-[11px] leading-snug border ${
                   e.ok
-                    ? "bg-white/5 border-white/5"
-                    : "bg-red-600/10 border-red-500/25"
+                    ? "bg-dg-well border-dg-ink"
+                    : "bg-dg-red/10 border-red-500/25"
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 tabular-nums flex-shrink-0">
+                  <span className="text-dg-bevel tabular-nums flex-shrink-0">
                     {when(e.created_at)}
                   </span>
                   <span
-                    className={`font-medium ${e.ok ? "text-gray-200" : "text-red-300"}`}
+                    className={`font-medium ${e.ok ? "text-white" : "text-red-300"}`}
                   >
                     {e.name}
                   </span>
                   {!e.ok && <span className="text-red-300">failed</span>}
                   {e.duration_ms !== null && (
-                    <span className="text-gray-600 tabular-nums ml-auto flex-shrink-0">
+                    <span className="text-dg-bevel-dark tabular-nums ml-auto flex-shrink-0">
                       {e.duration_ms} ms
                     </span>
                   )}
                 </div>
                 {argsLine(e.args) && (
-                  <p className="text-gray-500 mt-0.5 break-words">{argsLine(e.args)}</p>
+                  <p className="text-dg-bevel mt-0.5 break-words">{argsLine(e.args)}</p>
                 )}
                 {e.error && <p className="text-red-300/90 mt-0.5 break-words">{e.error}</p>}
               </li>

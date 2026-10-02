@@ -68,34 +68,34 @@ export function ReflectionPanel() {
       <div className="px-4 py-4 space-y-4 pb-8 max-w-xl mx-auto">
         {/* Header */}
         <div>
-          <h2 className="text-sm font-semibold text-gray-200">🌙 Reflections</h2>
-          <p className="text-xs text-gray-500 mt-0.5">{dateLabel}</p>
+          <h2 className="text-sm font-semibold text-white">🌙 Reflections</h2>
+          <p className="text-xs text-dg-bevel mt-0.5">{dateLabel}</p>
           <div className="flex flex-wrap gap-1.5 mt-2">
             <span
-              className={`text-[11px] px-2.5 py-1 rounded-full border ${
+              className={`text-[11px] px-2.5 py-1 border ${
                 journaledToday
                   ? "bg-emerald-600/15 border-emerald-500/30 text-emerald-200"
-                  : "bg-white/5 border-white/10 text-gray-400"
+                  : "bg-dg-well border-dg-bevel-dark text-dg-muted"
               }`}
             >
               {journaledToday ? "✍️ Journaled today" : "✍️ Journal missing today"}
             </span>
             {/* No "Journal streak" chip: it counted journal_entries, which nothing writes any
                 more, so it sat next to "Journal missing today" as a permanent contradiction. */}
-            <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200">
+            <span className="text-[11px] px-2.5 py-1 bg-amber-500/15 border border-amber-500/30 text-amber-200">
               🌙 Reflection streak {reflectStreak}
             </span>
           </div>
         </div>
 
         {/* Today, as recorded by the conversation */}
-        <div className="bg-[#1a1a1a] border border-white/5 rounded-xl p-4 space-y-3">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500">
+        <div className="bg-dg-panel border border-dg-ink p-4 space-y-3">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
             {hasToday ? "Today, as you told it" : "Today"}
           </p>
 
           {loading ? (
-            <p className="text-xs text-gray-500">Loading…</p>
+            <p className="text-xs text-dg-bevel">Loading…</p>
           ) : hasToday ? (
             <>
               {wentWell.trim().length > 0 && (
@@ -103,17 +103,17 @@ export function ReflectionPanel() {
                   <p className="text-[10px] text-emerald-300/80 uppercase tracking-wide">
                     Went well
                   </p>
-                  <p className="text-sm text-gray-200 leading-relaxed whitespace-pre-wrap">
+                  <p className="text-sm text-white leading-relaxed whitespace-pre-wrap">
                     {wentWell}
                   </p>
                 </div>
               )}
               {couldImprove.trim().length > 0 && (
                 <div>
-                  <p className="text-[10px] text-amber-300/80 uppercase tracking-wide">
+                  <p className="text-[10px] text-dg-gold/80 uppercase tracking-wide">
                     Could be better
                   </p>
-                  <p className="text-sm text-gray-200 leading-relaxed whitespace-pre-wrap">
+                  <p className="text-sm text-white leading-relaxed whitespace-pre-wrap">
                     {couldImprove}
                   </p>
                 </div>
@@ -123,19 +123,19 @@ export function ReflectionPanel() {
                   {doneItems.map((c) => (
                     <span
                       key={c.id}
-                      className="text-[11px] px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-gray-300"
+                      className="text-[11px] px-2.5 py-1 bg-dg-well border border-dg-bevel-dark text-dg-muted"
                     >
                       ✓ {c.label}
                     </span>
                   ))}
                 </div>
               )}
-              <p className="text-[10px] text-gray-600">
+              <p className="text-[10px] text-dg-bevel-dark">
                 {completed ? "Marked complete — your streak counted it." : "Saved so far."}
               </p>
             </>
           ) : (
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-dg-muted">
               Nothing for today yet. You do not need to fill anything in.
             </p>
           )}
@@ -144,24 +144,24 @@ export function ReflectionPanel() {
             onClick={() => {
               window.location.href = "/?tab=chat&prompt=reflection";
             }}
-            className="w-full h-11 rounded-full bg-amber-600 hover:bg-amber-500 text-xs font-medium transition-colors"
+            className="w-full h-11 bg-amber-600 hover:bg-amber-500 text-xs font-medium transition-colors"
           >
             {hasToday ? "Continue in the conversation →" : "Do my reflection in the conversation →"}
           </button>
         </div>
 
         {/* Earlier reflections */}
-        <div className="bg-[#1a1a1a] border border-white/5 rounded-xl p-4">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-2">
+        <div className="bg-dg-panel border border-dg-ink p-4">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-2">
             Earlier reflections
           </p>
           {history.length === 0 ? (
-            <p className="text-xs text-gray-600">None yet.</p>
+            <p className="text-xs text-dg-bevel-dark">None yet.</p>
           ) : (
             <div className="space-y-2.5 max-h-80 overflow-y-auto">
               {history.slice(0, 14).map((h) => (
-                <div key={h.id} className="border-t border-white/5 pt-2.5 first:border-0 first:pt-0">
-                  <p className="text-[11px] text-gray-500">
+                <div key={h.id} className="border-t border-dg-ink pt-2.5 first:border-0 first:pt-0">
+                  <p className="text-[11px] text-dg-bevel">
                     {new Date(`${h.day}T00:00:00`).toLocaleDateString(undefined, {
                       weekday: "short",
                       day: "numeric",
@@ -169,10 +169,10 @@ export function ReflectionPanel() {
                     })}
                   </p>
                   {h.went_well && (
-                    <p className="text-xs text-gray-300 leading-relaxed">👍 {h.went_well}</p>
+                    <p className="text-xs text-dg-muted leading-relaxed">👍 {h.went_well}</p>
                   )}
                   {h.could_improve && (
-                    <p className="text-xs text-gray-400 leading-relaxed">
+                    <p className="text-xs text-dg-muted leading-relaxed">
                       🔧 {h.could_improve}
                     </p>
                   )}

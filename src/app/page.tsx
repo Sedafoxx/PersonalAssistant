@@ -74,45 +74,61 @@ export default function Home() {
   }, [sidebarOpen]);
 
   return (
-    <div className="flex h-dvh bg-[#0f0f0f] text-gray-100">
-      {/* Sidebar */}
+    <div className="flex h-dvh bg-dg-ink text-white">
+      {/* Sidebar. The header is the one place in the app that gets the loud shop-menu gradient,
+          so the loudness has a home and the working surfaces stay dark. */}
       <aside
         className={`${
           sidebarOpen ? "w-72" : "w-0"
-        } flex-shrink-0 border-r border-white/5 overflow-hidden transition-all duration-200`}
+        } flex-shrink-0 overflow-hidden border-r-[3px] border-black bg-dg-panel transition-all duration-200`}
       >
-        <ItemsSidebar refreshKey={refreshKey} onItemsChange={refreshItems} />
+        <div className="flex h-full flex-col">
+          <div className="dg-psy border-b-[3px] border-black px-3 py-3">
+            <span className="dg-title dg-outline text-[11px] text-white">Items</span>
+          </div>
+          <div className="min-h-0 flex-1">
+            <ItemsSidebar refreshKey={refreshKey} onItemsChange={refreshItems} />
+          </div>
+        </div>
       </aside>
 
       {/* Main chat area */}
-      <main className="flex-1 flex flex-col min-w-0">
-        {/* Topbar */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-white/5">
+      <main className="flex min-w-0 flex-1 flex-col">
+        {/* The top bar is a black strip with the wordmark and the tabs, exactly like the black
+            title strips on every Duck Game menu screen. */}
+        <div className="dg-bar flex items-center gap-2 px-2 py-2 sm:px-3">
           <button
             onClick={() => setSidebarOpen((o) => !o)}
-            className="w-10 h-10 -ml-2 flex items-center justify-center text-gray-500 hover:text-gray-300 transition-colors"
+            className="dg-btn dg-btn-quiet flex h-9 w-9 items-center justify-center"
             title="Toggle sidebar"
             aria-label="Toggle sidebar"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="18" height="18" rx="2" />
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+              className="dg-pixel"
+            >
+              <rect x="3" y="3" width="18" height="18" />
               <path d="M9 3v18" />
             </svg>
           </button>
-          <h1 className="text-sm font-semibold text-gray-300 hidden sm:block">
+
+          <h1 className="dg-title dg-outline hidden text-[12px] text-dg-lime sm:block">
             Nova
           </h1>
 
           {/* Tabs */}
-          <div className="ml-auto flex gap-1 bg-white/5 rounded-lg p-0.5 overflow-x-auto max-w-full">
+          <div className="ml-auto flex gap-1.5 overflow-x-auto pb-1">
             {TABS.map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className={`px-3 min-h-[36px] rounded-md text-xs font-medium capitalize whitespace-nowrap transition-colors ${
-                  tab === t
-                    ? "bg-indigo-600 text-white"
-                    : "text-gray-400 hover:text-gray-200"
+                className={`dg-btn min-h-[36px] whitespace-nowrap px-2.5 text-[9px] sm:text-[10px] ${
+                  tab === t ? "dg-btn-lime" : "dg-btn-quiet"
                 }`}
               >
                 {t}
@@ -121,7 +137,7 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-hidden">
           {tab === "chat" ? (
             <ChatPanel onItemsChange={refreshItems} />
           ) : tab === "today" ? (

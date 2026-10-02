@@ -136,7 +136,7 @@ function hostLabel(url: string): string | null {
 }
 
 const BUCKET_STYLE: Record<Bucket, string> = {
-  growth: "bg-indigo-500/15 text-indigo-300 border-indigo-500/20",
+  growth: "bg-dg-green/15 text-dg-cyan border-dg-cyan/20",
   fun: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/20",
 };
 
@@ -448,41 +448,41 @@ export function FeedPanel() {
     <div className="h-full overflow-y-auto overscroll-contain">
       <div className="px-4 py-4 pb-16 max-w-xl mx-auto space-y-4">
         {/* Header */}
-        <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+        <div className="dg-panel p-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-gray-200">
+              <h2 className="text-sm font-semibold text-white">
                 {view ? `Your ${count} for today` : "Your feed"}
                 {view && (
-                  <span className="text-gray-400 font-normal">
+                  <span className="text-dg-muted font-normal">
                     {" "}
                     · about {minutes} minutes
                   </span>
                 )}
               </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
+              <p className="text-xs text-dg-bevel mt-0.5">
                 Links open in a new tab. Nothing plays on its own.
               </p>
-              <p className="text-xs text-gray-500 mt-0.5">
+              <p className="text-xs text-dg-bevel mt-0.5">
                 Only what scores 3 or more, grouped by the goal it serves.
               </p>
             </div>
           </div>
 
           {/* Thin budget bar (used / total minutes). */}
-          <div className="mt-3 h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="mt-3 h-1.5 bg-dg-panel-hi overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
               style={{ width: `${pct}%` }}
             />
           </div>
-          <p className="text-[11px] text-gray-500 mt-1.5 tabular-nums">
+          <p className="text-[11px] text-dg-bevel mt-1.5 tabular-nums">
             {minutes} of {budgetMinutes} minutes
           </p>
         </div>
 
         {error && (
-          <div className="bg-red-600/10 border border-red-500/30 rounded-xl p-3 text-xs text-red-300 flex items-center justify-between gap-2">
+          <div className="bg-dg-red/10 border border-red-500/30 p-3 text-xs text-red-300 flex items-center justify-between gap-2">
             <span>{error}</span>
             <button onClick={fetchFeed} className="underline flex-shrink-0">
               Retry
@@ -494,15 +494,15 @@ export function FeedPanel() {
         <section>
           {loading && !view ? (
             <div className="flex items-center justify-center h-20">
-              <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-dg-cyan border-t-transparent animate-spin" />
             </div>
           ) : items.length === 0 ? (
-            <div className="bg-[#1a1a1a] border border-white/10 rounded-xl px-4 py-8 text-center">
-              <p className="text-sm text-gray-400">That is everything for today.</p>
+            <div className="dg-panel px-4 py-8 text-center">
+              <p className="text-sm text-dg-muted">That is everything for today.</p>
               <button
                 onClick={refresh}
                 disabled={refreshing}
-                className="mt-2 text-xs text-gray-500 hover:text-gray-300 underline disabled:opacity-50 transition-colors"
+                className="mt-2 text-xs text-dg-bevel hover:text-dg-muted underline disabled:opacity-50 transition-colors"
               >
                 {refreshing ? "Looking again…" : "Look for more"}
               </button>
@@ -511,7 +511,7 @@ export function FeedPanel() {
             <div className="space-y-4">
               {groups.map((group) => (
                 <div key={group.title}>
-                  <h3 className="text-[11px] uppercase tracking-wide text-gray-500 px-1 mb-2">
+                  <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">
                     {group.title}
                   </h3>
                   <ul className="space-y-2">
@@ -535,10 +535,10 @@ export function FeedPanel() {
             The heading states the count, and the line at the very bottom says
             plainly when there is nothing left above the bar. */}
         <section>
-          <h3 className="text-[11px] uppercase tracking-wide text-gray-500 px-1 mb-2">
+          <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">
             More, same bar
             {poolLeft > 0 && (
-              <span className="text-gray-600 normal-case tracking-normal">
+              <span className="text-dg-bevel-dark normal-case tracking-normal">
                 {" "}
                 · {poolItems.length} of {poolLeft}
               </span>
@@ -560,7 +560,7 @@ export function FeedPanel() {
           {/* The trigger. Kept in the DOM while there is more to come. */}
           <div ref={sentinelRef} className="h-6" aria-hidden="true" />
 
-          <p className="text-center text-[11px] text-gray-500 py-2 leading-relaxed">
+          <p className="text-center text-[11px] text-dg-bevel py-2 leading-relaxed">
             {moreBusy
               ? "Looking for more…"
               : !started
@@ -581,25 +581,25 @@ export function FeedPanel() {
         {/* What I think you are into — quiet, and removable in one tap. */}
         {view && view.interests.length > 0 && (
           <section>
-            <h3 className="text-[11px] uppercase tracking-wide text-gray-500 px-1 mb-2">
+            <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">
               What I think you are into
             </h3>
             <ul className="space-y-1.5">
               {view.interests.map((interest) => (
                 <li
                   key={interest.id}
-                  className="bg-[#1a1a1a] border border-white/10 rounded-xl px-3 py-2.5 flex items-start gap-3"
+                  className="dg-panel px-3 py-2.5 flex items-start gap-3"
                 >
                   <div className="flex-1 min-w-0">
                     <span
                       className={`block text-sm ${
-                        interest.kind === "avoid" ? "text-gray-400 line-through" : "text-gray-200"
+                        interest.kind === "avoid" ? "text-dg-muted line-through" : "text-white"
                       }`}
                     >
                       {interest.text}
                     </span>
                     {interest.evidence && (
-                      <span className="block text-[11px] text-gray-500 mt-0.5 leading-snug">
+                      <span className="block text-[11px] text-dg-bevel mt-0.5 leading-snug">
                         {interest.evidence}
                       </span>
                     )}
@@ -607,7 +607,7 @@ export function FeedPanel() {
                   <button
                     onClick={() => removeInterest(interest.id)}
                     aria-label={`Remove ${interest.text}`}
-                    className="flex-shrink-0 h-9 w-9 flex items-center justify-center rounded-lg text-gray-500 hover:text-red-300 hover:bg-red-500/10 transition-colors"
+                    className="flex-shrink-0 h-9 w-9 flex items-center justify-center text-dg-bevel hover:text-red-300 hover:bg-red-500/10 transition-colors"
                   >
                     <svg
                       width="14"
@@ -699,68 +699,68 @@ function FeedCard({
           : "this one could not be read here";
 
   return (
-    <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-3.5">
+    <div className="dg-panel p-3.5">
       <SmartLink
         href={item.url}
-        className="block text-sm font-medium text-gray-100 leading-snug hover:text-indigo-300 transition-colors"
+        className="block text-sm font-medium text-white leading-snug hover:text-dg-cyan transition-colors"
       >
         {item.title}
       </SmartLink>
 
       <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-300">
+        <span className="text-[10px] px-1.5 py-0.5 bg-dg-well text-dg-muted">
           {chipLabel(item)}
         </span>
         <span
-          className={`text-[10px] px-1.5 py-0.5 rounded border ${BUCKET_STYLE[bucket]}`}
+          className={`text-[10px] px-1.5 py-0.5 border ${BUCKET_STYLE[bucket]}`}
         >
           {bucket}
         </span>
         {/* The 1-5 score, as a chip, right beside the bucket tag. */}
         <span
           title={`Scores ${score} of 5 for this goal`}
-          className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-300 tabular-nums"
+          className="text-[10px] px-1.5 py-0.5 bg-dg-well text-dg-muted tabular-nums"
         >
           {score}/5
         </span>
         {item.creator && (
-          <span className="text-[11px] text-gray-500 truncate">{item.creator}</span>
+          <span className="text-[11px] text-dg-bevel truncate">{item.creator}</span>
         )}
-        {host && <span className="text-[11px] text-gray-600 truncate">· {host}</span>}
+        {host && <span className="text-[11px] text-dg-bevel-dark truncate">· {host}</span>}
       </div>
 
-      <p className="text-xs text-gray-500 mt-2 leading-snug">because {reason}</p>
+      <p className="text-xs text-dg-bevel mt-2 leading-snug">because {reason}</p>
 
       {/* The text itself, in place. */}
       {item.summary && !reading && (
-        <p className="text-xs text-gray-400 mt-2 leading-relaxed line-clamp-3">
+        <p className="text-xs text-dg-muted mt-2 leading-relaxed line-clamp-3">
           {item.summary}
         </p>
       )}
 
       {reading && (
-        <div className="mt-3 border-t border-white/10 pt-3">
+        <div className="mt-3 border-t border-dg-bevel-dark pt-3">
           {busy ? (
-            <p className="text-xs text-gray-500">Getting the text…</p>
+            <p className="text-xs text-dg-bevel">Getting the text…</p>
           ) : (
             <>
-              <p className="text-[10px] uppercase tracking-wide text-gray-600 mb-1.5">
+              <p className="text-[10px] uppercase tracking-wide text-dg-bevel-dark mb-1.5">
                 {sourceLabel}
               </p>
               {reader?.text ? (
                 <div className="max-h-[60vh] overflow-y-auto pr-1">
-                  <p className="text-[13px] text-gray-300 leading-relaxed whitespace-pre-wrap">
+                  <p className="text-[13px] text-dg-muted leading-relaxed whitespace-pre-wrap">
                     {reader.text}
                   </p>
                 </div>
               ) : (
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-dg-bevel">
                   Nothing readable was stored for this one.
                 </p>
               )}
               <SmartLink
                 href={item.url}
-                className="inline-block mt-2 text-[11px] text-indigo-400 underline underline-offset-2"
+                className="inline-block mt-2 text-[11px] text-dg-cyan underline underline-offset-2"
               >
                 {isMedia ? "Open in the app" : "Open the original"}
               </SmartLink>
@@ -778,7 +778,7 @@ function FeedCard({
         {isMedia ? (
           <SmartLink
             href={item.url}
-            className="flex-1 h-10 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center justify-center"
+            className="flex-1 h-10 bg-dg-green hover:bg-dg-lime text-white text-xs font-medium transition-colors flex items-center justify-center"
           >
             {item.kind === "podcast" ? "Play in the app" : "Watch in the app"}
           </SmartLink>
@@ -786,7 +786,7 @@ function FeedCard({
           <button
             onClick={toggleReader}
             disabled={busy}
-            className="flex-1 h-10 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium transition-colors"
+            className="flex-1 h-10 bg-dg-green hover:bg-dg-lime disabled:opacity-50 text-white text-xs font-medium transition-colors"
           >
             {reading ? "Close" : "Read here"}
           </button>
@@ -795,7 +795,7 @@ function FeedCard({
           <button
             onClick={toggleReader}
             disabled={busy}
-            className="h-10 px-3 rounded-lg bg-white/5 text-gray-300 text-xs font-medium hover:bg-white/10 transition-colors"
+            className="h-10 px-3 bg-dg-well text-dg-muted text-xs font-medium hover:bg-dg-panel-hi transition-colors"
           >
             {reading ? "Hide" : "About"}
           </button>
@@ -807,13 +807,13 @@ function FeedCard({
             is no saved list on screen to file it into. */}
         <button
           onClick={onDone}
-          className="h-10 px-3 rounded-lg bg-indigo-600/20 text-indigo-200 border border-indigo-500/30 text-xs font-medium hover:bg-indigo-600/30 transition-colors"
+          className="h-10 px-3 bg-dg-green/20 text-indigo-200 border border-dg-cyan/30 text-xs font-medium hover:bg-dg-green/30 transition-colors"
         >
           Done
         </button>
         <button
           onClick={onDismiss}
-          className="h-10 px-3 rounded-lg bg-white/5 text-gray-400 text-xs font-medium hover:text-gray-200 hover:bg-white/10 transition-colors"
+          className="h-10 px-3 bg-dg-well text-dg-muted text-xs font-medium hover:text-white hover:bg-dg-panel-hi transition-colors"
         >
           Not for me
         </button>

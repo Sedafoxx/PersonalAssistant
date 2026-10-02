@@ -72,15 +72,15 @@ export function ListsPanel({ refreshKey }: { refreshKey: number }) {
     <div className="flex flex-col h-full max-w-xl mx-auto w-full">
       {/* Tabs */}
       <div className="px-4 pt-4 pb-3">
-        <div className="flex gap-1 bg-white/5 rounded-lg p-0.5">
+        <div className="flex gap-1 bg-dg-well p-0.5">
           {TABS.map((t) => (
             <button
               key={t.value}
               onClick={() => setList(t.value)}
-              className={`flex-1 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
                 list === t.value
-                  ? "bg-indigo-600 text-white"
-                  : "text-gray-400 hover:text-gray-200"
+                  ? "bg-dg-green text-white"
+                  : "text-dg-muted hover:text-white"
               }`}
             >
               {t.label}
@@ -91,18 +91,18 @@ export function ListsPanel({ refreshKey }: { refreshKey: number }) {
 
       {/* Add row */}
       <div className="px-4 pb-3">
-        <div className="flex gap-2 items-center bg-[#1a1a1a] border border-white/10 rounded-xl px-3 py-2 focus-within:border-indigo-500/50 transition-colors">
+        <div className="flex gap-2 items-center dg-panel px-3 py-2 focus-within:border-dg-cyan transition-colors">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && add()}
             placeholder={`Add to ${list}…`}
-            className="flex-1 bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none"
+            className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 outline-none"
           />
           <button
             onClick={add}
             disabled={!input.trim()}
-            className="flex-shrink-0 w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 flex items-center justify-center transition-colors"
+            className="flex-shrink-0 w-7 h-7 bg-dg-green hover:bg-dg-lime disabled:opacity-40 flex items-center justify-center transition-colors"
             aria-label="Add"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -116,12 +116,12 @@ export function ListsPanel({ refreshKey }: { refreshKey: number }) {
       <div className="flex-1 overflow-y-auto px-4 pb-4">
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-20">
-            <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+            <div className="w-4 h-4 border-2 border-dg-cyan border-t-transparent animate-spin" />
           </div>
         ) : items.length === 0 ? (
           <div className="text-center py-12">
-            <p className="text-gray-600 text-sm">Nothing on your {list} list</p>
-            <p className="text-gray-700 text-xs mt-1">
+            <p className="text-dg-bevel-dark text-sm">Nothing on your {list} list</p>
+            <p className="text-dg-bevel-dark text-xs mt-1">
               Add above, or just tell the assistant in chat
             </p>
           </div>
@@ -130,13 +130,13 @@ export function ListsPanel({ refreshKey }: { refreshKey: number }) {
             {items.map((item) => (
               <li
                 key={item.id}
-                className="group flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-white/5"
+                className="group flex items-center gap-3 px-2 py-2 hover:bg-dg-well"
               >
                 <button
                   onClick={() => toggle(item)}
-                  className={`flex-shrink-0 w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+                  className={`flex-shrink-0 w-5 h-5 border flex items-center justify-center transition-colors ${
                     item.checked
-                      ? "bg-indigo-600 border-indigo-600"
+                      ? "bg-dg-green border-indigo-600"
                       : "border-gray-600 hover:border-indigo-400"
                   }`}
                   aria-label={item.checked ? "Uncheck" : "Check"}
@@ -149,14 +149,14 @@ export function ListsPanel({ refreshKey }: { refreshKey: number }) {
                 </button>
                 <span
                   className={`flex-1 text-sm ${
-                    item.checked ? "line-through text-gray-600" : "text-gray-200"
+                    item.checked ? "line-through text-dg-bevel-dark" : "text-white"
                   }`}
                 >
                   {item.name}
                 </span>
                 <button
                   onClick={() => remove(item.id)}
-                  className="flex-shrink-0 text-gray-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                  className="flex-shrink-0 text-dg-bevel-dark hover:text-dg-red-hi opacity-0 group-hover:opacity-100 transition-all"
                   aria-label="Remove"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -174,7 +174,7 @@ export function ListsPanel({ refreshKey }: { refreshKey: number }) {
         <div className="px-4 pb-4">
           <button
             onClick={clearChecked}
-            className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-sm text-gray-300 transition-colors"
+            className="w-full py-2 bg-dg-well hover:bg-dg-panel-hi text-sm text-dg-muted transition-colors"
           >
             Clear {checkedCount} checked
           </button>

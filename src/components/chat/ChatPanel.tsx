@@ -451,16 +451,16 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     <div className="flex flex-col h-full">
       {/* One identity, plus the manual reset. No list of past conversations here: the
           current one loads by itself on every device, which is the part that matters. */}
-      <div className="px-4 pt-3 border-b border-white/5">
+      <div className="px-4 pt-3 border-b border-dg-ink">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-dg-bevel">
             Nova · one conversation
           </p>
           <button
             onClick={newChat}
             disabled={loading}
             title="Start a new chat (the current one stays in your history)"
-            className="px-3 py-1 rounded-md text-xs font-medium text-gray-400 hover:text-gray-200 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="px-3 py-1 text-xs font-medium text-dg-muted hover:text-white bg-dg-well hover:bg-dg-panel-hi disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             ✚ New chat
           </button>
@@ -476,12 +476,12 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         {brief && (
           <div className="mb-3">
             <div className="flex items-center gap-2 px-1 mb-1">
-              <span className="text-[10px] uppercase tracking-wide text-gray-500">
+              <span className="text-[10px] uppercase tracking-wide text-dg-bevel">
                 Brief
               </span>
-              <span className="text-[10px] text-gray-600">read from your record</span>
+              <span className="text-[10px] text-dg-bevel-dark">read from your record</span>
             </div>
-            <div className="max-w-[80%] px-3.5 py-2.5 rounded-xl border border-white/5 bg-white/[0.02] text-xs leading-relaxed text-gray-400 whitespace-pre-wrap">
+            <div className="max-w-[80%] px-3.5 py-2.5 border border-dg-ink bg-white/[0.02] text-xs leading-relaxed text-dg-muted whitespace-pre-wrap">
               {brief.text}
             </div>
           </div>
@@ -497,7 +497,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                         key={opt}
                         onClick={() => pickSingle(opt)}
                         disabled={loading}
-                        className="px-3 py-1.5 rounded-full text-sm bg-indigo-600/20 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-600/40 disabled:opacity-40 transition-colors"
+                        className="px-3 py-1.5 text-sm bg-dg-green/20 border border-dg-cyan/40 text-indigo-200 hover:bg-dg-green/40 disabled:opacity-40 transition-colors"
                       >
                         {opt}
                       </button>
@@ -511,10 +511,10 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                             key={opt}
                             onClick={() => toggleMulti(i, opt)}
                             disabled={loading}
-                            className={`px-3 py-1.5 rounded-full text-sm border transition-colors disabled:opacity-40 ${
+                            className={`px-3 py-1.5 text-sm border transition-colors disabled:opacity-40 ${
                               sel
-                                ? "bg-indigo-600 border-indigo-500 text-white"
-                                : "bg-indigo-600/10 border-indigo-500/40 text-indigo-200 hover:bg-indigo-600/30"
+                                ? "bg-dg-green border-dg-cyan text-white"
+                                : "bg-dg-green/10 border-dg-cyan/40 text-indigo-200 hover:bg-dg-green/30"
                             }`}
                           >
                             {sel ? "✓ " : ""}
@@ -525,7 +525,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                       <button
                         onClick={() => confirmMulti(i)}
                         disabled={loading || (multiSel[i] ?? []).length === 0}
-                        className="px-3 py-1.5 rounded-full text-sm bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-30 transition-colors"
+                        className="px-3 py-1.5 text-sm bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-30 transition-colors"
                       >
                         Confirm
                       </button>
@@ -537,14 +537,14 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         ))}
         {loading && messages[messages.length - 1]?.content === "" && (
           <div className="flex justify-start mb-3">
-            <div className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-xs font-bold mr-2 flex-shrink-0 mt-1">
+            <div className="w-7 h-7 bg-dg-green flex items-center justify-center text-xs font-bold mr-2 flex-shrink-0 mt-1">
               AI
             </div>
-            <div className="bg-[#1a1a1a] border border-white/5 rounded-2xl rounded-bl-sm px-4 py-3">
+            <div className="bg-dg-panel border border-dg-ink px-4 py-3">
               <div className="flex gap-1">
-                <span className="w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce [animation-delay:0ms]" />
-                <span className="w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce [animation-delay:150ms]" />
-                <span className="w-1.5 h-1.5 bg-gray-500 rounded-full animate-bounce [animation-delay:300ms]" />
+                <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:0ms]" />
+                <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:150ms]" />
+                <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:300ms]" />
               </div>
             </div>
           </div>
@@ -553,17 +553,17 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       </div>
 
       {/* Input */}
-      <div className="px-4 pb-4 pt-2 border-t border-white/5">
+      <div className="px-4 pb-4 pt-2 border-t border-dg-ink">
         {/* Attached file chip */}
         {attachedFile && (
-          <div className="mb-2 flex items-center gap-2 bg-indigo-600/10 border border-indigo-500/30 rounded-lg px-3 py-1.5 text-xs text-indigo-200">
+          <div className="mb-2 flex items-center gap-2 bg-dg-green/10 border border-dg-cyan/30 px-3 py-1.5 text-xs text-indigo-200">
             <span>📎 {attachedFile.name}</span>
-            <span className="text-indigo-400/70">
+            <span className="text-dg-cyan/70">
               ({Math.round(attachedFile.text.length / 1024)} KB loaded)
             </span>
             <button
               onClick={() => setAttachedFile(null)}
-              className="ml-auto text-indigo-300 hover:text-white"
+              className="ml-auto text-dg-cyan hover:text-white"
               aria-label="Remove file"
             >
               ✕
@@ -571,10 +571,10 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           </div>
         )}
         {fileError && (
-          <div className="mb-2 text-xs text-red-400">{fileError}</div>
+          <div className="mb-2 text-xs text-dg-red-hi">{fileError}</div>
         )}
 
-        <div className="flex gap-2 items-end bg-[#1a1a1a] border border-white/10 rounded-2xl px-4 py-3 focus-within:border-indigo-500/50 transition-colors">
+        <div className="flex gap-2 items-end dg-panel px-4 py-3 focus-within:border-dg-cyan transition-colors">
           <input
             ref={fileInputRef}
             type="file"
@@ -590,7 +590,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             disabled={loading}
             aria-label="Attach file"
             title="Attach a file (txt, pdf, docx, csv, code…)"
-            className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-dg-panel-hi hover:bg-dg-panel-hi disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -609,7 +609,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                 : "Message your assistant…"
             }
             rows={1}
-            className="flex-1 bg-transparent text-sm text-gray-100 placeholder-gray-500 resize-none outline-none max-h-40 overflow-y-auto leading-relaxed"
+            className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 resize-none outline-none max-h-40 overflow-y-auto leading-relaxed"
             style={{ height: "auto" }}
             onInput={(e) => {
               const t = e.currentTarget;
@@ -622,14 +622,14 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             onClick={toggleRecording}
             disabled={loading || (transcribing && !recording)}
             aria-label={recording ? "Stop recording" : "Record voice"}
-            className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`flex-shrink-0 w-8 h-8 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               recording
-                ? "bg-red-600 hover:bg-red-500 animate-pulse"
-                : "bg-white/10 hover:bg-white/20"
+                ? "bg-dg-red hover:bg-red-500 animate-pulse"
+                : "bg-dg-panel-hi hover:bg-dg-panel-hi"
             }`}
           >
             {transcribing ? (
-              <span className="w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              <span className="w-3 h-3 border-2 border-white/40 border-t-white animate-spin" />
             ) : (
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z" />
@@ -640,7 +640,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           <button
             onClick={send}
             disabled={loading || (!input.trim() && !attachedFile)}
-            className="flex-shrink-0 w-8 h-8 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+            className="flex-shrink-0 w-8 h-8 bg-dg-green hover:bg-dg-lime disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
               <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
@@ -649,7 +649,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         </div>
         <p
           className={`text-xs mt-1.5 text-center ${
-            voiceError || fileError ? "text-red-400" : "text-gray-600"
+            voiceError || fileError ? "text-dg-red-hi" : "text-dg-bevel-dark"
           }`}
         >
           {(voiceError ?? fileError) ??

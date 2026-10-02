@@ -1790,7 +1790,7 @@ function parseRanking(raw: string): RawRanking[] {
     seen.add(index);
     out.push({
       index,
-      // An integer 1-5: rounded and clamped, so a model that returns 0 or 120
+      // An integer 1-5: and clamped, so a model that returns 0 or 120
       // cannot leak a foreign scale into the table.
       score: Math.max(1, Math.min(MAX_SCORE, Math.round(n))),
       reason,

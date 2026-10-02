@@ -114,12 +114,12 @@ export function MemoryPanel() {
   }
 
   return (
-    <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4 space-y-3">
+    <section className="dg-panel p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-[11px] uppercase tracking-wide text-gray-500">
+        <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
           🧠 What I remember
         </p>
-        <p className="text-[10px] text-gray-600">
+        <p className="text-[10px] text-dg-bevel-dark">
           {facts.length} fact{facts.length === 1 ? "" : "s"} · {topics.length} topic
           {topics.length === 1 ? "" : "s"}
         </p>
@@ -128,25 +128,25 @@ export function MemoryPanel() {
       {error && <p className="text-xs text-red-300">{error}</p>}
 
       {pending.length > 0 && (
-        <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 space-y-2">
+        <div className="bg-amber-500/10 border border-amber-500/30 p-3 space-y-2">
           <p className="text-[11px] text-amber-200 font-medium">
             Nova proposed removing {pending.length} fact
             {pending.length === 1 ? "" : "s"} — it never deletes on its own
           </p>
           {pending.map((f) => (
             <div key={f.id} className="flex items-center gap-2">
-              <span className="flex-1 min-w-0 text-xs text-gray-300 truncate">
+              <span className="flex-1 min-w-0 text-xs text-dg-muted truncate">
                 {f.key}: {f.value}
               </span>
               <button
                 onClick={() => patchFact({ id: f.id, status: "superseded" })}
-                className="h-10 px-3 rounded-full bg-red-500/20 text-red-200 text-xs font-medium"
+                className="h-10 px-3 bg-red-500/20 text-red-200 text-xs font-medium"
               >
                 Remove
               </button>
               <button
                 onClick={() => patchFact({ id: f.id, status: "active" })}
-                className="h-10 px-3 rounded-full bg-white/10 text-gray-200 text-xs font-medium"
+                className="h-10 px-3 bg-dg-panel-hi text-white text-xs font-medium"
               >
                 Keep
               </button>
@@ -156,9 +156,9 @@ export function MemoryPanel() {
       )}
 
       {loading && topics.length === 0 ? (
-        <p className="text-xs text-gray-600">Loading…</p>
+        <p className="text-xs text-dg-bevel-dark">Loading…</p>
       ) : topics.length === 0 ? (
-        <p className="text-xs text-gray-600">
+        <p className="text-xs text-dg-bevel-dark">
           Nothing maintained yet. Tell me something concrete and I will keep it
           current from then on.
         </p>
@@ -170,43 +170,43 @@ export function MemoryPanel() {
           return (
             <div
               key={t.id}
-              className="border-t border-white/5 pt-3 first:border-0 first:pt-0"
+              className="border-t border-dg-ink pt-3 first:border-0 first:pt-0"
             >
-              <p className="text-xs font-semibold text-gray-200">{t.title}</p>
+              <p className="text-xs font-semibold text-white">{t.title}</p>
               {t.summary && (
-                <p className="text-xs text-gray-400 mt-0.5 leading-relaxed">
+                <p className="text-xs text-dg-muted mt-0.5 leading-relaxed">
                   {t.summary}
                 </p>
               )}
 
               {live.length === 0 ? (
-                <p className="text-xs text-gray-600 mt-1.5">No live facts right now.</p>
+                <p className="text-xs text-dg-bevel-dark mt-1.5">No live facts right now.</p>
               ) : (
                 <div className="mt-1.5 space-y-1">
                   {live.map((f) =>
                     editing === f.id ? (
                       <div key={f.id} className="flex items-center gap-2">
-                        <span className="text-xs text-gray-500 flex-shrink-0">
+                        <span className="text-xs text-dg-bevel flex-shrink-0">
                           {f.key}:
                         </span>
                         <input
                           value={draft}
                           onChange={(e) => setDraft(e.target.value)}
-                          className="flex-1 min-w-0 bg-transparent text-xs text-gray-100 border border-white/10 rounded-md px-2 py-2 outline-none focus:border-indigo-500/50"
+                          className="flex-1 min-w-0 bg-transparent text-xs text-white border border-dg-bevel-dark px-2 py-2 outline-none focus:border-dg-cyan"
                         />
                         <button
                           onClick={() => patchFact({ id: f.id, value: draft })}
-                          className="h-10 px-3 rounded-full bg-indigo-600 text-white text-xs font-medium"
+                          className="h-10 px-3 bg-dg-green text-white text-xs font-medium"
                         >
                           Save
                         </button>
                       </div>
                     ) : (
                       <div key={f.id} className="flex items-center gap-1">
-                        <span className="flex-1 min-w-0 text-xs text-gray-300 truncate">
-                          <span className="text-gray-500">{f.key}:</span> {f.value}
+                        <span className="flex-1 min-w-0 text-xs text-dg-muted truncate">
+                          <span className="text-dg-bevel">{f.key}:</span> {f.value}
                           {f.pinned && (
-                            <span className="ml-1.5 text-[10px] text-amber-300">
+                            <span className="ml-1.5 text-[10px] text-dg-gold">
                               pinned
                             </span>
                           )}
@@ -216,19 +216,19 @@ export function MemoryPanel() {
                             setEditing(f.id);
                             setDraft(f.value);
                           }}
-                          className="h-10 px-2 text-xs text-gray-400"
+                          className="h-10 px-2 text-xs text-dg-muted"
                         >
                           Edit
                         </button>
                         <button
                           onClick={() => patchFact({ id: f.id, pinned: !f.pinned })}
-                          className="h-10 px-2 text-xs text-gray-400"
+                          className="h-10 px-2 text-xs text-dg-muted"
                         >
                           {f.pinned ? "Unpin" : "Pin"}
                         </button>
                         <button
                           onClick={() => patchFact({ id: f.id, status: "superseded" })}
-                          className="h-10 px-2 text-xs text-gray-500"
+                          className="h-10 px-2 text-xs text-dg-bevel"
                         >
                           Retire
                         </button>
@@ -240,7 +240,7 @@ export function MemoryPanel() {
 
               <button
                 onClick={() => toggleHistory(t.id)}
-                className="mt-1 text-[10px] text-gray-600"
+                className="mt-1 text-[10px] text-dg-bevel-dark"
               >
                 {hist
                   ? `hide earlier values${retired.length ? ` (${retired.length})` : ""}`
@@ -249,7 +249,7 @@ export function MemoryPanel() {
               {hist && retired.length > 0 && (
                 <div className="mt-1 space-y-0.5">
                   {retired.map((f) => (
-                    <p key={f.id} className="text-[10px] text-gray-600">
+                    <p key={f.id} className="text-[10px] text-dg-bevel-dark">
                       {f.key}: {f.value} · retired{" "}
                       {new Date(f.updated_at).toLocaleDateString()}
                     </p>

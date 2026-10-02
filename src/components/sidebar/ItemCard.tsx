@@ -6,7 +6,7 @@ import { type Item } from "@/lib/db";
 const TYPE_COLORS: Record<string, string> = {
   todo: "bg-blue-500/20 text-blue-300",
   note: "bg-emerald-500/20 text-emerald-300",
-  idea: "bg-amber-500/20 text-amber-300",
+  idea: "bg-amber-500/20 text-dg-gold",
 };
 
 const PRIORITY_COLORS = [
@@ -76,7 +76,7 @@ export function ItemCard({
 
   if (editing) {
     return (
-      <div className="flex flex-col gap-2 px-3 py-2.5 rounded-xl bg-white/5">
+      <div className="flex flex-col gap-2 px-3 py-2.5 bg-dg-well">
         <input
           autoFocus
           value={title}
@@ -86,20 +86,20 @@ export function ItemCard({
             if (e.key === "Escape") setEditing(false);
           }}
           placeholder="Title"
-          className="w-full bg-[#1a1a1a] border border-white/10 rounded-lg px-2 py-1.5 text-sm text-gray-200 placeholder-gray-600 outline-none focus:border-indigo-500/50"
+          className="w-full dg-panel-flat px-2 py-1.5 text-sm text-white placeholder-gray-600 outline-none focus:border-dg-cyan"
         />
         <textarea
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder="Notes (optional)"
           rows={2}
-          className="w-full resize-none bg-[#1a1a1a] border border-white/10 rounded-lg px-2 py-1.5 text-xs text-gray-300 placeholder-gray-600 outline-none focus:border-indigo-500/50"
+          className="w-full resize-none dg-panel-flat px-2 py-1.5 text-xs text-dg-muted placeholder-gray-600 outline-none focus:border-dg-cyan"
         />
         <div className="flex items-center gap-2">
           <select
             value={priority}
             onChange={(e) => setPriority(Number(e.target.value))}
-            className="text-[10px] bg-[#1a1a1a] border border-white/10 rounded-md px-1.5 py-1 text-gray-300 outline-none cursor-pointer"
+            className="text-[10px] dg-panel-flat px-1.5 py-1 text-dg-muted outline-none cursor-pointer"
           >
             <option value={1}>P1 · Critical</option>
             <option value={2}>P2 · High</option>
@@ -110,14 +110,14 @@ export function ItemCard({
           <div className="flex-1" />
           <button
             onClick={() => setEditing(false)}
-            className="text-[11px] text-gray-500 hover:text-gray-300 px-2 py-1"
+            className="text-[11px] text-dg-bevel hover:text-dg-muted px-2 py-1"
           >
             Cancel
           </button>
           <button
             onClick={save}
             disabled={saving || !title.trim()}
-            className="text-[11px] bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-md px-2.5 py-1 transition-colors"
+            className="text-[11px] bg-dg-green hover:bg-dg-lime disabled:opacity-50 text-white px-2.5 py-1 transition-colors"
           >
             {saving ? "Saving…" : "Save"}
           </button>
@@ -128,7 +128,7 @@ export function ItemCard({
 
   return (
     <div
-      className={`group flex items-start gap-3 px-3 py-2.5 rounded-xl transition-colors hover:bg-white/5 ${
+      className={`group flex items-start gap-3 px-3 py-2.5 transition-colors hover:bg-dg-well ${
         isDone ? "opacity-50" : ""
       }`}
     >
@@ -136,9 +136,9 @@ export function ItemCard({
       {item.type === "todo" && (
         <button
           onClick={() => onToggleDone(item.id, !isDone)}
-          className={`mt-0.5 flex-shrink-0 w-4 h-4 rounded border transition-colors ${
+          className={`mt-0.5 flex-shrink-0 w-4 h-4 border transition-colors ${
             isDone
-              ? "bg-indigo-600 border-indigo-600"
+              ? "bg-dg-green border-indigo-600"
               : "border-gray-600 hover:border-indigo-400"
           } flex items-center justify-center`}
         >
@@ -151,7 +151,7 @@ export function ItemCard({
       )}
       {item.type !== "todo" && (
         <div
-          className={`mt-1.5 flex-shrink-0 w-1.5 h-1.5 rounded-full ${
+          className={`mt-1.5 flex-shrink-0 w-1.5 h-1.5 ${
             PRIORITY_COLORS[(item.priority ?? 3) - 1]
           }`}
         />
@@ -161,13 +161,13 @@ export function ItemCard({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 mb-0.5">
           <span
-            className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md ${TYPE_COLORS[item.type]}`}
+            className={`text-[10px] font-medium px-1.5 py-0.5 ${TYPE_COLORS[item.type]}`}
           >
             {item.type}
           </span>
           {item.type === "todo" && (
             <div
-              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+              className={`w-1.5 h-1.5 flex-shrink-0 ${
                 PRIORITY_COLORS[(item.priority ?? 3) - 1]
               }`}
             />
@@ -175,8 +175,8 @@ export function ItemCard({
         </div>
         <button
           onClick={() => onOpen(item)}
-          className={`block w-full text-left text-sm text-gray-200 leading-snug truncate hover:text-indigo-300 transition-colors ${
-            isDone ? "line-through text-gray-500" : ""
+          className={`block w-full text-left text-sm text-white leading-snug truncate hover:text-dg-cyan transition-colors ${
+            isDone ? "line-through text-dg-bevel" : ""
           }`}
         >
           {item.title}
@@ -184,13 +184,13 @@ export function ItemCard({
         {item.content && (
           <button
             onClick={() => onOpen(item)}
-            className="block w-full text-left text-xs text-gray-500 mt-0.5 truncate hover:text-gray-400"
+            className="block w-full text-left text-xs text-dg-bevel mt-0.5 truncate hover:text-dg-muted"
           >
             {item.content}
           </button>
         )}
         {item.due_date && (
-          <p className="text-[10px] text-gray-600 mt-0.5">
+          <p className="text-[10px] text-dg-bevel-dark mt-0.5">
             Due {new Date(item.due_date).toLocaleDateString()}
           </p>
         )}
@@ -200,7 +200,7 @@ export function ItemCard({
       <div className="flex-shrink-0 flex items-center gap-1.5 mt-0.5 opacity-0 group-hover:opacity-100 transition-all">
         <button
           onClick={startEdit}
-          className="text-gray-600 hover:text-indigo-400 transition-colors"
+          className="text-dg-bevel-dark hover:text-dg-cyan transition-colors"
           aria-label="Edit"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -210,7 +210,7 @@ export function ItemCard({
         </button>
         <button
           onClick={() => onDelete(item.id)}
-          className="text-gray-600 hover:text-red-400 transition-colors"
+          className="text-dg-bevel-dark hover:text-dg-red-hi transition-colors"
           aria-label="Delete"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

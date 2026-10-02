@@ -20,16 +20,16 @@ export function MessageBubble({ message }: { message: Message }) {
       {!isUser && (
         <div
           title="Nova"
-          className="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-xs font-bold mr-2 flex-shrink-0 mt-1"
+          className="w-7 h-7 bg-dg-green flex items-center justify-center text-xs font-bold mr-2 flex-shrink-0 mt-1"
         >
           N
         </div>
       )}
       <div
-        className={`max-w-[80%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
+        className={`max-w-[80%] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
           isUser
-            ? "bg-indigo-600 text-white rounded-br-sm"
-            : "bg-[#1a1a1a] text-gray-100 rounded-bl-sm border border-white/5"
+            ? "bg-dg-green text-white"
+            : "bg-dg-panel text-white border border-dg-ink"
         }`}
       >
         {message.content}

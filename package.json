@@ -38,6 +38,8 @@
     "log:clean": "node --env-file=.env.local --import tsx scripts/tool-log-clean.ts",
     "registers:seed": "node --env-file=.env.local --import tsx scripts/seed-registers.ts",
     "registers:test": "node --env-file=.env.local --import tsx scripts/registers-test.ts",
+    "pixel": "node scripts/pixelize.mjs",
+    "pixel:apply": "node scripts/pixelize.mjs --apply",
     "memory:compact": "node --env-file=.env.local --import tsx scripts/memory-compact.ts",
     "memory:compact:test": "node --env-file=.env.local --import tsx scripts/memory-compact-test.ts",
     "memory:stock-layer": "node --env-file=.env.local --import tsx scripts/retire-stock-layer.ts",

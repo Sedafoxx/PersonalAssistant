@@ -101,7 +101,7 @@ interface DayMovement {
 
 const STAT_META: Record<StatKey, { label: string; color: string }> = {
   health: { label: "Health", color: "bg-rose-500" },
-  focus: { label: "Focus", color: "bg-indigo-500" },
+  focus: { label: "Focus", color: "bg-dg-green" },
   social: { label: "Social", color: "bg-amber-500" },
   creativity: { label: "Creativity", color: "bg-fuchsia-500" },
   discipline: { label: "Discipline", color: "bg-emerald-500" },
@@ -140,7 +140,7 @@ export function StatsPanel() {
   if (loading) {
     return (
       <div className="h-full flex items-center justify-center">
-        <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        <div className="w-6 h-6 border-2 border-dg-cyan border-t-transparent animate-spin" />
       </div>
     );
   }
@@ -149,7 +149,7 @@ export function StatsPanel() {
     return (
       <div className="h-full overflow-y-auto">
         <div className="px-4 py-4 max-w-xl mx-auto">
-          <div className="bg-red-600/10 border border-red-500/30 rounded-xl p-4 text-sm text-red-300">
+          <div className="bg-dg-red/10 border border-red-500/30 p-4 text-sm text-red-300">
             <p>Could not load your stats: {error}</p>
             <button
               onClick={() => {
@@ -180,17 +180,17 @@ export function StatsPanel() {
     <div className="h-full overflow-y-auto overscroll-contain">
       <div className="px-4 py-4 pb-16 max-w-xl mx-auto space-y-4">
         {/* Level + XP */}
-        <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+        <section className="dg-panel p-4">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-baseline gap-2">
-              <span className="text-lg font-bold text-indigo-300">Lv {life.level}</span>
-              <span className="text-xs text-gray-500">{life.totalXp} XP total</span>
+              <span className="text-lg font-bold text-dg-cyan">Lv {life.level}</span>
+              <span className="text-xs text-dg-bevel">{life.totalXp} XP total</span>
             </div>
-            <span className="text-xs text-gray-500 tabular-nums">
+            <span className="text-xs text-dg-bevel tabular-nums">
               {life.xpIntoLevel}/{life.xpForNextLevel} to next
             </span>
           </div>
-          <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="h-2.5 bg-dg-panel-hi overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
               style={{ width: `${xpPct}%` }}
@@ -209,26 +209,26 @@ export function StatsPanel() {
             own label ("no journal") contradicted it. Removed rather than repaired: there is no
             journal left to keep a streak for. */}
         <section className="grid grid-cols-1 gap-3">
-          <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4 text-center">
+          <div className="dg-panel p-4 text-center">
             <p className="text-2xl">🌙</p>
-            <p className="text-2xl font-bold text-indigo-300 tabular-nums">
+            <p className="text-2xl font-bold text-dg-cyan tabular-nums">
               {data.reflectionStreak}
             </p>
-            <p className="text-[11px] text-gray-500 mt-0.5">Reflection streak</p>
+            <p className="text-[11px] text-dg-bevel mt-0.5">Reflection streak</p>
           </div>
         </section>
 
         {/* Today at a glance */}
-        <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-2">
+        <section className="dg-panel p-4">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-2">
             Today — planned vs done
           </p>
-          <p className="text-sm text-gray-300">
-            <span className="font-semibold text-indigo-300 tabular-nums">
+          <p className="text-sm text-dg-muted">
+            <span className="font-semibold text-dg-cyan tabular-nums">
               {data.today.done}
             </span>{" "}
             of{" "}
-            <span className="font-semibold text-gray-200 tabular-nums">
+            <span className="font-semibold text-white tabular-nums">
               {data.today.planned}
             </span>{" "}
             tasks complete.
@@ -239,13 +239,13 @@ export function StatsPanel() {
             still being computed for a screen that no longer existed, which is the
             worst of both worlds — a summary nobody could see. It belongs here,
             next to the rest of the record. */}
-        <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+        <section className="dg-panel p-4">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-[11px] uppercase tracking-wide text-gray-500">
+            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
               {"Today's wins"}
             </p>
             {data.wins && (
-              <p className="text-[10px] text-gray-600 tabular-nums">
+              <p className="text-[10px] text-dg-bevel-dark tabular-nums">
                 {data.wins.habits_done}/{data.wins.habits_total} habits
                 {data.wins.journaled ? " · journaled" : ""}
                 {data.wins.reflection_completed ? " · reflected" : ""}
@@ -253,13 +253,13 @@ export function StatsPanel() {
             )}
           </div>
           {!data.wins || data.wins.lines.length === 0 ? (
-            <p className="text-xs text-gray-600">
+            <p className="text-xs text-dg-bevel-dark">
               Nothing logged yet today — the first small thing counts.
             </p>
           ) : (
             <ul className="space-y-1">
               {data.wins.lines.map((line, i) => (
-                <li key={i} className="text-xs text-gray-300 leading-relaxed">
+                <li key={i} className="text-xs text-dg-muted leading-relaxed">
                   {line}
                 </li>
               ))}
@@ -271,13 +271,13 @@ export function StatsPanel() {
         <MovementToday movement={data.movementToday} />
         {/* Milestones */}
         <section>
-          <h3 className="text-[11px] uppercase tracking-wide text-gray-500 px-1 mb-2">
+          <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">
             Goals and milestones
           </h3>
           {data.goals.length === 0 ? (
-            <div className="bg-[#1a1a1a] border border-white/10 rounded-xl px-4 py-8 text-center">
-              <p className="text-sm text-gray-500">No active goals yet.</p>
-              <p className="text-xs text-gray-600 mt-1">
+            <div className="dg-panel px-4 py-8 text-center">
+              <p className="text-sm text-dg-bevel">No active goals yet.</p>
+              <p className="text-xs text-dg-bevel-dark mt-1">
                 Add milestones once a goal exists to break it into steps.
               </p>
             </div>
@@ -296,24 +296,24 @@ export function StatsPanel() {
         </section>
 
         {/* Planned vs done — 14 days */}
-        <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+        <section className="dg-panel p-4">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-[11px] uppercase tracking-wide text-gray-500">
+            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
               Planned vs done — 14 days
             </p>
-            <div className="flex items-center gap-2 text-[10px] text-gray-500">
+            <div className="flex items-center gap-2 text-[10px] text-dg-bevel">
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" />
+                <span className="w-2.5 h-2.5 bg-dg-green" />
                 planned
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />
+                <span className="w-2.5 h-2.5 bg-emerald-500" />
                 done
               </span>
             </div>
           </div>
           {data.taskTrend.length === 0 ? (
-            <p className="text-xs text-gray-600">No task activity in this window.</p>
+            <p className="text-xs text-dg-bevel-dark">No task activity in this window.</p>
           ) : (
             <>
               <div className="flex items-end gap-1 h-24">
@@ -324,21 +324,21 @@ export function StatsPanel() {
                     title={`${t.day} · planned ${t.planned}, done ${t.done}`}
                   >
                     <div
-                      className="w-1/2 bg-indigo-500/70 rounded-t"
+                      className="w-1/2 bg-dg-green/70"
                       style={{ height: `${(t.planned / maxTrend) * 100}%`, minHeight: "2px" }}
                     />
                     <div
-                      className="w-1/2 bg-emerald-500/80 rounded-t"
+                      className="w-1/2 bg-emerald-500/80"
                       style={{ height: `${(t.done / maxTrend) * 100}%`, minHeight: "2px" }}
                     />
                   </div>
                 ))}
               </div>
-              <div className="flex justify-between mt-1 text-[10px] text-gray-600">
+              <div className="flex justify-between mt-1 text-[10px] text-dg-bevel-dark">
                 <span>{shortDay(data.taskTrend[0].day)}</span>
                 <span>{shortDay(data.taskTrend[data.taskTrend.length - 1].day)}</span>
               </div>
-              <p className="mt-2 text-xs text-gray-500 tabular-nums">
+              <p className="mt-2 text-xs text-dg-bevel tabular-nums">
                 {data.taskTrend.reduce((s, t) => s + t.planned, 0)} planned ·{" "}
                 {data.taskTrend.reduce((s, t) => s + t.done, 0)} done over 14 days.
               </p>
@@ -347,8 +347,8 @@ export function StatsPanel() {
         </section>
 
         {/* Life stats */}
-        <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
-          <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-3">
+        <section className="dg-panel p-4">
+          <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-3">
             Life stats
           </p>
           <div className="space-y-2">
@@ -357,14 +357,14 @@ export function StatsPanel() {
               const w = Math.round((v / maxStat) * 100);
               return (
                 <div key={k} className="flex items-center gap-2">
-                  <span className="w-20 text-xs text-gray-400">{STAT_META[k].label}</span>
-                  <div className="flex-1 h-2 rounded-full bg-white/5 overflow-hidden">
+                  <span className="w-20 text-xs text-dg-muted">{STAT_META[k].label}</span>
+                  <div className="flex-1 h-2 bg-dg-well overflow-hidden">
                     <div
                       className={`h-full ${STAT_META[k].color} transition-all`}
                       style={{ width: `${w}%` }}
                     />
                   </div>
-                  <span className="w-8 text-right text-xs text-gray-500 tabular-nums">
+                  <span className="w-8 text-right text-xs text-dg-bevel tabular-nums">
                     {v}
                   </span>
                 </div>
@@ -374,23 +374,23 @@ export function StatsPanel() {
         </section>
 
         {/* Mood */}
-        <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+        <section className="dg-panel p-4">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-[11px] uppercase tracking-wide text-gray-500">
+            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
               Mood — last 14 days
             </p>
-            <span className="text-[10px] text-gray-500">1 😞 → 5 😄</span>
+            <span className="text-[10px] text-dg-bevel">1 😞 → 5 😄</span>
           </div>
           {data.mood.length === 0 ? (
-            <p className="text-xs text-gray-600">No mood check-ins yet.</p>
+            <p className="text-xs text-dg-bevel-dark">No mood check-ins yet.</p>
           ) : (
             <>
               <MoodLine mood={data.mood} />
-              <div className="flex justify-between mt-1 text-[10px] text-gray-600">
+              <div className="flex justify-between mt-1 text-[10px] text-dg-bevel-dark">
                 <span>{shortDay(data.mood[0].day)}</span>
                 <span>{shortDay(data.mood[data.mood.length - 1].day)}</span>
               </div>
-              <p className="mt-2 text-xs text-gray-500 tabular-nums">
+              <p className="mt-2 text-xs text-dg-bevel tabular-nums">
                 {data.mood.filter((m) => m.mood != null).length} of {data.mood.length} days
                 logged
                 {(() => {
@@ -435,8 +435,8 @@ function movementSummary(g: GoalMovement): string {
 
 const CHIP_TONES = {
   done: "bg-emerald-500/15 text-emerald-300",
-  open: "bg-white/10 text-gray-400",
-  milestone: "bg-indigo-500/15 text-indigo-300",
+  open: "bg-dg-panel-hi text-dg-muted",
+  milestone: "bg-dg-green/15 text-dg-cyan",
 } as const;
 
 function Chip({
@@ -448,7 +448,7 @@ function Chip({
 }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] tabular-nums ${CHIP_TONES[tone]}`}
+      className={`inline-flex items-center px-2 py-0.5 text-[11px] tabular-nums ${CHIP_TONES[tone]}`}
     >
       {children}
     </span>
@@ -465,25 +465,25 @@ function MovementToday({ movement }: { movement: DayMovement }) {
   const hidden = Math.max(0, movement.goals.length - shown.length);
 
   return (
-    <section className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
-      <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-2">
+    <section className="dg-panel p-4">
+      <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-2">
         Moved forward today
       </p>
 
       {movement.goalsMoved === 0 ? (
-        <p className="text-sm text-gray-400">
+        <p className="text-sm text-dg-muted">
           Nothing has moved yet today — there is still time. One small step will
           show up here.
         </p>
       ) : (
         <>
-          <p className="text-sm text-gray-300">
-            <span className="font-semibold text-indigo-300 tabular-nums">
+          <p className="text-sm text-dg-muted">
+            <span className="font-semibold text-dg-cyan tabular-nums">
               {movement.goalsMoved} dimension
               {movement.goalsMoved === 1 ? "" : "s"} moved today
             </span>
           </p>
-          <p className="mt-1 text-xs text-gray-500 tabular-nums">
+          <p className="mt-1 text-xs text-dg-bevel tabular-nums">
             {plural(movement.tasksDone, "task")} done
             {movement.milestonesDone > 0
               ? ` · ${plural(movement.milestonesDone, "milestone")} done`
@@ -494,9 +494,9 @@ function MovementToday({ movement }: { movement: DayMovement }) {
             {shown.map((g) => (
               <li
                 key={g.goal_id}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-[40px] rounded-lg bg-white/[0.03] px-3 py-2"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-[40px] bg-white/[0.03] px-3 py-2"
               >
-                <span className="text-sm text-gray-200 leading-snug flex-1 min-w-0 break-words">
+                <span className="text-sm text-white leading-snug flex-1 min-w-0 break-words">
                   {g.goal_title}
                 </span>
                 <span className="sr-only">{movementSummary(g)}</span>
@@ -521,7 +521,7 @@ function MovementToday({ movement }: { movement: DayMovement }) {
           </ul>
 
           {hidden > 0 && (
-            <p className="mt-2 text-xs text-gray-500">+{hidden} more</p>
+            <p className="mt-2 text-xs text-dg-bevel">+{hidden} more</p>
           )}
         </>
       )}
@@ -531,9 +531,9 @@ function MovementToday({ movement }: { movement: DayMovement }) {
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="bg-white/5 rounded-lg py-2">
-      <p className="text-sm font-semibold text-gray-200 tabular-nums">{value}</p>
-      <p className="text-[10px] text-gray-500 mt-0.5">{label}</p>
+    <div className="bg-dg-well py-2">
+      <p className="text-sm font-semibold text-white tabular-nums">{value}</p>
+      <p className="text-[10px] text-dg-bevel mt-0.5">{label}</p>
     </div>
   );
 }
@@ -624,17 +624,17 @@ function GoalCard({
   }
 
   return (
-    <div className="bg-[#1a1a1a] border border-white/10 rounded-xl p-4">
+    <div className="dg-panel p-4">
       <div className="flex items-start justify-between gap-2">
-        <h4 className="text-sm font-medium text-gray-200 leading-snug">
+        <h4 className="text-sm font-medium text-white leading-snug">
           {goal.title}
           {isHabit && (
-            <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200">
+            <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/30 text-amber-200">
               habit
             </span>
           )}
         </h4>
-        <span className="text-xs text-gray-500 tabular-nums flex-shrink-0">
+        <span className="text-xs text-dg-bevel tabular-nums flex-shrink-0">
           {isHabit ? `${habit?.streak ?? 0}d` : `${progress}/${total}`}
         </span>
       </div>
@@ -643,7 +643,7 @@ function GoalCard({
           happened. A progress bar would imply a finish line, which is the same category error
           as the dead evening-reflection counter this replaced. */}
       {isHabit ? (
-        <p className="mt-2 text-[11px] text-gray-500">
+        <p className="mt-2 text-[11px] text-dg-bevel">
           {habit && habit.total > 0
             ? `🔥 ${habit.streak}-day streak · ${habit.last30}/30 days · ${habit.total} total · from ${
                 Object.keys(habit.bySource ?? {}).length
@@ -655,7 +655,7 @@ function GoalCard({
             : "No evidence yet — a done task, the reflection, or its checklist item counts."}
         </p>
       ) : (
-        <div className="mt-2 h-2 rounded-full bg-white/10 overflow-hidden">
+        <div className="mt-2 h-2 bg-dg-panel-hi overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
             style={{ width: `${pct}%` }}
@@ -670,37 +670,37 @@ function GoalCard({
       {goal.milestones.length > 0 && (
         <ul className="mt-3 space-y-1">
           {isHabit && (
-            <li className="text-[10px] uppercase tracking-wide text-gray-600 px-2">
+            <li className="text-[10px] uppercase tracking-wide text-dg-bevel-dark px-2">
               Steps — they do not move the number above
             </li>
           )}
           {goal.milestones.map((m) => (
-            <li key={m.id} className="rounded-lg bg-white/[0.03] px-2 py-1.5">
+            <li key={m.id} className=" bg-white/[0.03] px-2 py-1.5">
               {editingId === m.id ? (
                 <div className="flex flex-col gap-2">
                   <input
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder="Milestone title"
-                    className="h-10 bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none border border-white/10 rounded-lg px-3 focus:border-indigo-500/50"
+                    className="h-10 bg-transparent text-sm text-white placeholder-gray-500 outline-none border border-dg-bevel-dark px-3 focus:border-dg-cyan"
                   />
                   <div className="flex gap-2 items-center">
                     <input
                       type="date"
                       value={editDate}
                       onChange={(e) => setEditDate(e.target.value)}
-                      className="h-10 flex-1 bg-transparent text-xs text-gray-300 outline-none border border-white/10 rounded-lg px-2"
+                      className="h-10 flex-1 bg-transparent text-xs text-dg-muted outline-none border border-dg-bevel-dark px-2"
                     />
                     <button
                       onClick={() => saveEdit(m.id)}
                       disabled={busy}
-                      className="h-10 px-3 rounded-lg bg-indigo-600 text-white text-xs font-medium disabled:opacity-40"
+                      className="h-10 px-3 bg-dg-green text-white text-xs font-medium disabled:opacity-40"
                     >
                       Save
                     </button>
                     <button
                       onClick={() => setEditingId(null)}
-                      className="h-10 px-3 rounded-lg bg-white/5 text-gray-400 text-xs"
+                      className="h-10 px-3 bg-dg-well text-dg-muted text-xs"
                     >
                       Cancel
                     </button>
@@ -714,8 +714,8 @@ function GoalCard({
                     className="flex-shrink-0 w-10 h-10 -my-1.5 flex items-center justify-center"
                   >
                     <span
-                      className={`w-5 h-5 rounded-md border flex items-center justify-center ${
-                        m.done ? "bg-indigo-600 border-indigo-600" : "border-gray-600"
+                      className={`w-5 h-5 border flex items-center justify-center ${
+                        m.done ? "bg-dg-green border-indigo-600" : "border-gray-600"
                       }`}
                     >
                       {m.done && (
@@ -737,13 +737,13 @@ function GoalCard({
                   >
                     <span
                       className={`block text-sm truncate ${
-                        m.done ? "line-through text-gray-600" : "text-gray-200"
+                        m.done ? "line-through text-dg-bevel-dark" : "text-white"
                       }`}
                     >
                       {m.title}
                     </span>
                     {m.target_date && (
-                      <span className="block text-[10px] text-gray-500 mt-0.5">
+                      <span className="block text-[10px] text-dg-bevel mt-0.5">
                         Target {m.target_date}
                       </span>
                     )}
@@ -751,7 +751,7 @@ function GoalCard({
                   <button
                     onClick={() => remove(m)}
                     aria-label="Delete milestone"
-                    className="flex-shrink-0 w-10 h-10 flex items-center justify-center text-gray-600 hover:text-red-400 transition-colors"
+                    className="flex-shrink-0 w-10 h-10 flex items-center justify-center text-dg-bevel-dark hover:text-dg-red-hi transition-colors"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
@@ -773,12 +773,12 @@ function GoalCard({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addMilestone()}
             placeholder="Add a milestone…"
-            className="flex-1 min-w-0 h-10 bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none border border-white/10 rounded-lg px-3 focus:border-indigo-500/50"
+            className="flex-1 min-w-0 h-10 bg-transparent text-sm text-white placeholder-gray-500 outline-none border border-dg-bevel-dark px-3 focus:border-dg-cyan"
           />
           <button
             onClick={addMilestone}
             disabled={!input.trim() || busy}
-            className="flex-shrink-0 h-10 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-xs font-medium text-white transition-colors"
+            className="flex-shrink-0 h-10 px-3 bg-dg-green hover:bg-dg-lime disabled:opacity-40 text-xs font-medium text-white transition-colors"
           >
             Add
           </button>
