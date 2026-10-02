@@ -323,6 +323,10 @@ function SlotDialog({
   const best = owned.length ? owned[owned.length - 1] : null;
   const next = slot.items.find((i) => !i.owned && i.unlocked) ?? null;
   const locked = !next && (!best || best.tier < slot.items.length);
+  // What the room is ACTUALLY showing, which is not always the best thing he owns — he can pin a
+  // cheaper one, and nothing used to say so.
+  const shown = slot.shows > 0 ? slot.items[slot.shows - 1] : null;
+  const showingCheaper = !!shown && !!best && shown.id !== best.id;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3 sm:items-center" onClick={onClose}>
@@ -386,6 +390,24 @@ function SlotDialog({
             {locked
               ? "Buy the one below this first."
               : `The ${slot.label} is GOLD. There is nothing above it.`}
+          </div>
+        )}
+
+        {/* THE PINNED-CHEAPER CASE, said out loud with the one tap that fixes it. This is exactly how he
+            ended up seeing CARDBOARD while owning WOOD and asking where his stuff had gone: he pinned the
+            cheap one, and nothing on screen mentioned it. */}
+        {showingCheaper && best && (
+          <div className="dg-well mt-2 flex flex-wrap items-center gap-2 px-3 py-2">
+            <span className="text-[11px] text-dg-gold">
+              Showing the {shown?.tierName} one, not the best you own.
+            </span>
+            <button
+              onClick={() => onUse(best)}
+              disabled={busy === best.id}
+              className="dg-btn dg-btn-lime ml-auto px-2.5 py-2 text-[9px]"
+            >
+              Put the {best.tierName} back
+            </button>
           </div>
         )}
 
