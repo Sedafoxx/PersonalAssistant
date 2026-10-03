@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { type Item } from "@/lib/db";
 import { linkify } from "@/lib/linkify";
-import { countdownLabel } from "@/lib/dates";
+import { countdownLabel, dueDay } from "@/lib/dates";
 
 const TYPE_COLORS: Record<string, string> = {
   todo: "bg-blue-500/20 text-blue-300",
@@ -94,7 +94,9 @@ export function ItemDetail({
               <span>
                 {countdownLabel(item.due_date)}
                 {countdownLabel(item.due_date) ? " · " : "Due "}
-                {new Date(`${item.due_date}T00:00:00`).toLocaleDateString(
+                {/* Never `new Date(`${due_date}T00:00:00`)` directly: with a timestamptz value that string
+                    is unparseable and the label rendered "Invalid Date". dueDay() gives the plain day. */}
+                {new Date(`${dueDay(item.due_date)}T00:00:00`).toLocaleDateString(
                   undefined,
                   { weekday: "short", day: "numeric", month: "short" }
                 )}

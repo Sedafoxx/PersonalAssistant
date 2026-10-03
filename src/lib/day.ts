@@ -1,7 +1,7 @@
 import { createServiceClient } from "./supabase";
 import { createItem, updateItem, type Item } from "./db";
 import { getGoals } from "./goals";
-import { logicalDay } from "./dates";
+import { dueDay, logicalDay } from "./dates";
 
 // Day-window logic for the "Today" view. Deliberately self-contained: it owns
 // a tiny local-day helper (Europe/Vienna) rather than importing coach.ts, to
@@ -218,21 +218,30 @@ export async function getDay(day?: string): Promise<DayView> {
   // Safety net: an active todo whose due_date has arrived (or passed) shows up
   // even if the user never planned it, so a deadline can't hide behind a
   // missing plan.
+  // THE COMPARISON, AND WHY IT IS A FUNCTION NOW. `due_date` is a timestamptz, so it arrives as
+  // "2026-10-03T12:00:00+00:00" (or "2026-10-03" when a plain day was written into it). Comparing those to
+  // a day string is a STRING comparison, and it fails ONLY for the same day: "2026-10-03T…" > "2026-10-03"
+  // because it is the same prefix plus more characters, while "2026-10-02T…" < "2026-10-03" passes by luck
+  // of the earlier digit. So this net hid exactly the deadline that was due TODAY — the one he reported
+  // twice on 2026-10-03 ("es war nicht in meinem Today Tab") — and let every older one through. dueDay()
+  // resolves either shape to his local calendar day before comparing.
   const due = all
-    .filter(
-      (i) =>
+    .filter((i) => {
+      // A resolved item is closed — it must never come back as a deadline. Without this, expiring a
+      // habit todo would hide it from today and then show it again here, which is the same pile-up
+      // wearing a different hat.
+      const dueOn = dueDay(i.due_date);
+      return (
         i.status === "active" &&
-        // A resolved item is closed — it must never come back as a deadline. Without this, expiring a
-        // habit todo would hide it from today and then show it again here, which is the same pile-up
-        // wearing a different hat.
         i.resolved_at == null &&
-        i.due_date != null &&
-        i.due_date <= date &&
+        dueOn != null &&
+        dueOn <= date &&
         !inToday.has(i.id)
-    )
+      );
+    })
     .sort((a, b) => {
-      const ad = a.due_date ?? "";
-      const bd = b.due_date ?? "";
+      const ad = dueDay(a.due_date) ?? "";
+      const bd = dueDay(b.due_date) ?? "";
       if (ad !== bd) return ad < bd ? -1 : 1;
       return 0;
     });

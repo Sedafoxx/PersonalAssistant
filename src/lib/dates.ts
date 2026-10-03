@@ -3,23 +3,49 @@
 // This module must never import anything from the server (no Supabase), since
 // it is imported by client components. It only does calendar-day arithmetic.
 
-// Builds a local-midnight Date from a `YYYY-MM-DD` string, or null when the
-// input isn't a plain calendar day. Parsing the parts by hand (rather than
-// `new Date("YYYY-MM-DD")`, which is UTC) keeps the day in the user's zone.
+/**
+ * The calendar day a due date MEANS, in his zone, whatever shape the value arrives in.
+ *
+ * WHY THIS EXISTS — the bug he reported twice on 2026-10-03 ("Es gibt Müll entsorgen als To-Do, aber es
+ * war nicht in meinem Today Tab"): `due_date` is a timestamptz, so PostgREST hands back
+ * "2026-10-03T12:00:00+00:00" for some rows and "2026-10-03" for others (a date literal becomes midnight).
+ * Every consumer compared those to a day string with < or <=, which is a STRING comparison:
+ *
+ * "2026-10-03T12:00:00+00:00" <= "2026-10-03"   →   false
+ * "2026-10-02T00:00:00+00:00" <= "2026-10-03"   →   true   ← the day digits differ early, so this one works
+ *
+ * So the failure was not random, it was EXACTLY TODAY: a deadline due today is a prefix of itself plus
+ * more characters, and therefore "greater" and hidden — while genuinely overdue items slipped through by
+ * luck of the earlier digit. That is why he reported a task due TODAY ("Wohnung aufräumen") as missing and
+ * never complained about the overdue ones: the net worked for everything except the day he was living.
+ *
+ * The same regex-anchored parsing made daysUntil return null for timestamps, so no countdown ever appeared
+ * on any of them either — a second symptom of the same mistake, fixed in the same place.
+ *
+ * Also the reason this returns HIS local day rather than the UTC one: a deadline at 23:30 on the 2nd is
+ * still the 2nd to him, and 00:30 on the 3rd is the 3rd — which the raw UTC date part gets wrong twice a day.
+ */
+export function dueDay(value: string | Date | null | undefined): string | null {
+  if (value == null) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : todayLocal(value);
+  }
+  const raw = String(value).trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw; // already a plain calendar day
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : todayLocal(parsed);
+}
+
+// Builds a local-midnight Date from either shape, or null when the input is not a real day. Parsing the
+// parts by hand (rather than `new Date("YYYY-MM-DD")`, which is UTC) keeps the day in the user's zone.
 function parseLocalDay(value: string | null | undefined): Date | null {
-  if (typeof value !== "string") return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(year, month - 1, day);
+  const day = dueDay(value);
+  if (!day) return null;
+  const [year, month, dayNum] = day.split("-").map(Number);
+  const date = new Date(year, month - 1, dayNum);
   // Reject rollovers like 2026-02-31 → Mar 3, which would silently lie.
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== dayNum) {
     return null;
   }
   return date;

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Item } from "@/lib/db";
 import { ItemDetail } from "@/components/sidebar/ItemDetail";
-import { countdownLabel, logicalDay } from "@/lib/dates";
+import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
 
 // The Today window: the agreed tasks for the day, the auto-surfaced due /
 // overdue items, and the collapsed backlog you can pull from in one tap.
@@ -435,7 +435,10 @@ export function TodayPanel({
             </h3>
             <ul className="space-y-1.5">
               {view.due.map((item) => {
-                const overdue = item.due_date != null && item.due_date < date;
+                // Same string-comparison trap as lib/day.ts: a timestamptz ("2026-10-03T12:00:00+00:00")
+                // is never < "2026-10-03", so the overdue highlight could not fire either.
+                const dueOn = dueDay(item.due_date);
+                const overdue = dueOn != null && dueOn < date;
                 const countdown = countdownLabel(item.due_date);
                 return (
                   <li
