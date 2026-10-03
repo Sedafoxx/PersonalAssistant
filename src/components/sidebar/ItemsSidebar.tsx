@@ -73,7 +73,19 @@ export function ItemsSidebar({
     [filter, sort]
   );
 
+  // BUMPS OF refreshKey THAT THIS PANEL CAUSED ITSELF (2026-10-03). Its own changes are now applied in
+  // place, so a bump it made must not come back as a second full fetch — that double reload replaced the
+  // whole list under his finger when he crossed a todo out, which is what "the view resets" was. A bump
+  // from ANOTHER view (Today, the chat) still refetches, and that half has to keep working.
+  const ownBumps = useRef(0);
+
   useEffect(() => {
+    if (ownBumps.current > 0) {
+      ownBumps.current -= 1;
+      // The XP bar still has to move when a todo is completed, so stats are fetched even on our own bump.
+      fetchStats();
+      return;
+    }
     if (search) {
       if (searchTimeout) clearTimeout(searchTimeout);
       const t = setTimeout(() => fetchItems(search), 300);
@@ -93,11 +105,28 @@ export function ItemsSidebar({
 
   async function handleToggleDone(id: string, done: boolean) {
     const prevLevel = xp?.level ?? 1;
+    // IN PLACE, NOT A RELOAD. Ticking a box used to call fetchItems() AND bump refreshKey (which fetched
+    // again), so every tap replaced the array — order, scroll and filter came back from the server, which
+    // is exactly the reset he reported. One row changes, so one row is swapped.
+    setItems((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, status: done ? "done" : "active" } : i))
+    );
+
     const res = await fetch(`/api/items/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: done ? "done" : "active" }),
     });
+
+    if (!res.ok) {
+      // Put it back rather than leaving a checkbox that lies about what was stored. There is no error
+      // surface in this panel yet, so the revert IS the message — the box springs back and he can retry.
+      setItems((prev) =>
+        prev.map((i) => (i.id === id ? { ...i, status: done ? "active" : "done" } : i))
+      );
+      return;
+    }
+
     // Reward feedback: server returns xpGained on the active->done transition.
     try {
       const updated = await res.json();
@@ -114,23 +143,30 @@ export function ItemsSidebar({
     } catch {
       fetchStats();
     }
-    fetchItems(search || undefined);
+    // The other views still have to hear about it; the bump is marked as ours so it does not fetch back.
+    ownBumps.current += 1;
     onItemsChange();
   }
 
+  // Same rule as the tick: one row changed, so one row changes. A delete removes its own row, a save
+  // swaps its own row in place — no list reload, so scroll position and order survive the action.
   async function handleDelete(id: string) {
-    await fetch(`/api/items/${id}`, { method: "DELETE" });
-    fetchItems(search || undefined);
+    const res = await fetch(`/api/items/${id}`, { method: "DELETE" });
+    if (!res.ok) return; // nothing was deleted; the list still tells the truth
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    ownBumps.current += 1;
     onItemsChange();
   }
 
   async function handleSave(id: string, patch: ItemEdit) {
-    await fetch(`/api/items/${id}`, {
+    const res = await fetch(`/api/items/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    fetchItems(search || undefined);
+    if (!res.ok) return;
+    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+    ownBumps.current += 1;
     onItemsChange();
   }
 

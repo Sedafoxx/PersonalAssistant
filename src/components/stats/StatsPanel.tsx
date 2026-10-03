@@ -555,14 +555,8 @@ function MovementToday({ movement }: { movement: DayMovement }) {
   );
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="bg-dg-well py-2">
-      <p className="text-sm font-semibold text-white tabular-nums">{value}</p>
-      <p className="text-[10px] text-dg-bevel mt-0.5">{label}</p>
-    </div>
-  );
-}
+// A local Metric() used to sit here, never referenced since the life board replaced the old tile row.
+// Deleted 2026-10-03 (he asked): dead code on a screen under active change is a lie about what renders.
 
 function GoalCard({
   goal,

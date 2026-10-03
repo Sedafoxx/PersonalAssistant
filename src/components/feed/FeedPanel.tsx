@@ -343,19 +343,33 @@ export function FeedPanel() {
   // was not.
   const send = useCallback(
     async (itemId: string, signal: Signal) => {
-      setAnswered((prev) => new Set(prev).add(itemId));
+      // The card collapses FIRST and is hidden only when the answer is recorded. It waits for the request
+      // AND at least EXIT_MS (whichever is longer) so the collapse always plays in full instead of being
+      // cut off by a fast response.
+      setLeaving((prev) => new Set(prev).add(itemId));
       try {
-        const res = await fetch("/api/feed/feedback", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item_id: itemId, signal }),
-        });
+        const [res] = await Promise.all([
+          fetch("/api/feed/feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ item_id: itemId, signal }),
+          }),
+          new Promise((resolve) => setTimeout(resolve, EXIT_MS)),
+        ]);
         if (!res.ok) throw new Error(`Request failed (${res.status})`);
-        // Recorded: the card is gone from both the screen and the cache, so reopening the tab
-        // cannot resurrect it. A failure below un-answers it and never pruned anything.
+        // Recorded: the card now leaves for good, from the screen and the cache alike, so reopening the tab
+        // cannot resurrect it.
+        setAnswered((prev) => new Set(prev).add(itemId));
+        setLeaving((prev) => {
+          const next = new Set(prev);
+          next.delete(itemId);
+          return next;
+        });
         pruneFromCache(itemId);
       } catch (err) {
-        setAnswered((prev) => {
+        // Nothing was recorded, so the card comes back — and it comes back UNCOLLAPSED rather than claiming
+        // an answer nobody kept.
+        setLeaving((prev) => {
           const next = new Set(prev);
           next.delete(itemId);
           return next;
@@ -402,6 +416,13 @@ export function FeedPanel() {
       setRefreshing(false);
     }
   }, [refreshing, fetchFeed]);
+
+  // CARDS ON THEIR WAY OUT (2026-10-03, his note: the same jump as the Today list). Answering used to add
+  // the id to `answered` in the same tick, so the card was filtered out of the render instantly and the
+  // rows below jumped up to fill the gap. A leaving card stays MOUNTED and collapses first; it is hidden
+  // (`answered`) only once the answer is actually recorded.
+  const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const EXIT_MS = 200;
 
   const items = useMemo(
     () => (view?.shortlist.items ?? []).filter((r) => !answered.has(r.item.id)),
@@ -516,12 +537,24 @@ export function FeedPanel() {
                   </h3>
                   <ul className="space-y-2">
                     {group.items.map((r) => (
-                      <li key={r.item.id}>
-                        <FeedCard
-                          ranked={r}
-                          onDone={() => send(r.item.id, "done")}
-                          onDismiss={() => send(r.item.id, "not_for_me")}
-                        />
+                      // grid-template-rows 1fr -> 0fr collapses a card of ANY height (a card with its
+                      // reader open is tall), which max-height cannot do without snapping at the end.
+                      <li
+                        key={r.item.id}
+                        className={`grid transition-[grid-template-rows,opacity] ease-out ${
+                          leaving.has(r.item.id)
+                            ? "grid-rows-[0fr] opacity-0"
+                            : "grid-rows-[1fr] opacity-100"
+                        }`}
+                        style={{ transitionDuration: `${EXIT_MS}ms` }}
+                      >
+                        <div className="overflow-hidden">
+                          <FeedCard
+                            ranked={r}
+                            onDone={() => send(r.item.id, "done")}
+                            onDismiss={() => send(r.item.id, "not_for_me")}
+                          />
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -547,12 +580,20 @@ export function FeedPanel() {
 
           <ul className="space-y-2">
             {poolItems.map((r) => (
-              <li key={r.item.id}>
-                <FeedCard
-                  ranked={r}
-                  onDone={() => send(r.item.id, "done")}
-                  onDismiss={() => send(r.item.id, "not_for_me")}
-                />
+              <li
+                key={r.item.id}
+                className={`grid transition-[grid-template-rows,opacity] ease-out ${
+                  leaving.has(r.item.id) ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
+                }`}
+                style={{ transitionDuration: `${EXIT_MS}ms` }}
+              >
+                <div className="overflow-hidden">
+                  <FeedCard
+                    ranked={r}
+                    onDone={() => send(r.item.id, "done")}
+                    onDismiss={() => send(r.item.id, "not_for_me")}
+                  />
+                </div>
               </li>
             ))}
           </ul>
