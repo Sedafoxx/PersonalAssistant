@@ -64,15 +64,29 @@ const CLAIM_RULES: ClaimRule[] = [
     satisfiedBy: ["create_item", "add_day_task", "log_commitment", "open_loop"],
   },
   // 3. Changing or removing an existing item.
+  //
+  // "erledigt" WAS IN THE BARE ALTERNATION AND THAT WAS A NOISE MACHINE (fixed 2026-10-03). It is ordinary
+  // German for "that's settled" — "dann ist das erledigt", "damit ist es erledigt" — and every such sentence
+  // was read as a claim of a completed task, which earned a repair round and produced a "Korrektur:" reply.
+  // Five of those in twenty minutes is what he described as "the messages are inflated". It now needs a
+  // first-person completion frame or a task word beside it, so a real "ich habe das To-do erledigt" still
+  // fires while a figure of speech does not.
   {
     kind: "item_change",
-    re: /\b(verschoben|verlegt|rescheduled|moved|abgehakt|erledigt|completed|marked .{0,10}done|gelöscht|geloescht|geloescht|weggeräumt|weggraeumt|entfernt|archiviert|deleted|removed)\b/i,
+    re: /\b(verschoben|verlegt|rescheduled|moved|abgehakt|completed|marked .{0,10}done|gelöscht|geloescht|weggeräumt|weggraeumt|entfernt|archiviert|deleted|removed)\b|\b(habe|hab)\b[^.!?]{0,40}\berledigt\b|\berledigt\b[^.!?]{0,30}\b(todo|to-do|aufgabe|task|streak)\b|\b(todo|to-do|aufgabe|task|streak)\b[^.!?]{0,30}\berledigt\b/i,
     satisfiedBy: ["update_item", "delete_item", "triage_day_task", "add_day_task"],
   },
   // 4. Goals, milestones and streaks.
+  //
+  // The bare word "meilenstein" used to satisfy this rule (fixed 2026-10-03). So ANY reply that mentioned
+  // milestones — "dein nächster Meilenstein ist der 9.10.", "wir haben deine Meilensteine durchgedacht" —
+  // was treated as a claim that a milestone had been created or changed, and the model was told to justify
+  // itself. That is exactly the "Korrektur: Ich habe nichts an deinen Milestones geändert — nur nachgesehen"
+  // message of 07:05 today: a correction invented by the checker, not by the model. A milestone CLAIM now
+  // needs a change verb next to it, in either order.
   {
     kind: "goal_change",
-    re: /\b(ziel (angelegt|erstellt|umgebaut|geändert|geaendert|umgestellt)|streak (angelegt|eingetragen|nachgetragen|aktualisiert)|meilenstein|milestone)\b/i,
+    re: /\b(ziel (angelegt|erstellt|umgebaut|geändert|geaendert|umgestellt)|streak (angelegt|eingetragen|nachgetragen|aktualisiert)|(meilenstein|milestone)\w*[^.!?]{0,40}\b(angelegt|erstellt|geändert|geaendert|abgehakt|erledigt|verschoben|geschlossen|geschafft|komplett|fertig|done|completed)\b|\b(angelegt|erstellt|abgehakt|erledigt|verschoben|geschlossen|geschafft)\b[^.!?]{0,25}(meilenstein|milestone))/i,
     satisfiedBy: [
       "create_goal",
       "update_goal",
@@ -126,6 +140,10 @@ export function findClaims(reply: string): Claim[] {
   const out: Claim[] = [];
   for (const sentence of sentences(reply)) {
     if (NEGATION.test(sentence)) continue;
+    // A QUESTION IS NOT A CLAIM. "Soll ich die Liste aktualisieren?" contains a write verb and used to be
+    // read as an assertion that it happened; the assistant was then told to correct a sentence that never
+    // claimed anything.
+    if (sentence.trim().endsWith("?")) continue;
     for (const rule of CLAIM_RULES) {
       const m = rule.re.exec(sentence);
       if (!m) continue;
@@ -233,14 +251,25 @@ export function writeMismatchInstruction(mismatches: WriteMismatch[]): string {
   );
 }
 
-/** What the model is told before its one repair round. */
+/**
+ * What the model is told before its one repair round.
+ *
+ * REWRITTEN 2026-10-03. The old wording said "correct your sentence", and the model obeyed it literally by
+ * announcing the correction — "Korrektur: Ich habe nichts an deinen Milestones geändert — nur nachgesehen."
+ * Five of those in twenty minutes is not honesty, it is noise: he asked a question and got a paragraph
+ * about the assistant's own bookkeeping. So the instruction now demands the answer he WOULD have received,
+ * with no meta-commentary at all, and it is explicit that this is invisible to him.
+ */
 export function repairInstruction(missing: Claim[]): string {
   const list = missing.map((c) => `"${c.word}" (${c.kind})`).join(", ");
   return (
-    `STOP — verification found a problem with what you just wrote. You claimed: ${list}. ` +
-    `The tool log for THIS turn contains no successful call that could have produced that, so right now it is a claim about work that did not happen. ` +
-    `Do exactly one of these, in this same reply: (1) make the call now and then say what it returned, or (2) correct your sentence so it describes what actually happened. ` +
-    `Never repeat the unsupported wording. Every call is recorded and he can read the log himself.`
+    `STOP — this reply claims something the tool log cannot support: ${list}. ` +
+    `Fix it in this same reply, and make the repair INVISIBLE:\n` +
+    `· If any of it just needs doing, make the call now and answer from its result.\n` +
+    `· Otherwise, rewrite the reply as the answer you would have given if it had been right the first time.\n` +
+    `· Do NOT write "Korrektur", do NOT mention verification, the tool log, or what you did and did not do.\n` +
+    `· Never narrate your own bookkeeping. Answer what he actually asked, in his language, in as few ` +
+    `sentences as the answer needs.`
   );
 }
 

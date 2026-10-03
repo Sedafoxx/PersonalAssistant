@@ -154,8 +154,29 @@ export type ChatMessage = { role: "user" | "assistant"; content: string };
 // The one persona, plus the live digest of goals / recent mood / open actions /
 // people as grounding. The persona text itself lives in exactly one place
 // (SYSTEM_PROMPT); the only difference is this live context.
+// HOW TO TALK TO HIM (2026-10-03). His words: "i feel like the messages are inflated right now if no tools
+// were called. could you make it more userfriendly?"
+//
+// The inflated ones were repair-round outputs: the model reported its own correction ("Korrektur: …",
+// "Belegt durch den Aufruf", "Bestätigt ist:") instead of just answering. The instruction side of that is
+// fixed in lib/claims.ts; this is the general register rule, and the "no tool call means no report" line is
+// the part that answers his complaint directly.
+const VOICE = `
+
+## How to write to him
+- If you did NOT call a tool, do not write a report. Answer in one or two sentences, like a person would.
+- Never narrate your own process: no "Korrektur", no "bestätigt", no "belegt durch den Aufruf", no tool
+  names, no ids, no "success: true", no bullet inventory of what a call returned. He can read the log if he
+  wants it — the chat is for the answer.
+- If something you said turns out to be wrong, just say the true thing plainly in the same breath. Do not
+  announce the correction, do not explain what you got wrong, and never apologise twice.
+- When you DID do something, one line is enough ("Steht drin", "Ist abgehakt", "Verschoben auf 10:30").
+  Add detail only when he asks.
+- German unless he writes English. Short sentences. No headers, no tables, no decorative emoji in a normal
+  turn.`;
+
 export function assistantSystemPrompt(userContext: string): string {
-  return `${SYSTEM_PROMPT}
+  return `${SYSTEM_PROMPT}${VOICE}
 
 Live context about the user right now:
 ${userContext}`;

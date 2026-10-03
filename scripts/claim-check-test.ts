@@ -91,12 +91,19 @@ function main(): void {
 
   // --- 4. the two things it says --------------------------------------------
   const missing = unsupportedClaims("Ich habe das To-do angelegt.", []);
+  // 4a USED TO ASSERT THE OLD WORDING ("correct your sentence") and it broke the moment that sentence was
+  // rewritten on 2026-10-03 to make the repair invisible — a test on prose, not on intent, which would have
+  // blocked exactly the fix he asked for ("the messages are inflated"). It pins the three things that
+  // matter instead: the claim is named, BOTH ways out are offered, and the meta-report is forbidden —
+  // because "Korrektur: …" is the register he complained about.
+  const repair = repairInstruction(missing);
   check(
-    "4a. the repair instruction names the claim and both options",
-    /angelegt/.test(repairInstruction(missing)) &&
-      /make the call now/.test(repairInstruction(missing)) &&
-      /correct your sentence/.test(repairInstruction(missing)),
-    repairInstruction(missing).slice(0, 60) + "…"
+    "4a. the repair names the claim, offers both paths, and forbids the meta-report",
+    /angelegt/.test(repair) &&
+      /make the call now/.test(repair) &&
+      /rewrite the reply/.test(repair) &&
+      /Do NOT write "Korrektur"/.test(repair),
+    repair.slice(0, 60) + "…"
   );
   // The line follows the language of the REPLY it labels — the first version looked only at the
   // matched verb, so a German sentence got an English warning (this check caught that).
