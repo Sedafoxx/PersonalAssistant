@@ -5,7 +5,7 @@
 //
 // THE RULE THIS FILE EXISTS TO PROVE: the coach can SEE what has stalled and
 // what is waiting. A milestone nothing has touched for two weeks, a todo the
-// user captured but never put on a day, an idea never turned into a step — all
+// user captured but never put on a day, a note never turned into a step — all
 // of it must reach the model, in the context and through the tool.
 //
 // Two of these checks carry most of the weight:
@@ -320,7 +320,7 @@ async function testUnscheduled(seed: StalledPair): Promise<void> {
 async function testFormatting(): Promise<void> {
   console.log("\n-- 4. formatBacklogForContext: silent when empty, no empty headings --");
 
-  const empty: Backlog = { stalled: [], unscheduled: [], ideas: [], empty: true };
+  const empty: Backlog = { stalled: [], unscheduled: [], notes: [], empty: true };
   const emptyText = formatBacklogForContext(empty);
   check(
     "behavioural",
@@ -342,7 +342,7 @@ async function testFormatting(): Promise<void> {
   const headings = [
     "Stalled (",
     "Unscheduled (",
-    "Ideas captured",
+    "Notes captured",
   ].filter((h) => lines.some((l) => l.startsWith(h)));
   const orphaned = headings.filter((h) => headingAt(h) === -1);
 
@@ -426,9 +426,9 @@ async function testTool(): Promise<void> {
     const group = props?.group as { enum?: string[] } | undefined;
     check(
       "structural",
-      "6b. it takes an optional group of stalled / unscheduled / ideas",
+      "6b. it takes an optional group of stalled / unscheduled / notes",
       Array.isArray(group?.enum) &&
-        ["stalled", "unscheduled", "ideas"].every((g) => group.enum!.includes(g)),
+        ["stalled", "unscheduled", "notes"].every((g) => group.enum!.includes(g)),
       `enum=${JSON.stringify(group?.enum ?? null)}`
     );
   } else {
@@ -453,7 +453,7 @@ async function testTool(): Promise<void> {
     check(
       "behavioural",
       "6d. a group filter returns only that group",
-      !stalledOnly.includes("Unscheduled (") && !stalledOnly.includes("Ideas captured"),
+      !stalledOnly.includes("Unscheduled (") && !stalledOnly.includes("Notes captured"),
       stalledOnly === "" ? "no stalled rows right now" : stalledOnly.split("\n")[0]
     );
   } catch (err) {

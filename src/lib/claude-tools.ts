@@ -265,13 +265,13 @@ const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "list_backlog",
       description:
-        "Show what has stalled and what is waiting: milestones with no activity for two weeks, active todos that were never put on a day, and ideas captured but never turned into a step. Use this to dig mid-conversation without the whole backlog being in every prompt.",
+        "Show what has stalled and what is waiting: milestones with no activity for two weeks, active todos that were never put on a day, and notes captured but never turned into a step. Use this to dig mid-conversation without the whole backlog being in every prompt.",
       parameters: {
         type: "object",
         properties: {
           group: {
             type: "string",
-            enum: ["stalled", "unscheduled", "ideas"],
+            enum: ["stalled", "unscheduled", "notes"],
             description:
               "Optional. Omit for the whole backlog.",
           },
@@ -415,13 +415,13 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "create_item",
       description:
-        "Create a new todo, note, or idea extracted from the conversation.",
+        "Create a new todo or note extracted from the conversation. (There is no \"idea\" type any more: he merged notes and ideas on 2026-10-03 — a captured thought is a note.)",
       parameters: {
         type: "object",
         properties: {
           type: {
             type: "string",
-            enum: ["todo", "note", "idea"],
+            enum: ["todo", "note"],
             description: "The type of item to create.",
           },
           title: {
@@ -541,7 +541,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
         properties: {
           type: {
             type: "string",
-            enum: ["todo", "note", "idea"],
+            enum: ["todo", "note"],
             description: "Filter by item type.",
           },
           status: {
@@ -691,7 +691,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "ask_choice",
       description:
-        "Ask the user to pick from a short list of discrete options via tappable buttons instead of free typing. Use whenever the next step is a clear choice: item type (idea/todo/note), priority level, a yes/no confirmation, or any 'which of these?' question. Do NOT use for open-ended questions. Calling this ends your turn and shows the buttons.",
+        "Ask the user to pick from a short list of discrete options via tappable buttons instead of free typing. Use whenever the next step is a clear choice: item type (todo/note), priority level, a yes/no confirmation, or any 'which of these?' question. Do NOT use for open-ended questions. Calling this ends your turn and shows the buttons.",
       parameters: {
         type: "object",
         properties: {
@@ -2832,7 +2832,7 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
     }
 
     case "list_backlog": {
-      const group = input.group as "stalled" | "unscheduled" | "ideas" | undefined;
+      const group = input.group as "stalled" | "unscheduled" | "notes" | undefined;
       const backlog = await getBacklog();
       // Reuse the SAME formatter as the coach context rather than reimplementing
       // it, so the tool and the context can never drift apart. A group filter
@@ -2840,7 +2840,7 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       const filtered: Backlog = {
         stalled: group && group !== "stalled" ? [] : backlog.stalled,
         unscheduled: group && group !== "unscheduled" ? [] : backlog.unscheduled,
-        ideas: group && group !== "ideas" ? [] : backlog.ideas,
+        notes: group && group !== "notes" ? [] : backlog.notes,
         empty: backlog.empty,
       };
       const block = formatBacklogForContext(filtered);

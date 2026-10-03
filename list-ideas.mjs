@@ -15,7 +15,11 @@ const db = createClient(
 const { data, error } = await db
   .from("items")
   .select("title,content,priority,status,tags,created_at")
-  .eq("type", "idea")
+  // Was .eq("type", "idea") until 2026-10-03, when he merged the two types: "merge notes and ideas
+  // into just notes. i dont need to distinguish those 2." Listing 'idea' now matches nothing at all,
+  // which is the worst kind of broken script — it exits 0 with an empty list. The filename is kept
+  // because plans/proactive-life-coach-plan.md points at it by name.
+  .eq("type", "note")
   .order("created_at", { ascending: false });
 
 if (error) { console.error("ERR", error.message); process.exit(1); }

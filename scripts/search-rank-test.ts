@@ -31,10 +31,12 @@ interface Seed {
 
 // Seeded, so the test is repeatable on any database and leaves no trace. The
 // distractor is the real offender from the live data: an item that shares a
-// query word ("idea") but has nothing to do with a gift.
+// query word ("idea") but has nothing to do with a gift. The seeds were type "idea" until
+// 2026-10-03, when he merged notes and ideas; the ranking question they ask is unchanged — the word
+// in the TITLE is what the distractor shares, and the type never mattered to the search.
 const SEEDS: Seed[] = [
   {
-    type: "idea",
+    type: "note",
     title: "Birthday present for Theresa: Cards Against Humanity",
     content: "Gift idea for Theresa's birthday",
   },
@@ -44,7 +46,7 @@ const SEEDS: Seed[] = [
     content: "Buy the present before her birthday",
   },
   {
-    type: "idea",
+    type: "note",
     title: "Proactive Life Coach Mode (self-enhancing assistant)",
     content: "The assistant should proactively notice things and suggest ideas on its own",
   },

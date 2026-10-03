@@ -5,10 +5,11 @@ import { type Item } from "@/lib/db";
 import { linkify } from "@/lib/linkify";
 import { countdownLabel, dueDay } from "@/lib/dates";
 
+// "idea" removed with the type merge of 2026-10-03 — same hand-edit as ItemCard, for the same reason
+// (the Record<string, string> key type hides it from tsc).
 const TYPE_COLORS: Record<string, string> = {
   todo: "bg-blue-500/20 text-blue-300",
   note: "bg-emerald-500/20 text-emerald-300",
-  idea: "bg-amber-500/20 text-dg-gold",
 };
 
 // Read-only detail overlay. Renders the full content with clickable links —

@@ -11,7 +11,13 @@ import { createServiceClient } from "./supabase";
 //                 next step, which is precisely what the coach could not see.
 //   unscheduled — active todos the user captured but never put on a day
 //                 (planned_for is null). The backlog in the ordinary sense.
-//   ideas       — ideas captured and never turned into a step.
+//   notes       — notes captured and never turned into a step. THIS GROUP WAS "ideas" until
+//                 2026-10-03, when he merged the two types ("merge notes and ideas into just notes.
+//                 i dont need to distinguish those 2"). It survives the merge because the question
+//                 it answers never depended on the type: what the coach has to see is that a thing
+//                 he wrote down has no next step. The data agrees — of his 40 captured rows, 39 were
+//                 ideas and 1 a note, so re-pointing at notes lists the SAME rows it listed before,
+//                 and the group is not the type distinction wearing a new label.
 //
 // Two rules shape the whole module.
 //
@@ -33,8 +39,8 @@ export const STALLED_DAYS = 14;
 const MAX_STALLED = 6;
 /** Unscheduled todos we will show, highest priority / oldest first. */
 const MAX_UNSCHEDULED = 10;
-/** Ideas have the weakest claim on a line, so only the oldest three. */
-const MAX_IDEAS = 3;
+/** Notes have the weakest claim on a line, so only the oldest three. */
+const MAX_NOTES = 3;
 
 /** A milestone nothing has touched in STALLED_DAYS. */
 export interface StalledMilestone {
@@ -58,8 +64,8 @@ export interface UnscheduledTodo {
   due_date: string | null;
 }
 
-/** An idea captured and never turned into a step. */
-export interface BacklogIdea {
+/** A note captured and never turned into a step. */
+export interface BacklogNote {
   id: string;
   title: string;
   ageDays: number;
@@ -68,7 +74,7 @@ export interface BacklogIdea {
 export interface Backlog {
   stalled: StalledMilestone[];
   unscheduled: UnscheduledTodo[];
-  ideas: BacklogIdea[];
+  notes: BacklogNote[];
   /** True when all three groups are empty — the block must then render as "". */
   empty: boolean;
 }
@@ -211,16 +217,18 @@ async function readUnscheduled(): Promise<UnscheduledTodo[]> {
   }
 }
 
-async function readIdeas(): Promise<BacklogIdea[]> {
+// Was readIdeas() over type='idea'. Re-pointed at 'note' on 2026-10-03 with the type merge — the same
+// query, the same rows (see the header), and it is still ONE query so the two can never drift apart.
+async function readNotes(): Promise<BacklogNote[]> {
   try {
     const db = createServiceClient();
     const { data, error } = await db
       .from("items")
       .select("id,title,created_at")
-      .eq("type", "idea")
+      .eq("type", "note")
       .eq("status", "active")
       .order("created_at", { ascending: true })
-      .limit(MAX_IDEAS);
+      .limit(MAX_NOTES);
     if (error) throw new Error(error.message);
 
     const now = Date.now();
@@ -283,14 +291,14 @@ export async function getBacklog(): Promise<Backlog> {
   }
   stalled.sort((a, b) => b.daysSince - a.daysSince);
 
-  const [unscheduled, ideas] = await Promise.all([readUnscheduled(), readIdeas()]);
+  const [unscheduled, notes] = await Promise.all([readUnscheduled(), readNotes()]);
 
   const cappedStalled = stalled.slice(0, MAX_STALLED);
   return {
     stalled: cappedStalled,
     unscheduled,
-    ideas,
-    empty: cappedStalled.length === 0 && unscheduled.length === 0 && ideas.length === 0,
+    notes,
+    empty: cappedStalled.length === 0 && unscheduled.length === 0 && notes.length === 0,
   };
 }
 
@@ -346,10 +354,10 @@ export function formatBacklogForContext(backlog: Backlog): string {
     }
   }
 
-  if (backlog.ideas.length) {
-    lines.push("Ideas captured but never turned into a step:");
-    for (const i of backlog.ideas) {
-      lines.push(`- ${ageLabel(i.ageDays)} old: ${oneLine(i.title)}`);
+  if (backlog.notes.length) {
+    lines.push("Notes captured but never turned into a step:");
+    for (const n of backlog.notes) {
+      lines.push(`- ${ageLabel(n.ageDays)} old: ${oneLine(n.title)}`);
     }
   }
 

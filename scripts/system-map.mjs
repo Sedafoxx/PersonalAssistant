@@ -189,7 +189,7 @@ const FLOWS = [
 
 // --- hand-written: what is still open ---------------------------------------
 const OPEN = [
-  ["Idea triage", "32 ideas, all `active`. No someday/dropped state, so 'suggest working on an idea' has nothing to work from. Needs a lifecycle, then the backlog path can offer one."],
+  ["Note triage", "40 notes, all `active`. No someday/dropped state, so 'suggest working on a note' has nothing to work from. Needs a lifecycle, then the backlog path can offer one. (Was 'Idea triage' until 2026-10-03, when notes and ideas were merged — the gap is unchanged, only the word for the rows.)"],
   ["Tasks → goal automatically", "11 goals, 10 milestones on only 5 of them; 12 of 35 active todos carry a goal. Goal always (best-effort by meaning), milestone only where the goal has one. Also merge the duplicate reflection goals (EN + DE)."],
   ["Mood → task choice", "Mood reaches the TONE today, not the choice. Choosing by mood needs a size hint on items; the cheap version is a prompt rule (mood low → smallest step)."],
   ["Notification channel", "Push works. WhatsApp needs a Meta business portfolio and per-message templates for business-initiated messages; Telegram is free and instant. Your call, then a small adapter."],

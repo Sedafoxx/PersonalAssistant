@@ -95,10 +95,12 @@ async function buildUsageDigest(): Promise<string> {
     parts.push(`## Journal entries (${entries.length} total, recent first)\n${lines.join("\n")}`);
   }
 
-  // Items: counts by type/status + a sample, plus stale active todos.
+  // Items: counts by type/status + a sample, plus stale active todos. Two types since 2026-10-03 —
+  // notes and ideas were merged at his request, so counting them apart would report a distinction the
+  // app no longer has (and would show "idea: 0" forever, since the rows were migrated).
   if (items.length) {
     const byType = (t: string) => items.filter((i) => i.type === t);
-    const counts = ["todo", "note", "idea"]
+    const counts = ["todo", "note"]
       .map((t) => `${t}: ${byType(t).length}`)
       .join(", ");
     const doneTodos = items.filter((i) => i.type === "todo" && i.status === "done").length;
@@ -158,7 +160,7 @@ Return ONLY JSON: {"suggestions":[{"title","category","rationale","evidence","ac
 - "area": chat | journal | coach | items | calendar | notifications | other.
 
 WHAT THIS APP ALREADY HAS — authoritative. A request for any of these is a bug in your output, not a new idea:
-- Chat with tools: create/update/delete todos, notes, ideas, calendar events; voice input; file upload; every tool call is logged and visible to the user under Stats ("What I actually did").
+- Chat with tools: create/update/delete todos, notes, calendar events; voice input; file upload; every tool call is logged and visible to the user under Stats ("What I actually did").
 - Day planning: a Today view, time blocks, leftover triage (carry/reschedule/drop), and a todo for every habit streak.
 - Goals: milestones AND habit streaks (counted days, targets, evidence from tasks/journal/reflection), progress recomputed from evidence.
 - Feed: interests derived from his own goals/memory/journal, daily ranked picks, a scrollable pool at the same bar, an in-app reader, and Done / Not-for-me feedback that teaches the ranker.

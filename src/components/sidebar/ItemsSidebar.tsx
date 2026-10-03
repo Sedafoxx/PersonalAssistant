@@ -8,11 +8,13 @@ import { ItemDetail } from "./ItemDetail";
 type Filter = "all" | ItemType;
 type SortKey = "created_at" | "priority" | "due_date";
 
+// "Ideas" was a fourth button here until 2026-10-03. He asked for the two to be one thing ("merge
+// notes and ideas into just notes. i dont need to distinguish those 2"), and a filter button IS the
+// distinction made visible — so it goes, rather than becoming a second way to ask for the same rows.
 const FILTERS: { label: string; value: Filter }[] = [
   { label: "All", value: "all" },
   { label: "Todos", value: "todo" },
   { label: "Notes", value: "note" },
-  { label: "Ideas", value: "idea" },
 ];
 
 type XpView = { level: number; totalXp: number; xpIntoLevel: number; xpForNextLevel: number };

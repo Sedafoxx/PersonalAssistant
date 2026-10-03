@@ -409,26 +409,30 @@ export async function gatherFitSignals(): Promise<string> {
     // no journal section
   }
 
-  // Captured ideas: things the user chose to write down, so they carry intent.
+  // Captured notes: things the user chose to write down, so they carry intent.
+  //
+  // Read type='idea' until 2026-10-03, when he merged the two types ("merge notes and ideas into just
+  // notes. i dont need to distinguish those 2"). The section keeps its job because the same captured
+  // thoughts are now notes — 39 of his 40 rows were ideas, so this lists what it always listed.
   try {
-    const ideas = await getItems({ type: "idea" });
-    if (ideas.length) {
+    const notes = await getItems({ type: "note" });
+    if (notes.length) {
       parts.push(
-        `## Captured ideas (${ideas.length})\n` +
-          ideas
+        `## Captured notes (${notes.length})\n` +
+          notes
             .slice(0, 40)
-            .map((i) => {
-              const snippet = (i.content ?? i.title ?? "")
+            .map((n) => {
+              const snippet = (n.content ?? n.title ?? "")
                 .replace(/\s+/g, " ")
                 .trim()
                 .slice(0, 160);
-              return `- ${i.title}${snippet ? `: ${snippet}` : ""}`;
+              return `- ${n.title}${snippet ? `: ${snippet}` : ""}`;
             })
             .join("\n")
       );
     }
   } catch {
-    // no ideas section
+    // no notes section
   }
 
   // Memory is NOT dumped here any more (M1). The free-text store was read as an

@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { type Item } from "@/lib/db";
 
+// No "idea" row: the type was merged into "note" on 2026-10-03 (see ItemType in lib/db.ts). The map is
+// Record<string, string> rather than Record<ItemType, string>, so tsc could NOT have caught this one —
+// it had to be removed by hand.
 const TYPE_COLORS: Record<string, string> = {
   todo: "bg-blue-500/20 text-blue-300",
   note: "bg-emerald-500/20 text-emerald-300",
-  idea: "bg-amber-500/20 text-dg-gold",
 };
 
 const PRIORITY_COLORS = [

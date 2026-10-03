@@ -2,7 +2,18 @@ import { createServiceClient } from "./supabase";
 import { embed, itemText } from "./embeddings";
 import { xpForTask } from "./stats";
 
-export type ItemType = "todo" | "note" | "idea";
+// "idea" WAS A THIRD TYPE, AND IT IS GONE (2026-10-03).
+//
+// His words: "merge notes and ideas into just notes. i dont need to distinguish those 2." The distinction
+// was never load-bearing for him — it cost him a decision every single time he captured a thought, and it
+// bought nothing, because the app's own answers to "what is an idea" ("brainstorming or creative thoughts")
+// and "what is a note" ("information, references, or things to remember") overlap on every real thought he
+// has had. He wrote 39 ideas and 1 note. So: everything he writes down is a note.
+//
+// The data moves in supabase/migrations/0043_notes_only.sql, which also adds the check constraint, so the
+// union below is true of the TABLE and not only of TypeScript. Narrowing this type is deliberately the
+// first change in the series: it makes `tsc` enumerate every place that had an opinion about "idea".
+export type ItemType = "todo" | "note";
 export type ItemStatus = "active" | "done" | "archived";
 export type SortBy = "priority" | "created_at" | "due_date";
 
