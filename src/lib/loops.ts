@@ -72,6 +72,30 @@ export async function getLoop(id: string): Promise<OpenLoop | null> {
   return (data as OpenLoop) ?? null;
 }
 
+/**
+ * The open threads whose words match what he just said — so `update_loop` does not need a UUID either.
+ * Same reason and same two-pass shape as findOpenCommitments (2026-10-03): a lookup path that requires an
+ * id he has to dig out of a tool log is a path that does not get used.
+ *
+ * Returns a LIST, and the caller decides what to do when several threads match. A subject alone is often
+ * legitimately ambiguous (one person, several threads) — that is not an error, it is a question.
+ */
+export async function findOpenLoops(query: string): Promise<OpenLoop[]> {
+  const needle = (query ?? "").trim().toLowerCase();
+  if (!needle) return [];
+  const open = (await listLoops({ limit: 100 })).filter((l) => l.state !== "done");
+  const direct = open.filter(
+    (l) => l.subject.toLowerCase().includes(needle) || l.thread.toLowerCase().includes(needle)
+  );
+  if (direct.length) return direct;
+  const words = needle.split(/\s+/).filter((w) => w.length > 3);
+  if (!words.length) return [];
+  return open.filter((l) => {
+    const hay = `${l.subject} ${l.thread} ${l.detail ?? ""}`.toLowerCase();
+    return words.some((w) => hay.includes(w));
+  });
+}
+
 // Create or update the thread identified by (subject, thread). The unique
 // partial index on the normalized pair is what makes this an upsert rather than
 // a way to pile up duplicate threads: writing the same subject+thread again

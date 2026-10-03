@@ -35,6 +35,9 @@ const PRIORITY_LABEL: Record<number, string> = {
   5: "P5",
 };
 
+/** How long a leaving row takes to collapse. The CSS transition and the delayed removal share this number. */
+const EXIT_MS = 220;
+
 const PRIORITY_COLOR: Record<number, string> = {
   1: "bg-red-500/20 text-red-300",
   2: "bg-orange-500/20 text-dg-gold",
@@ -80,6 +83,10 @@ export function TodayPanel({
   /** The last thing taken off today, so the app SAYS so. He tapped this button and reported "nothing
    *  happens" — the row did leave, but a control that leaves no trace reads as broken. */
   const [removed, setRemoved] = useState<string | null>(null);
+  // Ids on their way out of today's list. The row MUST stay mounted while it collapses: filtering it out of
+  // state first (what this did until 2026-10-03) leaves nothing to animate, so the row vanished between two
+  // frames and everything below jumped up — the scroll jump in his note.
+  const [exiting, setExiting] = useState<string[]>([]);
   const [detail, setDetail] = useState<Item | null>(null);
   const [milestones, setMilestones] = useState<Record<string, string>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -201,15 +208,31 @@ export function TodayPanel({
   // sweep would recreate it seconds later. So this sends the ACTION and lets removeFromToday (lib/day.ts)
   // own the rule, instead of the client guessing at it.
   async function moveToBacklog(item: Item) {
-    // OPTIMISTIC, and said out loud. The row leaves the list NOW — a control that appears to do nothing
-    // is worse than one that is slow — and the confirmation names what happened and where the todo went.
-    // If the server refuses, the refetch puts the row back and the error box says why.
-    setView((prev) => (prev ? { ...prev, today: prev.today.filter((i) => i.id !== item.id) } : prev));
+    // THE ROW COLLAPSES INSTEAD OF VANISHING (2026-10-03). His note: "Beim Entfernen von To-dos/Ideen im
+    // Today-Feed springt der View nach oben — kleine Exit-Animation statt Scroll-Sprung". The cause was
+    // here: the row was filtered out of state in the same tick, React unmounted it between two frames, and
+    // the list jumped up to fill the gap.
+    //
+    // Still OPTIMISTIC, and still said out loud — the collapse starts NOW (a control that appears to do
+    // nothing is worse than one that is slow) and the confirmation names what happened and where the todo
+    // went. If the server refuses, the row springs back and the error box says why: the animation is never
+    // allowed to become the claim.
+    setExiting((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+
+    const ok = await patchDay({ id: item.id, action: "remove-from-today" });
+    if (!ok) {
+      setExiting((prev) => prev.filter((id) => id !== item.id));
+      return;
+    }
+
     setRemoved(item.title);
-    await patchDay({ id: item.id, action: "remove-from-today" });
-    // The refetch reconciles: a row the server KEPT (or re-created) simply reappears, and the error
-    // box explains why if the request itself failed.
-    await fetchDay();
+    // The refetch reconciles: a row the server KEPT (or re-created) simply reappears, and the error box
+    // explains why if the request itself failed. It waits for the collapse to finish, so the server's list
+    // cannot yank the row away mid-transition.
+    window.setTimeout(() => {
+      void fetchDay();
+      setExiting((prev) => prev.filter((id) => id !== item.id));
+    }, EXIT_MS);
   }
 
   async function planForToday(item: Item) {
@@ -410,6 +433,7 @@ export function TodayPanel({
                   <TodoRow
                     key={item.id}
                     item={item}
+                    exiting={exiting.includes(item.id)}
                     milestoneTitle={
                       item.milestone_id ? milestones[item.milestone_id] : undefined
                     }
@@ -595,6 +619,7 @@ function TodoRow({
   canMoveUp,
   canMoveDown,
   onBacklog,
+  exiting,
 }: {
   item: Item;
   milestoneTitle?: string;
@@ -605,12 +630,22 @@ function TodoRow({
   canMoveUp: boolean;
   canMoveDown: boolean;
   onBacklog: () => void;
+  /** True while this row is collapsing out of today's list (see EXIT_MS). */
+  exiting: boolean;
 }) {
   const done = item.status === "done";
   const priority = item.priority ?? 3;
 
   return (
-    <li className="dg-panel p-2 flex items-center gap-2">
+    // max-h-0 with border-box box-sizing takes the padding with it, so the row collapses to nothing rather
+    // than leaving a gap where it was.
+    <li
+      className={`dg-panel p-2 flex items-center gap-2 overflow-hidden transition-all ease-out ${
+        exiting ? "max-h-0 opacity-0 -translate-x-2" : "max-h-40 opacity-100"
+      }`}
+      style={{ transitionDuration: `${EXIT_MS}ms` }}
+      aria-hidden={exiting}
+    >
       <button
         onClick={onToggle}
         className={`flex-shrink-0 w-10 h-10 flex items-center justify-center transition-colors ${

@@ -283,6 +283,78 @@ export async function getCommitment(id: string): Promise<Commitment | null> {
   return (data as Commitment) ?? null;
 }
 
+/**
+ * The open commitments whose words match what he just said.
+ *
+ * WHY THIS EXISTS (2026-10-03, his note "Open Loops & Commitments editierbar machen"): closing a promise
+ * required its UUID, so the flow was list_commitments → copy an id out of the tool log → close_commitment,
+ * and when that failed the promise stayed open for good — his words: "Heute ließ sich die Zusage '5–10
+ * COMOS-Use-Cases aufschreiben' trotz mehrerer Anläufe nicht schließen." He should be able to say the words
+ * he used. Two passes: substring first, then word overlap via samePromise, so "COMOS cases" still finds
+ * "5-10 COMOS use cases aufschreiben".
+ *
+ * Deliberately returns a LIST. The caller decides what to do when several match — and must never guess.
+ */
+export async function findOpenCommitments(query: string): Promise<Commitment[]> {
+  const needle = (query ?? "").trim().toLowerCase();
+  if (!needle) return [];
+  const open = await listCommitments({ status: "open", limit: 100 });
+  const direct = open.filter((c) => c.text.toLowerCase().includes(needle));
+  if (direct.length) return direct;
+  return open.filter((c) => samePromise(c.text, query));
+}
+
+/**
+ * Edit a commitment's text or due date — the other half of "Open Loops und Commitments müssen sich ändern
+ * lassen". The linked todo's title moves with it: two rows telling different stories about one promise is
+ * exactly the two-notebooks problem this codebase keeps closing.
+ */
+export async function updateCommitment(
+  id: string,
+  patch: { text?: string; due_date?: string | null }
+): Promise<Commitment | null> {
+  const db = createServiceClient();
+  const now = new Date().toISOString();
+  const clean: Record<string, unknown> = { updated_at: now };
+  if (patch.text !== undefined && patch.text.trim()) clean.text = patch.text.trim();
+  if (patch.due_date !== undefined) clean.due_date = patch.due_date || null;
+
+  const { data, error } = await db
+    .from("commitments")
+    .update(clean)
+    .eq("id", id)
+    .select(COLS)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const row = data as Commitment | null;
+
+  if (row?.item_id && clean.text) {
+    await db
+      .from("items")
+      .update({ title: clean.text, updated_at: now })
+      .eq("id", row.item_id);
+  }
+  return row;
+}
+
+/**
+ * Remove a commitment row outright.
+ *
+ * He asked for it ("Zusätzlich ein delete/drop für Commitments, damit eine Zusage, die sich erledigt hat,
+ * nicht für immer als 'offen' herumsteht"). The tool description says what this comment believes: DROPPING
+ * is usually the better answer, because it keeps the record that the promise existed and was let go. Delete
+ * is for a row that should never have been written — a mistake, a duplicate.
+ *
+ * The linked todo is left alone on purpose: it is his own entry, and deleting it from here would be a
+ * second, hidden decision.
+ */
+export async function deleteCommitment(id: string): Promise<boolean> {
+  const db = createServiceClient();
+  const { error } = await db.from("commitments").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
 // Close a commitment. Closing also completes its linked item, so the ledger and
 // the todo list never disagree about whether the promise is done.
 export async function closeCommitment(

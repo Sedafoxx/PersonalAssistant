@@ -222,15 +222,21 @@ export function StatsPanel() {
             replaced the journal — so it was a number frozen at its last value, on a screen whose
             own label ("no journal") contradicted it. Removed rather than repaired: there is no
             journal left to keep a streak for. */}
-        <section className="grid grid-cols-1 gap-3">
-          <div className="dg-panel p-4 text-center">
-            <p className="text-2xl">🌙</p>
-            <p className="text-2xl font-bold text-dg-cyan tabular-nums">
-              {data.reflectionStreak}
-            </p>
-            <p className="text-[11px] text-dg-bevel mt-0.5">Reflection streak</p>
-          </div>
-        </section>
+        {/* A STREAK OF ZERO IS NOT A STAT (2026-10-03). His note asked for exactly this: "der tote
+            Journal-Streak bei 0 soll weg". The dead journal_entries counter is already gone (see the note
+            above); what remained was this tile showing a bare 0 on a screen whose whole job is to show what
+            is moving. Nothing moving, no tile. It reappears the moment there is a real streak. */}
+        {data.reflectionStreak > 0 && (
+          <section className="grid grid-cols-1 gap-3">
+            <div className="dg-panel p-4 text-center">
+              <p className="text-2xl">🌙</p>
+              <p className="text-2xl font-bold text-dg-cyan tabular-nums">
+                {data.reflectionStreak}
+              </p>
+              <p className="text-[11px] text-dg-bevel mt-0.5">Reflection streak</p>
+            </div>
+          </section>
+        )}
 
         {/* Today at a glance */}
         <section className="dg-panel p-4">

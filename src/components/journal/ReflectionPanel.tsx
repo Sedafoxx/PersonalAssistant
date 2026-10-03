@@ -81,10 +81,14 @@ export function ReflectionPanel() {
               {journaledToday ? "✍️ Journaled today" : "✍️ Journal missing today"}
             </span>
             {/* No "Journal streak" chip: it counted journal_entries, which nothing writes any
-                more, so it sat next to "Journal missing today" as a permanent contradiction. */}
-            <span className="text-[11px] px-2.5 py-1 bg-amber-500/15 border border-amber-500/30 text-amber-200">
-              🌙 Reflection streak {reflectStreak}
-            </span>
+                more, so it sat next to "Journal missing today" as a permanent contradiction.
+                The reflection streak IS real — but a 0 is not worth a badge (2026-10-03): it sat there
+                saying nothing, next to a chip that already says today's reflection is missing. */}
+            {reflectStreak > 0 && (
+              <span className="text-[11px] px-2.5 py-1 bg-amber-500/15 border border-amber-500/30 text-amber-200">
+                🌙 Reflection streak {reflectStreak}
+              </span>
+            )}
           </div>
         </div>
 

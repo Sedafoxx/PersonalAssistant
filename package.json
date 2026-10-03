@@ -45,6 +45,7 @@
     "due:test": "node --import tsx scripts/due-date-test.ts",
     "llm:test": "node --import tsx scripts/llm-test.ts",
     "voice:test": "node --import tsx scripts/voice-test.ts",
+    "loops:test": "node --env-file=.env.local --import tsx scripts/loops-editable-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",

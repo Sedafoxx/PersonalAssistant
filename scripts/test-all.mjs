@@ -30,6 +30,7 @@ const TESTS = [
   { file: "todo-lifecycle-test.ts", tier: "cheap", what: "todo resolution: done work leaves the day, history survives" },
   { file: "llm-test.ts", tier: "cheap", what: "one model client and one model name, so the provider switch cannot half-apply" },
   { file: "voice-test.ts", tier: "cheap", what: "the register rules reach every prose prompt and none of the JSON extractors" },
+  { file: "loops-editable-test.ts", tier: "cheap", what: "promises and threads can be closed, reworded and dropped by their words" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
   { file: "memory-retrieval-test.ts", tier: "cheap", what: "retrieval: floor, per-topic cap, stale labelling" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },

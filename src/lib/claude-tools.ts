@@ -87,12 +87,16 @@ import {
   listCommitments,
   closeCommitment,
   getCommitment,
+  findOpenCommitments,
+  updateCommitment,
+  deleteCommitment,
+  type Commitment,
 } from "./commitments";
 import {
   listLoops,
   upsertLoop,
-  setLoopState,
   getLoop,
+  findOpenLoops,
   type LoopState,
   type WaitingOn,
   type LoopKind,
@@ -101,6 +105,25 @@ import { getBacklog, formatBacklogForContext, type Backlog } from "./backlog";
 
 // Commitments ledger + open loops tools (P6a). Declared separately and spread
 // into TOOL_DEFINITIONS so the additions stay grouped and reviewable.
+
+/**
+ * One reply shape for "several matched, pick one" — shared by every lookup-by-words path added on
+ * 2026-10-03, so the four handlers cannot drift into four ways of asking the same question.
+ *
+ * The rule behind it is this codebase's oldest one: an id the model did not read in THIS turn does not
+ * exist, and a guess is worse than a question. So when the words match more than one row, the tool names
+ * the candidates and changes nothing. The ids are printed short because their only job is to be pasted
+ * back into the next call.
+ */
+function candidateReply(what: string, rows: { id: string; label: string }[]): string {
+  return (
+    `More than one ${what} matches — which one?\n` +
+    rows
+      .slice(0, 8)
+      .map((r) => `- ${r.id.slice(0, 8)}: ${r.label}`)
+      .join("\n")
+  );
+}
 const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
   {
     type: "function",
@@ -147,18 +170,58 @@ const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "close_commitment",
       description:
-        "Close a logged commitment by id - mark it done or dropped. Get the id from list_commitments first. This also completes or archives its linked todo.",
+        "Close a promise he made: done (he kept it) or dropped (let it go — the honest answer for one that dissolved). Pass the words he used in \"text\" and it finds the promise; an id works too. If several match you get the candidates back, so pick one rather than guessing. Closing also completes or archives its linked todo.",
       parameters: {
         type: "object",
         properties: {
-          id: { type: "string", description: "The commitment UUID." },
+          text: {
+            type: "string",
+            description:
+              "Words from the promise, e.g. \"COMOS use cases\". Preferred over id — no lookup needed first.",
+          },
+          id: { type: "string", description: "The commitment UUID, if you already have it." },
           status: {
             type: "string",
             enum: ["done", "dropped"],
             description: "done (kept the promise) or dropped (let it go).",
           },
         },
-        required: ["id", "status"],
+        required: ["status"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_commitment",
+      description:
+        "Edit a logged promise: its wording or its due date. Find it with the words he used in \"text\" (an id works too). Use this when a promise was logged wrong or has been reworded; use close_commitment to finish it.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "Words from the existing promise, to find it." },
+          id: { type: "string", description: "The commitment UUID, if you already have it." },
+          new_text: { type: "string", description: "The corrected wording." },
+          due: {
+            type: "string",
+            description: "New due day 'YYYY-MM-DD' (an empty string clears it).",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_commitment",
+      description:
+        "DELETE a promise row for good. Almost never the right call: close_commitment with status \"dropped\" keeps the record that the promise existed and was let go, which is what he wants. Use this only for a row that should never have been written — a mistake or a duplicate. The linked todo is left alone.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "Words from the promise, to find it." },
+          id: { type: "string", description: "The commitment UUID, if you already have it." },
+        },
       },
     },
   },
@@ -215,11 +278,16 @@ const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "update_loop",
       description:
-        "Move an open loop forward by id: change its state, who it is waiting on, or its detail. Get the id from list_loops first.",
+        "Move an open thread forward: its state, who it is waiting on, its detail or its next step. Find the thread with words from it in \"query\" (an id works too). state \"done\" CLOSES it — that is how a finished thread stops going stale. If several threads match you get the candidates back, so pick one rather than guessing.",
       parameters: {
         type: "object",
         properties: {
-          id: { type: "string", description: "The loop UUID." },
+          query: {
+            type: "string",
+            description:
+              "Words from the thread or its subject, e.g. \"Vienna Pharma\" or \"venue answer\". Preferred over id.",
+          },
+          id: { type: "string", description: "The loop UUID, if you already have it." },
           state: { type: "string", enum: ["open", "waiting", "done"] },
           waiting_on: { type: "string", enum: ["you", "them"] },
           detail: { type: "string" },
@@ -234,7 +302,6 @@ const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
               "Replace the thread's next concrete move (empty string clears it).",
           },
         },
-        required: ["id", "state"],
       },
     },
   },
@@ -2721,20 +2788,91 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
     }
 
     case "close_commitment": {
-      const id = input.id as string | undefined;
       const status = input.status as "done" | "dropped" | undefined;
-      if (!id || (status !== "done" && status !== "dropped")) {
-        return "Give me the commitment id, and whether it is done or dropped.";
+      if (status !== "done" && status !== "dropped") {
+        return "Say whether it is done or dropped.";
       }
-      const row = await getCommitment(id);
-      if (!row) {
-        return "No commitment with that id. Call list_commitments to get a real one.";
+      const id = input.id as string | undefined;
+      const text = (input.text as string | undefined)?.trim();
+
+      let row: Commitment | null = null;
+      if (id) {
+        row = await getCommitment(id);
+        if (!row) {
+          return "No commitment with that id. Give me the words he used instead, or call list_commitments.";
+        }
+      } else if (text) {
+        const matches = await findOpenCommitments(text);
+        if (!matches.length) {
+          return `No open promise matches "${text}". Call list_commitments to see what is open.`;
+        }
+        if (matches.length > 1) {
+          return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
+        }
+        row = matches[0];
+      } else {
+        return "Which promise? The words he used are enough — or an id.";
       }
-      await closeCommitment(id, status);
+
+      await closeCommitment(row.id, status);
       return (
         (status === "done" ? "Marked done: " : "Dropped: ") +
         row.text +
         (row.item_id ? " (its todo was updated too)." : ".")
+      );
+    }
+
+    case "update_commitment": {
+      const id = input.id as string | undefined;
+      const text = (input.text as string | undefined)?.trim();
+      const newText = (input.new_text as string | undefined)?.trim();
+      const due = input.due as string | undefined;
+      if (newText === undefined && due === undefined) {
+        return "Say what to change: the wording (new_text), the due date, or both.";
+      }
+
+      let target = id ? await getCommitment(id) : null;
+      if (id && !target) return "No commitment with that id. Give me the words he used instead.";
+      if (!target && text) {
+        const matches = await findOpenCommitments(text);
+        if (!matches.length) return `No open promise matches "${text}".`;
+        if (matches.length > 1) {
+          return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
+        }
+        target = matches[0];
+      }
+      if (!target) return "Which promise? The words he used are enough — or an id.";
+
+      const updated = await updateCommitment(target.id, {
+        text: newText,
+        due_date: due === undefined ? undefined : due,
+      });
+      const shown = updated?.text ?? target.text;
+      const when = updated?.due_date ? " (due " + updated.due_date + ")" : "";
+      return "Updated: " + shown + when + ".";
+    }
+
+    case "delete_commitment": {
+      const id = input.id as string | undefined;
+      const text = (input.text as string | undefined)?.trim();
+
+      let target = id ? await getCommitment(id) : null;
+      if (id && !target) return "No commitment with that id.";
+      if (!target && text) {
+        const matches = await findOpenCommitments(text);
+        if (!matches.length) return `No open promise matches "${text}".`;
+        if (matches.length > 1) {
+          return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
+        }
+        target = matches[0];
+      }
+      if (!target) return "Which promise? The words he used are enough — or an id.";
+
+      await deleteCommitment(target.id);
+      return (
+        "Deleted for good: " +
+        target.text +
+        ". (Had it simply been finished, dropping it would have kept the record.)"
       );
     }
 
@@ -2769,39 +2907,57 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
     }
 
     case "update_loop": {
-      const id = input.id as string | undefined;
       const state = input.state as LoopState | undefined;
-      if (!id || (state !== "open" && state !== "waiting" && state !== "done")) {
-        return "Give me the loop id and a state (open, waiting or done).";
-      }
-      const loop = await getLoop(id);
-      if (!loop) {
-        return "No loop with that id. Call list_loops to get a real one.";
-      }
-      // Anything beyond the state needs the full upsert (which also touches
-      // last_touched_at, so a thread that moves does not go stale by accident).
-      const wantsFields =
+      const touches =
+        state !== undefined ||
+        input.waiting_on !== undefined ||
         input.detail !== undefined ||
-        input.next_step !== undefined ||
-        input.kind !== undefined;
-      if (wantsFields) {
-        await upsertLoop({
-          subject: loop.subject,
-          thread: loop.thread,
-          state,
-          waiting_on: (input.waiting_on as WaitingOn | undefined) ?? loop.waiting_on,
-          detail: (input.detail as string | undefined) ?? loop.detail ?? undefined,
-          kind: (input.kind as LoopKind | undefined) ?? loop.kind,
-          next_step: (input.next_step as string | undefined) ?? loop.next_step,
-        });
-      } else {
-        await setLoopState(
-          id,
-          state,
-          (input.waiting_on as WaitingOn | undefined) ?? undefined
-        );
+        input.kind !== undefined ||
+        input.next_step !== undefined;
+      if (!touches) {
+        return "Say what to change: state, waiting_on, detail, kind or next_step.";
       }
-      return "Thread updated: " + loop.subject + " / " + loop.thread + " -> " + state + ".";
+      if (state !== undefined && state !== "open" && state !== "waiting" && state !== "done") {
+        return "state must be open, waiting or done.";
+      }
+
+      const id = input.id as string | undefined;
+      const query = (input.query as string | undefined)?.trim();
+
+      let loop = id ? await getLoop(id) : null;
+      if (id && !loop) {
+        return "No loop with that id. Give me words from the thread instead, or call list_loops.";
+      }
+      if (!loop && query) {
+        const matches = await findOpenLoops(query);
+        if (!matches.length) {
+          return `No open thread matches "${query}". Call list_loops to see them.`;
+        }
+        if (matches.length > 1) {
+          return candidateReply(
+            "thread",
+            matches.map((m) => ({ id: m.id, label: m.subject + " / " + m.thread }))
+          );
+        }
+        loop = matches[0];
+      }
+      if (!loop) return "Which thread? Words from it are enough — or an id.";
+
+      const nextState = state ?? loop.state;
+      // The full upsert, not only setLoopState: it also touches last_touched_at, so a thread that moves
+      // does not go stale by accident, and it stays the one write path for a thread's fields.
+      await upsertLoop({
+        subject: loop.subject,
+        thread: loop.thread,
+        state: nextState,
+        waiting_on: (input.waiting_on as WaitingOn | undefined) ?? loop.waiting_on,
+        detail: (input.detail as string | undefined) ?? loop.detail ?? undefined,
+        kind: (input.kind as LoopKind | undefined) ?? loop.kind,
+        next_step: (input.next_step as string | undefined) ?? loop.next_step,
+      });
+
+      const closed = nextState === "done" ? " Closed — it will not go stale." : "";
+      return "Thread updated: " + loop.subject + " / " + loop.thread + " -> " + nextState + "." + closed;
     }
 
     case "list_loops": {
