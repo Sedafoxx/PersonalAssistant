@@ -98,6 +98,14 @@ So the safety net and the thing it protects share one database, and 22% of the c
 remembers. The standing rule *"never touch his live slots from a test"* is a workaround for a missing isolation
 boundary — a rule instead of a wall.
 
+**A live instance, from the run on 2026-10-03** (`npm run test:fast`, 20/23): three suites were red and not one
+of them was about code. `rewards-test` failed with *"every tier-1 item is already owned — nothing to test
+with"* — he had simply collected the whole first rung, so the fixture evaporated. `memory-hygiene-test` failed
+on allowlist keys (`Projekte › jakob_app`, `Küche & Vorräte › curry_gewuerzmischung`) that no longer exist in
+his data. `memory-retrieval-test` failed on its 400-day probe. A test that goes red because the user did
+something successful in the app is not testing the app — and this is what makes a suite that "only runs when
+remembered" also unpleasant to run.
+
 Options:
 
 - **(b) transactional harness** — `BEGIN` / `ROLLBACK` around each suite, using the `DATABASE_URL` that

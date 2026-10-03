@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { llmClient, LLM_MODEL } from "./llm";
 import { createServiceClient } from "./supabase";
 import { embed } from "./embeddings";
 import { getGoals, incrementGoalProgress, type Goal } from "./goals";
@@ -12,17 +13,10 @@ export type { StatKey, Stats };
 
 // The journal brain uses the same OpenAI-compatible config as the chat brain
 // (LLM_BASE_URL / LLM_API_KEY / LLM_MODEL), so it follows the DeepSeek switch.
-let _client: OpenAI | null = null;
-function llm(): OpenAI {
-  if (!_client) {
-    _client = new OpenAI({
-      apiKey: process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY,
-      baseURL: process.env.LLM_BASE_URL || undefined,
-    });
-  }
-  return _client;
-}
-const MODEL = process.env.LLM_MODEL ?? "gpt-4o";
+// Shared client and model name (2026-10-03 refactor review) — see src/lib/llm.ts. The comment above this
+// block already SAID it followed the DeepSeek switch; now it cannot fail to.
+const llm = llmClient;
+const MODEL = LLM_MODEL;
 
 const JOURNAL_COLS =
   "id,raw_text,summary,mood,sentiment,topics,categories,stats,xp,created_at";

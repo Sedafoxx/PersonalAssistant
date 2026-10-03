@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { llmClient, LLM_MODEL } from "./llm";
 import { createServiceClient } from "./supabase";
 import { upsertFact, getTopics, type FactKind } from "./memory";
 
@@ -15,17 +15,9 @@ import { upsertFact, getTopics, type FactKind } from "./memory";
 // REPORTED with a reason, so "nothing lost" stays an auditable claim rather than a
 // slogan — the user can see exactly which sentences were judged not worth keeping.
 
-let _client: OpenAI | null = null;
-function llm(): OpenAI {
-  if (!_client) {
-    _client = new OpenAI({
-      apiKey: process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY,
-      baseURL: process.env.LLM_BASE_URL || undefined,
-    });
-  }
-  return _client;
-}
-const MODEL = process.env.LLM_MODEL ?? "gpt-4o";
+// Shared client and model name (2026-10-03 refactor review) — see src/lib/llm.ts.
+const llm = llmClient;
+const MODEL = LLM_MODEL;
 
 /** The part of a coach_memory row this pass needs. */
 export interface LegacyNote {

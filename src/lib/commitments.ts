@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { llmClient, LLM_MODEL } from "./llm";
 import { createServiceClient } from "./supabase";
 import { createItem, getItems } from "./db";
 import { getThread, getRecentChat } from "./chat-log";
@@ -37,17 +37,9 @@ export interface Commitment {
 
 // --- LLM (mirrors coach.ts / memory.ts: DeepSeek-safe, single user message) --
 
-let _client: OpenAI | null = null;
-function llm(): OpenAI {
-  if (!_client) {
-    _client = new OpenAI({
-      apiKey: process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY,
-      baseURL: process.env.LLM_BASE_URL || undefined,
-    });
-  }
-  return _client;
-}
-const MODEL = process.env.LLM_MODEL ?? "gpt-4o";
+// Shared client and model name (2026-10-03 refactor review) — see src/lib/llm.ts.
+const llm = llmClient;
+const MODEL = LLM_MODEL;
 
 // --- pre-filter -------------------------------------------------------------
 

@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { llmClient, LLM_MODEL } from "./llm";
 import { TOOL_DEFINITIONS, executeTool, resultFailed } from "./claude-tools";
 import { recordToolEvent } from "./tool-events";
 import {
@@ -14,11 +15,12 @@ import {
 //   LLM_API_KEY    falls back to OPENAI_API_KEY
 //   LLM_MODEL      e.g. deepseek-chat             (default: gpt-4o)
 // DeepSeek's API is OpenAI-compatible, so switching is purely a config change.
-const client = new OpenAI({
-  apiKey: process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY,
-  baseURL: process.env.LLM_BASE_URL || undefined,
-});
-export const LLM_MODEL = process.env.LLM_MODEL ?? "gpt-4o";
+//
+// The client and the model name moved to ./llm (2026-10-03 refactor review): this was the original of a
+// construction that had been copied into nine modules, one of which had drifted out of the switch. The
+// client is also LAZY now — it used to be built at module load, which is the footgun that once
+// white-screened the app when a server-only key reached a client bundle.
+export { LLM_MODEL };
 
 // The ONE persona, and it has a name: Nova. Everything the assistant knows how
 // to do — capture, tool discipline, coaching, day planning — lives here, in one
@@ -252,7 +254,7 @@ export async function runAssistant(
   ];
 
   for (let i = 0; i < 8; i++) {
-    const response = await client.chat.completions.create({
+    const response = await llmClient().chat.completions.create({
       model: LLM_MODEL,
       tools: TOOL_DEFINITIONS,
       messages: apiMessages,

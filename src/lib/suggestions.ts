@@ -1,17 +1,15 @@
-import OpenAI from "openai";
+import { llmClient, LLM_MODEL } from "./llm";
 import { createServiceClient } from "./supabase";
 import { getJournalEntries } from "./journal";
 import { getGoals } from "./goals";
 import { getItems } from "./db";
 import { getRecentChat } from "./chat-log";
 
-// Lazy-init: never construct at module load (keeps the server-only key off any
-// accidental client import — same footgun that white-screened the app once).
-let _client: OpenAI | null = null;
-function openai(): OpenAI {
-  if (!_client) _client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-  return _client;
-}
+// This was its own lazy client on OPENAI_API_KEY alone, with no baseURL and a hardcoded "gpt-4o" at the
+// call site — the one module that did not follow the LLM_* switch (found in the 2026-10-03 refactor
+// review). Generating feature suggestions is a text call like the others, so it goes through the shared
+// client now, which is still lazy for the reason the removed comment gave: never construct at module load.
+const openai = llmClient;
 
 export type SuggestionStatus = "new" | "building" | "done" | "dismissed";
 export type SuggestionCategory =
@@ -212,7 +210,7 @@ export async function generateSuggestions(): Promise<Suggestion[]> {
     : "";
 
   const res = await openai().chat.completions.create({
-    model: "gpt-4o",
+    model: LLM_MODEL,
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: SYSTEM },

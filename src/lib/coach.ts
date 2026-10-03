@@ -7,7 +7,7 @@
 // second identity: there is ONE assistant, ONE prompt (src/lib/chat.ts) and ONE
 // memory store (src/lib/memory.ts). Read "coach" here as "the morning/evening
 // ritual", never as "the other agent".
-import OpenAI from "openai";
+import { llmClient, LLM_MODEL } from "./llm";
 import { createServiceClient } from "./supabase";
 import { getGoals, type Goal } from "./goals";
 import { getJournalEntries } from "./journal";
@@ -93,17 +93,11 @@ export function localDay(): string {
 
 // --- LLM (mirrors journal.ts reflect(): DeepSeek-safe, single user message) --
 
-let _client: OpenAI | null = null;
-function llm(): OpenAI {
-  if (!_client) {
-    _client = new OpenAI({
-      apiKey: process.env.LLM_API_KEY ?? process.env.OPENAI_API_KEY,
-      baseURL: process.env.LLM_BASE_URL || undefined,
-    });
-  }
-  return _client;
-}
-const MODEL = process.env.LLM_MODEL ?? "gpt-4o";
+// One shared client and one model name (2026-10-03 refactor review). This file carried its own copy of
+// the constructor and of `LLM_MODEL ?? "gpt-4o"`, like six others. `llm` stays the local name so no call
+// site had to move.
+const llm = llmClient;
+const MODEL = LLM_MODEL;
 
 const COACH_SYSTEM = `You are the user's proactive life coach — a warm, practical personal trainer for their whole life. Not a therapist, not a to-do app. You help ONE specific person make small, concrete progress toward their goals, one step at a time.
 

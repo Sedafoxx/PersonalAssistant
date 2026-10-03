@@ -43,6 +43,7 @@
     "registers:test": "node --env-file=.env.local --import tsx scripts/registers-test.ts",
     "kpis:test": "node --import tsx scripts/kpis-test.ts",
     "due:test": "node --import tsx scripts/due-date-test.ts",
+    "llm:test": "node --import tsx scripts/llm-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",
