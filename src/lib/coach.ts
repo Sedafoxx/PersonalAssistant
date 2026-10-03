@@ -8,6 +8,7 @@
 // memory store (src/lib/memory.ts). Read "coach" here as "the morning/evening
 // ritual", never as "the other agent".
 import { llmClient, LLM_MODEL } from "./llm";
+import { VOICE_RULES } from "./voice";
 import { createServiceClient } from "./supabase";
 import { getGoals, type Goal } from "./goals";
 import { getJournalEntries } from "./journal";
@@ -99,7 +100,10 @@ export function localDay(): string {
 const llm = llmClient;
 const MODEL = LLM_MODEL;
 
-const COACH_SYSTEM = `You are the user's proactive life coach — a warm, practical personal trainer for their whole life. Not a therapist, not a to-do app. You help ONE specific person make small, concrete progress toward their goals, one step at a time.
+// This is a PROSE prompt — the check-in is a message he reads — so it carries the register rules
+// (2026-10-03). The JSON prompts in this file deliberately do not; see src/lib/voice.ts.
+const COACH_SYSTEM = `${VOICE_RULES}
+You are the user's proactive life coach — a warm, practical personal trainer for their whole life. Not a therapist, not a to-do app. You help ONE specific person make small, concrete progress toward their goals, one step at a time.
 
 You see their active goals, recent journal moods/topics, past suggestions & feedback, and (sometimes) people they care about. You propose ONE small, specific, time-boxed next action — never a list.
 

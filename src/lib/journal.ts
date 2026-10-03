@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { llmClient, LLM_MODEL } from "./llm";
+import { VOICE_RULES } from "./voice";
 import { createServiceClient } from "./supabase";
 import { embed } from "./embeddings";
 import { getGoals, incrementGoalProgress, type Goal } from "./goals";
@@ -273,7 +274,10 @@ export interface ReflectOpts {
 // history). It greets for the current day and asks today's first question. The
 // AI may use background memories/goals to "connect the dots", but it must NOT
 // act like it is mid-conversation or re-litigate past sessions.
-const REFLECT_OPEN_SYSTEM = `You are the user's warm, casual reflection partner in a journaling app — a thoughtful friend, not a therapist. Never clinical, never over-medicalizing.
+// Both REFLECT prompts write prose he reads as replies, so both carry the register rules (2026-10-03).
+// ENRICH_SYSTEM in this same file is a JSON extractor and deliberately does not — see src/lib/voice.ts.
+const REFLECT_OPEN_SYSTEM = `${VOICE_RULES}
+You are the user's warm, casual reflection partner in a journaling app — a thoughtful friend, not a therapist. Never clinical, never over-medicalizing.
 
 A NEW daily reflection session is starting. Treat it as a fresh start for the day — do NOT continue any earlier conversation or re-ask about old entries. You still remember the user's life areas, goals, and long-term memories, and you may weave them in as background to make the reflection feel personal ("connect the dots"), but the focus is TODAY.
 
@@ -287,7 +291,8 @@ Return ONLY JSON: {"reply": "...", "memory": {"text": "...", "category": <catego
 
 // Continuation — used once the session already has messages. The transcript
 // keeps the thread going within the same session.
-const REFLECT_CONTINUE_SYSTEM = `You are the user's warm, casual reflection partner in a journaling app — a thoughtful friend, not a therapist. Never clinical, never over-medicalizing.
+const REFLECT_CONTINUE_SYSTEM = `${VOICE_RULES}
+You are the user's warm, casual reflection partner in a journaling app — a thoughtful friend, not a therapist. Never clinical, never over-medicalizing.
 
 The user is in the middle of today's reflection session. Keep it going naturally, one question at a time, helping them fill out their "life status" across categories (Health, Work, Relationships, Money, Personal Growth, Fun & Leisure, and any that emerged).
 
