@@ -27,12 +27,21 @@ export async function logChatMessages(
   msgs: { role: "user" | "assistant"; content: string }[],
   opts: LogChatOptions = {}
 ): Promise<string[]> {
+  // EXPLICIT, INCREASING created_at (2026-10-04). Both rows used to be written in one insert with the
+  // column default, so they shared a timestamp — Postgres now() is the transaction time — and every reader
+  // orders by created_at alone. For a tie the order is unspecified, and it came back wrong: on 2026-10-04
+  // all 300 user+assistant pairs in the table were tied and PostgREST returned the USER row first in every
+  // one of them, so after the readers' `.reverse()` the reply rendered ABOVE the question and the bottom of
+  // the conversation was his own message. His report: "when i refresh the tab, i often dont see the last
+  // message of Nova." One millisecond per row makes the order a fact instead of a coin flip.
+  const base = Date.now();
   const rows = msgs
-    .map((m) => ({
+    .map((m, index) => ({
       role: m.role,
       content: m.content.trim(),
       client_id: opts.clientId ?? null,
       conversation_id: opts.conversationId ?? null,
+      created_at: new Date(base + index).toISOString(),
     }))
     .filter((m) => m.content.length > 0);
   if (rows.length === 0) return [];
@@ -52,6 +61,25 @@ export interface ChatMessageRow {
   created_at: string;
 }
 
+/**
+ * Puts a thread back in the order a conversation reads: by time, and — when two rows share an instant —
+ * with the QUESTION before the ANSWER.
+ *
+ * This exists because of the 300 historical tie groups written before 2026-10-04 (see logChatMessages).
+ * Those rows cannot be re-dated without inventing history, so the readers fix the order at read time: a
+ * user row and an assistant row at the same timestamp are, by definition of how this app writes them, a
+ * question and its reply. Sorting is stable, so anything genuinely ambiguous keeps its stored order.
+ */
+export function orderTurns(rows: ChatMessageRow[]): ChatMessageRow[] {
+  return [...rows].sort((a, b) => {
+    const ta = Date.parse(a.created_at);
+    const tb = Date.parse(b.created_at);
+    if (ta !== tb) return ta - tb;
+    if (a.role === b.role) return 0;
+    return a.role === "user" ? -1 : 1;
+  });
+}
+
 export async function getRecentChat(limit = 40): Promise<ChatMessageRow[]> {
   const db = createServiceClient();
   const { data, error } = await db
@@ -60,8 +88,9 @@ export async function getRecentChat(limit = 40): Promise<ChatMessageRow[]> {
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
-  // Return chronological (oldest first) for readable digests.
-  return ((data ?? []) as ChatMessageRow[]).reverse();
+  // Return chronological (oldest first) for readable digests — orderTurns also puts a question before its
+  // answer when the two share a timestamp.
+  return orderTurns((data ?? []) as ChatMessageRow[]);
 }
 
 // Recent turns for ONE conversation, oldest first — the model's context window.
@@ -81,7 +110,7 @@ export async function getConversationTurns(
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
-  return ((data ?? []) as ChatMessageRow[]).reverse();
+  return orderTurns((data ?? []) as ChatMessageRow[]);
 }
 
 // What the UI renders: a wider window than the model gets (200 vs 40), because the screen
@@ -110,7 +139,7 @@ export async function getConversation(
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
-  return ((data ?? []) as ChatMessageRow[]).reverse();
+  return orderTurns((data ?? []) as ChatMessageRow[]);
 }
 
 // Full visible thread for ONE conversation (client_id), oldest first — this is
@@ -128,5 +157,5 @@ export async function getThread(
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
-  return ((data ?? []) as ChatMessageRow[]).reverse();
+  return orderTurns((data ?? []) as ChatMessageRow[]);
 }

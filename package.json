@@ -46,6 +46,7 @@
     "llm:test": "node --import tsx scripts/llm-test.ts",
     "voice:test": "node --import tsx scripts/voice-test.ts",
     "loops:test": "node --env-file=.env.local --import tsx scripts/loops-editable-test.ts",
+    "chat:order:test": "node --env-file=.env.local --import tsx scripts/chat-order-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",
