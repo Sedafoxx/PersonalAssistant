@@ -12,6 +12,7 @@ import { getTaskTrend, getDayMetrics, getMovementToday, localDay } from "@/lib/d
 import { getMoodHistory, getDailyWins } from "@/lib/coach";
 import { getLifeKpis } from "@/lib/kpis";
 import { balance as coinBalance } from "@/lib/rewards";
+import { getUsageSummary } from "@/lib/usage";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,11 @@ export async function GET() {
     // No journal streak here any more: nothing writes journal_entries since the reflection took
     // over, so it was a frozen number. The reflection streak is the live one.
     const reflectionStreak = num(await getReflectionStreak().catch(() => 0));
+
+    // The phone, gathered by the Android app and read here (lib/usage.ts). Best-effort like every other
+    // source in this route: a missing table must not blank the Stats tab. `null` is deliberate and the
+    // panel renders it as "could not read", never as a day without phone use — those are different facts.
+    const usage = await getUsageSummary().catch(() => null);
 
     const activeGoals: Goal[] = await getGoals("active").catch(() => []);
 
@@ -120,6 +126,7 @@ export async function GET() {
         tasksCompleted: num(life.tasksCompleted),
       },
       reflectionStreak,
+      usage,
       goals: goalsWithMilestones,
       milestoneTasks,
       habits: Object.fromEntries(habitSummaries),

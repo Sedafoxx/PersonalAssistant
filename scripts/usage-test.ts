@@ -139,6 +139,36 @@ async function main(): Promise<void> {
     summary.apps.map((a) => a.label).join(", ")
   );
 
+  // Both shapes were seen in his first real data: one package named twice (an early upload with no label,
+  // a later one with it), and two different system packages both reading "Android" in the same summary.
+  const renamed = summariseUsage(
+    [
+      row({ package: "com.x.y", app_label: null, started_at: `${DAY}T08:00:00.000Z`, duration_seconds: 60 }),
+      row({ package: "com.x.y", app_label: "Real Name", started_at: `${DAY}T09:00:00.000Z`, duration_seconds: 60 }),
+    ],
+    DAY
+  );
+  check(
+    "2h. the NEWEST label the phone gave wins for that package",
+    renamed.apps.find((a) => a.package === "com.x.y")?.label === "Real Name",
+    renamed.apps.find((a) => a.package === "com.x.y")?.label ?? "none"
+  );
+
+  const clash = summariseUsage(
+    [
+      row({ package: "com.a.settings", app_label: "Android", started_at: `${DAY}T08:00:00.000Z`, duration_seconds: 60 }),
+      row({ package: "com.b.systemui", app_label: "Android", started_at: `${DAY}T09:00:00.000Z`, duration_seconds: 60 }),
+    ],
+    DAY
+  );
+  check(
+    "2i. two apps wearing one name are told apart, so the list is not two identical rows",
+    clash.apps.length === 2 &&
+      new Set(clash.apps.map((a) => a.label)).size === 2 &&
+      clash.apps.every((a) => a.label.startsWith("Android (")),
+    clash.apps.map((a) => a.label).join(" | ")
+  );
+
   // ---- 3. the honest sentence ---------------------------------------------------
   const empty = formatUsageSummary(summariseUsage([], DAY));
   check(

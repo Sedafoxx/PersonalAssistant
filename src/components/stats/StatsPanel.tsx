@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { STAT_KEYS, type StatKey } from "@/lib/stats";
 import type { LifeKpis } from "@/lib/kpi-rules";
+// Type-only, so the server module (and the Supabase client inside it) never reaches the browser bundle.
+import type { UsageSummary } from "@/lib/usage";
 import { MemoryPanel } from "@/components/memory/MemoryPanel";
 import { ToolLogPanel } from "@/components/tools/ToolLogPanel";
 import { LifeVerdict } from "@/components/stats/LifeVerdict";
@@ -68,6 +70,11 @@ interface Overview {
   goals: GoalWithMilestones[];
   /** Habit streaks by goal id — absent means no habit goals exist yet. */
   habits?: Record<string, HabitSummaryView>;
+  /**
+   * Today's phone usage, measured by the app on the device (lib/usage.ts). Null means the tab could not
+   * read it, which the panel shows as such rather than as a day without phone use.
+   */
+  usage?: UsageSummary | null;
   taskTrend: { day: string; planned: number; done: number }[];
   mood: { day: string; mood: number | null }[];
   today: { planned: number; done: number };
@@ -184,6 +191,21 @@ export function StatsPanel() {
       : 0;
   const maxStat = Math.max(1, ...STAT_KEYS.map((k) => life.statTotals[k] ?? 0));
   const maxTrend = Math.max(1, ...data.taskTrend.map((t) => Math.max(t.planned, t.done)));
+
+  // NOT imported from lib/usage on purpose: that module pulls in the Supabase service client, and this is a
+  // client component. Six lines duplicated here is cheaper than a database client in the browser bundle.
+  const phoneDuration = (seconds: number): string => {
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return `${s}s`;
+    const mins = Math.round(s / 60);
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    return mins % 60 ? `${h}h ${mins % 60}min` : `${h}h`;
+  };
+  const phoneClock = (iso: string | null): string =>
+    iso ? new Date(iso).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) : "?";
+  const usage = data?.usage ?? null;
+  const phonePeak = usage ? Math.max(1, ...usage.byHour) : 1;
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
@@ -365,6 +387,80 @@ export function StatsPanel() {
                 {data.taskTrend.reduce((s, t) => s + t.planned, 0)} planned ·{" "}
                 {data.taskTrend.reduce((s, t) => s + t.done, 0)} done over 14 days.
               </p>
+            </>
+          )}
+        </section>
+
+        {/* The phone — what it actually did, measured by the app ON the device.
++            Two deliberate choices in this block: the window is stated, because a total without its coverage
++            is how "25 min" read like a whole day when it was one hour; and the hours are shown, because
++            "when" is the question he actually asked ("which apps i use when"). */}
+        <section className="dg-panel p-4">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">Phone</p>
+            {!!usage && usage.sessions > 0 && (
+              <span className="text-[11px] text-dg-muted tabular-nums">
+                {phoneDuration(usage.totalSeconds)}
+              </span>
+            )}
+          </div>
+
+          {!usage || usage.sessions === 0 ? (
+            <p className="text-xs text-dg-bevel leading-relaxed">
+              Nothing recorded for today yet. The app uploads every ~30 minutes — “nothing recorded” is not
+              the same as “no phone use”.
+            </p>
+          ) : (
+            <>
+              <p className="text-xs text-dg-muted mb-3">
+                {usage.sessions} session(s), {phoneClock(usage.firstAt)}–{phoneClock(usage.lastAt)}. Measured
+                foreground time, not attention: a video playing while you cook counts here too.
+              </p>
+
+              <ul className="space-y-1.5">
+                {usage.apps.slice(0, 6).map((a) => (
+                  <li key={a.package} className="flex items-center gap-2">
+                    <span className="w-24 shrink-0 truncate text-xs text-dg-muted">{a.label}</span>
+                    <span className="h-2 flex-1 bg-dg-panel-hi overflow-hidden">
+                      <span
+                        className="block h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500"
+                        style={{
+                          width: `${Math.max(
+                            2,
+                            Math.round((a.seconds / Math.max(1, usage.apps[0].seconds)) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </span>
+                    <span className="w-14 shrink-0 text-right text-[10px] text-dg-bevel tabular-nums">
+                      {phoneDuration(a.seconds)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              {/* The 24 hours, so a day's shape is visible and not just its size. */}
+              <div className="mt-4 flex items-end gap-[2px] h-12">
+                {usage.byHour.map((seconds, hour) => (
+                  <span
+                    key={hour}
+                    title={`${String(hour).padStart(2, "0")}:00 — ${phoneDuration(seconds)}`}
+                    className="flex-1 h-full bg-dg-well flex items-end"
+                  >
+                    <span
+                      className="block w-full bg-dg-cyan"
+                      style={{ height: `${Math.round((seconds / phonePeak) * 100)}%` }}
+                    />
+                  </span>
+                ))}
+              </div>
+              <div className="mt-1 flex justify-between text-[9px] text-dg-bevel-dark tabular-nums">
+                <span>00</span>
+                <span>06</span>
+                <span>12</span>
+                <span>18</span>
+                <span>23</span>
+              </div>
             </>
           )}
         </section>

@@ -249,6 +249,12 @@ export function summariseUsage(
   const timeZone = opts.timeZone ?? configuredTimeZone();
   const byPackage = new Map<string, UsageAppTotal>();
   const byHour = new Array(24).fill(0) as number[];
+  // A PACKAGE CAN ARRIVE NAMED TWICE, AND TWO PACKAGES CAN WEAR THE SAME NAME — both seen in his first
+  // real data (2026-10-05): one package showed up as "Android" in an early upload and by its real name
+  // later, and two different system packages both read "Android" in the same summary. The label is
+  // whatever the phone said at that moment, so it is treated as evidence rather than as a name: the newest
+  // non-null label per package wins, and colliding names get disambiguated below.
+  const latestLabel = new Map<string, { at: string; label: string }>();
   let totalSeconds = 0;
   let firstAt: string | null = null;
   let lastAt: string | null = null;
@@ -266,6 +272,11 @@ export function summariseUsage(
       byPackage.set(key, { package: key, label: appName(row), seconds, sessions: 1 });
     }
 
+    if (row.app_label) {
+      const prev = latestLabel.get(key);
+      if (!prev || row.started_at >= prev.at) latestLabel.set(key, { at: row.started_at, label: row.app_label });
+    }
+
     const startMs = Date.parse(row.started_at);
     if (Number.isFinite(startMs)) {
       // HIS hour, from the phone's own offset when it sent one (migration 0046).
@@ -281,6 +292,24 @@ export function summariseUsage(
   const apps = [...byPackage.values()].sort((a, b) =>
     b.seconds !== a.seconds ? b.seconds - a.seconds : a.label.localeCompare(b.label)
   );
+
+  // The newest label the phone gave for that package, when it ever gave one.
+  for (const app of apps) {
+    const best = latestLabel.get(app.package);
+    if (best) app.label = best.label;
+  }
+
+  // AND WHEN TWO APPS SHARE A NAME, SAY WHICH IS WHICH. Two identical rows reading "Android 7 min" and
+  // "Android 3 min" look like a bug in the summary and teach nothing; the package's own last segment is
+  // enough to tell them apart without turning the line into a package list.
+  const labelCounts = new Map<string, number>();
+  for (const app of apps) labelCounts.set(app.label, (labelCounts.get(app.label) ?? 0) + 1);
+  for (const app of apps) {
+    if ((labelCounts.get(app.label) ?? 0) > 1) {
+      const segment = app.package.split(".").filter(Boolean).pop() ?? app.package;
+      app.label = `${app.label} (${segment})`;
+    }
+  }
 
   let busiestHour: number | null = null;
   for (let h = 0; h < 24; h++) {
