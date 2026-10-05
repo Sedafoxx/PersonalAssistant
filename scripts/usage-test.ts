@@ -147,6 +147,15 @@ async function main(): Promise<void> {
     empty
   );
 
+  // THE SENTENCE HAS TO SAY WHAT IT COVERS. The first real summary read "25 min of screen time" for a day
+  // the app had only been watching for an hour, which was true and misleading at once.
+  const sentence = formatUsageSummary(summary);
+  check(
+    "3b. the summary names the window it was recorded over",
+    sentence.includes("recorded from") && sentence.includes("to"),
+    sentence.slice(0, 120)
+  );
+
   // ---- 4. the write path, against the live database -----------------------------
   const pkg = `test.usage.${Date.now()}`;
   const day = logicalDay();

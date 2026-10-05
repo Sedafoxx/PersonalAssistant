@@ -319,8 +319,22 @@ export function formatUsageSummary(summary: UsageSummary): string {
   if (summary.sessions === 0) {
     return `No phone usage recorded for ${summary.day}.`;
   }
+
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
+
+  // THE FIRST LINE STATES WHAT IT COVERS, and that is not decoration. The first real summary read
+  // "2026-10-05: 25 min of screen time across 35 session(s)" — a sentence that sounds like a whole day and
+  // was in fact the 62 minutes since the app was installed that evening. The number was right and the claim
+  // was false, which is the failure mode this whole project keeps running into: a figure that does not say
+  // what it excludes. Recorded-from and recorded-to remove the ambiguity in six words.
+  const window =
+    summary.firstAt && summary.lastAt
+      ? `, recorded from ${fmt(summary.firstAt)} to ${fmt(summary.lastAt)}`
+      : "";
+
   const lines: string[] = [
-    `${summary.day}: ${formatDuration(summary.totalSeconds)} of screen time across ${summary.sessions} session(s).`,
+    `${summary.day}: ${formatDuration(summary.totalSeconds)} of screen time across ${summary.sessions} session(s)${window}.`,
   ];
 
   const top = summary.apps.slice(0, 5);
@@ -329,12 +343,6 @@ export function formatUsageSummary(summary: UsageSummary): string {
       .map((a) => `${a.label} ${formatDuration(a.seconds)}`)
       .join(", ")}.`
   );
-
-  if (summary.firstAt && summary.lastAt) {
-    const fmt = (iso: string) =>
-      new Date(iso).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
-    lines.push(`First activity ${fmt(summary.firstAt)}, last ${fmt(summary.lastAt)}.`);
-  }
   if (summary.busiestHour !== null) {
     lines.push(
       `Busiest hour ${clockLabel(summary.busiestHour)} (${formatDuration(summary.byHour[summary.busiestHour])}), his local time.`
