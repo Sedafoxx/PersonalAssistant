@@ -29,6 +29,8 @@ import {
   registerAge,
   renderRegisterValue,
   updateRegister,
+  renameRegister,
+  retireRegister,
   pantryStatements,
   type Register,
 } from "../src/lib/registers";
@@ -222,7 +224,79 @@ async function main(): Promise<void> {
     `changed=${overwrite.changed}, register still holds ${JSON.stringify(survived?.items ?? null)}`
   );
 
-  console.log("\ncleanup: the marker register and its superseded rows were removed");
+  // --- 5. register ADMINISTRATION (his note, 2026-10-05) ---------------------
+  //
+  // "Nova soll Register selbst anfassen können — konkret Register-Zeilen umbenennen und löschen … Sie
+  //  mussten manuell von Dimi gelöscht werden." Four empty test registers sat in his live memory and
+  //  nothing could touch them: mergeSlots, moveFact and retireSlot all refuse a register ON PURPOSE, which
+  //  is right, and it left retirement impossible for everyone. These are the two ways that now exist.
+  await updateRegister(`${marker}_admin`, { set: ["Kichererbsen", "Linsen"] });
+
+  const renamed = await renameRegister(`${marker}_admin`, `${marker}_admin2`);
+  const afterRename = await getRegister(`${marker}_admin2`);
+  check(
+    "5a. a register can be RENAMED without touching what is in it",
+    renamed.changed && afterRename?.items.join() === "Kichererbsen,Linsen",
+    renamed.note
+  );
+
+  const clash = await renameRegister(`${marker}_admin2`, `${marker}_reg`);
+  check(
+    "5b. renaming onto a live register is refused — one thing, one home",
+    !clash.changed && /already exists/.test(clash.note),
+    clash.note
+  );
+
+  const vague = await retireRegister(`${marker}_admin2`, "no");
+  check(
+    "5c. a retirement without a reason is refused",
+    !vague.changed && /needs a reason/.test(vague.note),
+    vague.note
+  );
+
+  const retired = await retireRegister(
+    `${marker}_admin2`,
+    "test artifact from a suite run - not a real place"
+  );
+  const stillLive = await getRegister(`${marker}_admin2`);
+  const { data: history } = await db
+    .from("memory_facts")
+    .select("status,source_ref")
+    .eq("key_norm", `${marker}_admin2`)
+    .eq("status", "superseded");
+  check(
+    "5d. a register can be RETIRED with the reason on the row, and is never deleted",
+    retired.changed &&
+      stillLive === null &&
+      (history ?? []).length === 1 &&
+      String(history?.[0]?.source_ref ?? "").includes("test artifact"),
+    `live=${stillLive === null ? "none" : "STILL LIVE"}, kept rows=${(history ?? []).length}`
+  );
+
+  // --- 6. the leak this suite had -------------------------------------------
+  //
+  // EVERYTHING with the marker prefix, not the snapshot of ids read earlier: that snapshot was taken
+  // BEFORE section 4 created `${marker}_reg`, so every run left a register behind in his live memory. Four
+  // of them piled up under "Küche & Vorräte" and he deleted them by hand — the note this section answers.
+  // A test that seeds into the live store has to take all of it back out.
+  const { data: leftover } = await db
+    .from("memory_facts")
+    .select("id,key")
+    .like("key_norm", `${marker}%`);
+  if (leftover?.length) {
+    await db.from("memory_facts").delete().in("id", leftover.map((r) => r.id));
+  }
+  const { data: remaining } = await db
+    .from("memory_facts")
+    .select("id")
+    .like("key_norm", `${marker}%`);
+  check(
+    "6. cleanup: nothing with the marker prefix is left in the live store",
+    (remaining ?? []).length === 0,
+    `${leftover?.length ?? 0} row(s) removed`
+  );
+
+  console.log("\ncleanup: every row with the marker prefix was removed");
 
   console.log(
     `\n${passed} passed, ${failed} failed ` +
@@ -234,7 +308,9 @@ async function main(): Promise<void> {
 main().catch(async (err) => {
   console.error("registers test crashed:", err);
   try {
-    await db.from("memory_facts").delete().eq("key_norm", marker);
+    // By PREFIX, not by the bare marker: the crash path used to miss everything the suite named
+    // `${marker}_…`, which is how strays survived a failed run.
+    await db.from("memory_facts").delete().like("key_norm", `${marker}%`);
   } catch {
     // best effort
   }

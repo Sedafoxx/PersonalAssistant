@@ -238,6 +238,179 @@ function toRegister(row: MemoryFact): Register {
 
 const REGISTER_COLS = "id,key,value,kind,updated_at,status,topic_id";
 
+// ── register ADMINISTRATION: renaming one, and retiring one ──────────────────
+//
+// HIS NOTE (2026-10-05, "Coding Agent: Register-Zeilen bearbeiten/löschen können"):
+//   "Nova soll Register selbst anfassen können — konkret Register-Zeilen umbenennen und löschen, nicht nur
+//    Items innerhalb eines Registers per update_register add/remove/set. Anlass: Im Kühlschrank-Register
+//    stehen vier leere Testregister-Blöcke … die Nova weder zusammenlegen noch entfernen kann. Sie mussten
+//    manuell von Dimi gelöscht werden."
+//
+// THE WALL HE HIT, exactly: every memory-structure tool refuses registers on purpose — retireSlot skips
+// them, mergeSlots and moveFact refuse them — because a register is a CURRENT VALUE that belongs in
+// update_register. That protection is right, and it left NOBODY able to retire one: a stray register
+// (a test artifact, or a place that stopped existing) could only be removed by hand. So the capability
+// lives here, in the module that owns registers, under the same two rules as everywhere else:
+//
+//   * NOTHING IS DELETED. Retiring sets status='superseded' and records WHY in source_ref, so the row
+//     stays readable forever and simply stops being something the assistant asserts. That is also what
+//     "löschen" means from his side: it stops existing for the assistant, not in the record.
+//   * A RENAME MUST NOT CREATE A SECOND HOME. Renaming onto a key that already has a live register would
+//     give one thing two current values, which is the failure the whole register idea exists to prevent.
+
+/**
+ * The live registers whose key or label matches what he said.
+ *
+ * Returns a LIST, and the callers refuse to guess when several match — the same rule the commitment and
+ * loop lookups follow (`ZZEDIT`-style markers would not have been needed if this had existed on
+ * 2026-10-05: "Testregister" matches four rows, and "which one?" is the honest answer).
+ */
+export async function findRegisters(term: string): Promise<Register[]> {
+  const needle = normaliseItem(term);
+  if (!needle) return [];
+  const live = await getRegisters();
+  const direct = live.filter(
+    (r) => normaliseItem(r.key) === needle || normaliseItem(r.label) === needle
+  );
+  if (direct.length) return direct;
+  return live.filter(
+    (r) => normaliseItem(r.key).includes(needle) || normaliseItem(r.label).includes(needle)
+  );
+}
+
+export interface RegisterAdminResult {
+  changed: boolean;
+  key: string | null;
+  /** How many stored rows this touched (a register normally has one live row plus superseded history). */
+  rows: number;
+  note: string;
+}
+
+/**
+ * Stop treating a register as current, WITH the reason recorded on the row (status superseded,
+ * source_ref = reason — the same convention retireSlot uses for facts).
+ *
+ * A reason of five characters or more is required, for the same reason it is required there: "this is not
+ * current" without a why is a deletion wearing a soft word, and he is entitled to read the why in a year.
+ */
+export async function retireRegister(term: string, reason: string): Promise<RegisterAdminResult> {
+  const clean = reason.trim();
+  if (clean.length < 5) {
+    return {
+      changed: false,
+      key: null,
+      rows: 0,
+      note: "a retirement needs a reason — say why this register is no longer current",
+    };
+  }
+  const matches = await findRegisters(term);
+  if (!matches.length) {
+    return { changed: false, key: null, rows: 0, note: `no live register matches "${term}"` };
+  }
+  if (matches.length > 1) {
+    return {
+      changed: false,
+      key: null,
+      rows: 0,
+      note: `more than one register matches "${term}": ${matches.map((m) => m.label).join(", ")} — say which`,
+    };
+  }
+
+  const db = createServiceClient();
+  const { error } = await db
+    .from("memory_facts")
+    .update({ status: "superseded", source_ref: clean, updated_at: new Date().toISOString() })
+    .eq("id", matches[0].id);
+  if (error) throw new Error(error.message);
+
+  // Read back: a write nobody verified is a claim, not a change.
+  const { data: after } = await db
+    .from("memory_facts")
+    .select("status,source_ref")
+    .eq("id", matches[0].id)
+    .maybeSingle();
+  const done = (after as { status?: string } | null)?.status === "superseded";
+
+  return {
+    changed: done,
+    key: matches[0].key,
+    rows: 1,
+    note: done
+      ? `"${matches[0].label}" is no longer current (its ${matches[0].items.length} item(s) stay readable in the record, with the reason)`
+      : "the row did not change — nothing was retired",
+  };
+}
+
+/**
+ * Rename a register's key (its name is its identity, and the label is derived from it).
+ *
+ * Refuses when the target already has a live register, because that would give one thing two homes.
+ * The VALUE is untouched: renaming says what a place is called, not what is in it.
+ */
+export async function renameRegister(term: string, newKey: string): Promise<RegisterAdminResult> {
+  const target = newKey.trim();
+  if (!target) {
+    return { changed: false, key: null, rows: 0, note: "give the register its new name" };
+  }
+  const matches = await findRegisters(term);
+  if (!matches.length) {
+    return { changed: false, key: null, rows: 0, note: `no live register matches "${term}"` };
+  }
+  if (matches.length > 1) {
+    return {
+      changed: false,
+      key: null,
+      rows: 0,
+      note: `more than one register matches "${term}": ${matches.map((m) => m.label).join(", ")} — say which`,
+    };
+  }
+  const from = matches[0];
+
+  const existing = await getRegister(target);
+  if (existing && existing.id !== from.id) {
+    return {
+      changed: false,
+      key: from.key,
+      rows: 0,
+      note: `"${target}" already exists as a live register — two homes for one thing is what this app must not have. Edit that one, or retire it first.`,
+    };
+  }
+
+  const db = createServiceClient();
+  const now = new Date().toISOString();
+  const { error } = await db
+    .from("memory_facts")
+    .update({ key: target, updated_at: now })
+    .eq("id", from.id);
+  if (error) throw new Error(error.message);
+
+  // `key_norm` may be a generated column (then it followed by itself) or a plain one (then it has to be
+  // written). Read it rather than assuming either — the assumption is what breaks, silently, later.
+  const { data: after } = await db
+    .from("memory_facts")
+    .select("id,key,key_norm")
+    .eq("id", from.id)
+    .maybeSingle();
+  const row = after as { key?: string; key_norm?: string } | null;
+  if (row?.key !== target) {
+    return { changed: false, key: from.key, rows: 0, note: "the rename did not stick" };
+  }
+  if (row?.key_norm !== target.toLowerCase()) {
+    const { error: normError } = await db
+      .from("memory_facts")
+      .update({ key_norm: target.toLowerCase() })
+      .eq("id", from.id);
+    if (normError) throw new Error(normError.message);
+  }
+
+  return {
+    changed: true,
+    key: target,
+    rows: 1,
+    note: `"${from.label}" is now "${registerLabel(target)}" (its ${from.items.length} item(s) unchanged)`,
+  };
+}
+
 export async function getRegisters(): Promise<Register[]> {
   const db = createServiceClient();
   const { data, error } = await db

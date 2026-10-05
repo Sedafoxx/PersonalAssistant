@@ -1,5 +1,5 @@
 import type OpenAI from "openai";
-import { getRegister, updateRegister } from "./registers";
+import { getRegister, updateRegister, renameRegister, retireRegister } from "./registers";
 import { compactMemory } from "./memory-compact";
 import { memoryOverview, mergeSlots, moveFact, retireSlot } from "./memory-structure";
 import {
@@ -383,6 +383,51 @@ const REGISTER_TOOLS: OpenAI.ChatCompletionTool[] = [
           },
         },
         required: ["register"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "rename_register",
+      description:
+        "Rename a register — its NAME, not what is in it (use update_register for contents). Find it by key or by the name he says; if several registers match you get the candidates back, so pick one rather than guessing. Refuses a name that already has a live register, because one thing must not have two homes.",
+      parameters: {
+        type: "object",
+        properties: {
+          register: {
+            type: "string",
+            description: "Which register: its key (kuehlschrank) or the name he uses (Kühlschrank).",
+          },
+          to: {
+            type: "string",
+            description: "The new name, e.g. 'Wintervorrat' or 'keller_faecher'.",
+          },
+        },
+        required: ["register", "to"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "retire_register",
+      description:
+        "Take a register off the board when it is no longer current: a test artifact, a place that stopped existing, one he says he does not need. It stops being asserted and keeps its reason in the record — NOTHING is deleted, which is what 'löschen' means here. Needs a reason. The generic memory tools (retire_memory_fact, merge_memory_slots, move_memory_fact) refuse registers on purpose, so this is the only way to retire one.",
+      parameters: {
+        type: "object",
+        properties: {
+          register: {
+            type: "string",
+            description: "Which register: its key (kuehlschrank) or the name he uses (Kühlschrank).",
+          },
+          reason: {
+            type: "string",
+            description:
+              "Why it is no longer current. Stored on the row, so it can be read months later.",
+          },
+        },
+        required: ["register", "reason"],
       },
     },
   },
@@ -2591,6 +2636,22 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         })),
         note: "This is what you actually hold. Restructure with merge_memory_slots, move_memory_fact, retire_memory_fact or compact_memory — and say what you changed.",
       });
+    }
+
+    case "rename_register": {
+      const term = (input.register as string | undefined)?.trim();
+      const to = (input.to as string | undefined)?.trim();
+      if (!term || !to) return "Which register, and what should it be called?";
+      const result = await renameRegister(term, to);
+      return JSON.stringify({ success: result.changed, verified: true, ...result });
+    }
+
+    case "retire_register": {
+      const term = (input.register as string | undefined)?.trim();
+      const reason = (input.reason as string | undefined) ?? "";
+      if (!term) return "Which register should stop being current?";
+      const result = await retireRegister(term, reason);
+      return JSON.stringify({ success: result.changed, verified: true, ...result });
     }
 
     case "merge_memory_slots": {

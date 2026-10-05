@@ -119,7 +119,10 @@ export function isRegisterSlot(key: string, kind: string): boolean {
 /** Why restructuring must refuse this slot, or null when it may proceed. */
 export function refusalFor(key: string, kind: string): string | null {
   if (isRegisterSlot(key, kind)) {
-    return `"${key}" is a register: edit what he HAS with update_register, not here`;
+    // Points at BOTH register tools, because "edit it, do not retire it" was only half the truth: a stray
+    // register (a test artifact, a place that stopped existing) has to be retirable somewhere, and until
+    // 2026-10-05 there was nowhere (his note: four empty test registers he had to delete by hand).
+    return `"${key}" is a register: change what he HAS with update_register, its name with rename_register, or take it off the board with retire_register`;
   }
   if (isStandingInstruction(key)) {
     return `"${key}" is a standing instruction: only he may reword it`;
@@ -417,6 +420,6 @@ export async function retireSlot(key: string, reason: string): Promise<RetireRes
     note:
       retired > 0
         ? `retired ${retired} row(s) of "${key}" with the reason recorded`
-        : `nothing retired — "${key}" is a register or a standing instruction, or already inactive`,
+        : `nothing retired — "${key}" is a register (use retire_register) or a standing instruction, or already inactive`,
   };
 }
