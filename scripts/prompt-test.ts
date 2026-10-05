@@ -56,6 +56,17 @@ function main(): void {
     /HABIT claim needs several days/.test(phoneText) && /window/.test(phoneText),
     /HABIT claim/.test(phoneText) ? "pinned" : "missing"
   );
+  // --- 1d. the size guard, because he noticed the cost ---------------
+  //
+  // His words (2026-10-05): "i do not need this context in every message loaded. just when i ask for it".
+  // The DATA is already lazy — this description is the only thing that rides along on every turn, since
+  // function-calling has no lazy loading. So the rules have to stay terse to earn that price, and this
+  // assertion is what keeps a well-meaning paragraph from being added back tomorrow.
+  check(
+    "1d. the phone description stays under 400 characters (it is re-sent every turn)",
+    phoneText.length > 0 && phoneText.length < 400,
+    `${phoneText.length} characters`
+  );
   check(
     "1b. inventing a name is called what it is",
     /Bastian/.test(SYSTEM_PROMPT) && /no name at all/i.test(SYSTEM_PROMPT),

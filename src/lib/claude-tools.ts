@@ -530,17 +530,21 @@ const PHONE_TOOLS: OpenAI.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "phone_usage",
+      // SHORT ON PURPOSE. A tool description is re-sent with EVERY turn — that is how function calling works,
+      // there is no lazy loading for it — and he said so himself on 2026-10-05: "i do not need this context in
+      // every message loaded. just when i ask for it". The DATA honours that already (this description is the
+      // only thing that rides along; the numbers are fetched only when he asks). So the RULES have to be terse
+      // to earn their place, and prompt-test.ts asserts the length so they cannot creep back.
+      //
+      // The full reasoning, for whoever edits next, lives here instead of in the prompt:
+      //   · His instruction: "instead of judging, Nova should for now just register what i see when i am
+      //     asking about it and then slowly give me suggestions" — so REPORT first, SUGGEST later.
+      //   · Foreground time is not attention: a video playing while he cooks counts, and calling that
+      //     "watching" is a claim the data cannot support.
+      //   · The sessions are already stored per day, so "registering" means reading them back faithfully,
+      //     not writing a note about a number that is already in the table.
       description:
-        [
-          "What his phone has been doing: which apps, how long, and when (foreground time reported by the phone's own usage stats).",
-          // HIS INSTRUCTION, 2026-10-05, in his words: "instead of judging, Nova should for now just register
-          // what i see when i am asking about it and then slowly give me suggestions to improve my phone
-          // related habits". So the order is REPORT → SUGGEST LATER, and the first part is not optional.
-          "REPORT, DO NOT JUDGE: state what the numbers are, with the window they cover, and stop there. No 'you should', no 'maybe put the phone away' — he wants to see it first. Suggestions come later, slowly, and when he asks for them or when he raises the same thing himself.",
-          "Say it as measured SCREEN time, not as attention: a video playing while he cooks counts here too, and calling that 'watching' would be a claim the data cannot support.",
-          "A HABIT claim needs several days: call it once per day (the tool takes a day) or read the same weekday twice. Never infer a pattern from one afternoon, and never from a day the app was only installed for.",
-          "THE DATA IS ALREADY THE RECORD. Sessions are stored per day, so 'registering' an observation means reading them back faithfully — do not write a note about a number that is already in the table.",
-        ].join(" "),
+        "His phone: which apps, how long, when (foreground time from the phone's own stats, not attention). REPORT, DO NOT JUDGE (his instruction 2026-10-05): give the numbers with the window they cover and stop — suggestions only when he asks, and a HABIT claim needs several days, never one afternoon.",
       parameters: {
         type: "object",
         properties: {
