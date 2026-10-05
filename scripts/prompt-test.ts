@@ -18,6 +18,7 @@
 // It is also a SIZE guard: the prompt is re-sent with every turn, so growth is a real cost.
 
 import { SYSTEM_PROMPT } from "../src/lib/chat";
+import { TOOL_DEFINITIONS } from "../src/lib/claude-tools";
 
 let passed = 0;
 let failed = 0;
@@ -36,6 +37,24 @@ function main(): void {
     "1a. the persona NAMES him (the model invented 'Bastian' when nothing did)",
     /DIMI/.test(SYSTEM_PROMPT) && /Call him Dimi/.test(SYSTEM_PROMPT),
     SYSTEM_PROMPT.includes("DIMI") ? "Dimi is named" : "no name anywhere"
+  );
+
+  // --- 1b. the phone: report first, suggest later (his instruction, 2026-10-05) --------
+  //
+  // He said it plainly: "instead of judging, Nova should for now just register what i see when i am
+  // asking about it and then slowly give me suggestions". A rule that lives only in a tool description
+  // is one careless edit from being gone — the whole reason this file exists — so it is asserted here.
+  const phone = TOOL_DEFINITIONS.find((t) => t.function.name === "phone_usage");
+  const phoneText = phone?.function.description ?? "";
+  check(
+    "1b. the phone tool says REPORT, DO NOT JUDGE",
+    /REPORT, DO NOT JUDGE/.test(phoneText),
+    phoneText.slice(0, 60) || "no phone_usage tool"
+  );
+  check(
+    "1c. and that a habit claim needs more than one day of data",
+    /HABIT claim needs several days/.test(phoneText) && /window/.test(phoneText),
+    /HABIT claim/.test(phoneText) ? "pinned" : "missing"
   );
   check(
     "1b. inventing a name is called what it is",

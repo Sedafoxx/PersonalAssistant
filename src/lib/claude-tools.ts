@@ -531,7 +531,16 @@ const PHONE_TOOLS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "phone_usage",
       description:
-        "What his phone has been doing: which apps, how long, and when (foreground time reported by the phone's own usage stats). Use it when he asks how his phone use looks, or when a suggestion touches focus, sleep or distraction. Say it as measured SCREEN time, not as attention: a video playing while he cooks counts here too, and a claim about his habits needs that honesty.",
+        [
+          "What his phone has been doing: which apps, how long, and when (foreground time reported by the phone's own usage stats).",
+          // HIS INSTRUCTION, 2026-10-05, in his words: "instead of judging, Nova should for now just register
+          // what i see when i am asking about it and then slowly give me suggestions to improve my phone
+          // related habits". So the order is REPORT → SUGGEST LATER, and the first part is not optional.
+          "REPORT, DO NOT JUDGE: state what the numbers are, with the window they cover, and stop there. No 'you should', no 'maybe put the phone away' — he wants to see it first. Suggestions come later, slowly, and when he asks for them or when he raises the same thing himself.",
+          "Say it as measured SCREEN time, not as attention: a video playing while he cooks counts here too, and calling that 'watching' would be a claim the data cannot support.",
+          "A HABIT claim needs several days: call it once per day (the tool takes a day) or read the same weekday twice. Never infer a pattern from one afternoon, and never from a day the app was only installed for.",
+          "THE DATA IS ALREADY THE RECORD. Sessions are stored per day, so 'registering' an observation means reading them back faithfully — do not write a note about a number that is already in the table.",
+        ].join(" "),
       parameters: {
         type: "object",
         properties: {
