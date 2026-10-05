@@ -1,100 +1,69 @@
-# The Android app: apps until done
+# The Android app: Nova sees the phone
 
-His note (2026-10-05):
+> His scope change, 2026-10-05, after reading the first version of this plan:
+>
+> "for the blocking behaviour: in the first step i just want NOVA to see how i use my phone, like which
+>  apps i use when. and of course the widgets. No blocking behaviour for now."
 
-> "App für die nächste Coding Session: bekommt Adminrechte über das Handy. Der Agent kann Apps sperren
->  und freigeben, gekoppelt an erfüllte To-Dos — z.B. Instagram bleibt gesperrt, bis eine Aufgabe abgehakt
->  ist. Ziel: sofort merken, keine Verhandlungsmöglichkeit."
+So v1 is a **witness, not a jailer** — and that is the better first step for a technical reason worth
+keeping: reading usage is Android's *sanctioned* mechanism (`UsageStatsManager`, the API Digital Wellbeing
+itself uses) and needs one permission he grants by hand. Blocking would have needed an
+`AccessibilityService`: fragile, killed by OEM battery managers, and hostile to Play policy. He picked the
+route with the smaller blast radius. The blocking idea is kept at the bottom of this file, unchanged, for
+when he wants it.
 
-This file is the plan and, more usefully, the list of decisions only he can make. Everything below marked
-**I decide** is already settled; the numbered **DECISION** items are the ones I will not guess at.
+## What is already built and live (server side)
 
-## What already exists (built 2026-10-05, live)
-
-Both endpoints are token-gated (`WIDGET_TOKEN`) and need no Google session:
-
-| Endpoint | Answers |
+| Piece | What it does |
 |---|---|
-| `GET /api/widget/block?token=…` | `BLOCKED`/`FREE`, the reason, and the ONE task that would unblock him. `?rule=required\|progress`, `?format=json` |
-| `GET /api/widget/todos?token=…` | today's open todos as text or JSON (already used by the KWGT widget) |
+| `app_usage_sessions` (migrations 0045, 0046) | one row per app session: package, label, start, end, seconds, the app's logical day, the phone's UTC offset. Unique on (package, started_at) so a re-upload cannot double-count |
+| `POST /api/widget/usage?token=…` | the phone uploads a batch. Gated by **INGEST_TOKEN** — a second, separate token, so a WIDGET_TOKEN that leaks out of a KWGT formula can only *read* |
+| `GET /api/widget/usage?token=…` | the day back as one line of text or JSON. Gated by WIDGET_TOKEN, like the other widgets |
+| [`phone_usage`](src/lib/claude-tools.ts:526) | the tool that puts it in a conversation: "what did my phone look like today" |
+| `app_usage_daily` view | the roll-up, readable in the SQL editor |
+| [`usage:test`](scripts/usage-test.ts:1) | 16 checks: normalising, capping, idempotent uploads, and the honest summary |
 
-So the **policy** half is done and deployed. This app is the **mechanism** half: the part that actually
-stops Instagram from opening. That cannot live on a server.
+**One bug this caught, worth knowing about:** the first version bucketed hours using the *server's* clock.
+Vercel runs UTC, so every "when" in every summary would have been shifted two hours in summer — the feature
+would have been quietly lying about exactly the thing he asked for ("which apps i use *when*"). The hour is
+now computed from the offset the phone reports, with `USAGE_TZ` (default `Europe/Vienna`) as the fallback,
+and the test pins all three paths.
 
-## What the app is
+## What the phone app must do (the spec I will build to)
 
-A small Kotlin/Compose app, sideloaded, three jobs:
+1. **Ask for Usage access** (`Settings.ACTION_USAGE_ACCESS_SETTINGS`) and say plainly what it is for. It
+   cannot be granted silently; that is Android's design and the app must not pretend otherwise.
+2. **Read sessions** from `UsageStatsManager` (`queryEvents` for `ACTIVITY_RESUMED`/`PAUSED`) for the last
+   N hours, grouping them into per-app foreground intervals.
+3. **Upload in batches** to `POST /api/widget/usage?tz_offset_minutes=…` with `{ sessions: [...] }`, on
+   WorkManager every ~30 min, on boot, and when the phone comes back on wifi. Re-sending is safe by design,
+   so the app does not need to be clever about a cursor — but it should keep one anyway to stay small.
+4. **Show its own health**: the last successful upload, the number of sessions pending. A witness that
+   stopped watching silently is worse than no witness, and this is the single most likely failure (OEM
+   battery optimisation, which he must exempt the app from by hand).
+5. **Widgets.** KWGT already shows today's todos from `/api/widget/todos` and keeps working untouched. A
+   native home-screen widget is a *later* possibility (it would remove the KWGT dependency), not part of v1.
 
-1. **Watch what comes to the foreground** (`AccessibilityService`, no root, no special hardware).
-2. **Show a blocking screen** for the apps he picked, when the day is not satisfied: full screen, the ONE
-   task, and nothing else to press except a tick. Not a dismissible dialog — the point is that there is no
-   negotiation.
-3. **Know whether the day is satisfied**: poll `/api/widget/block` (WorkManager every ~15 min, plus on
-   screen unlock and on every blocked launch) and keep the last answer cached, because a phone in a lift
-   still has to behave sanely.
+## What I still need from him (small list now, no blocking decisions)
 
-Plus a settings screen where he picks the blocked apps **from the list of apps installed on the phone** —
-which is why he does not have to send me any package names.
+1. **Where the code lives**: a sibling repo `nova-android` (my recommendation — this repo deploys to
+   production on every push and a Gradle project in it is risk for no benefit) or `android/` in here.
+2. **Android Studio**: is it installed on the Windows machine? If not, that is the one setup step, and I
+   will write the install-and-run steps into the repo's README rather than describing them here.
+3. **Upload cadence**: is 30 minutes fine (cheap, and "when" is still accurate because the *session times*
+   come from the phone, not from the upload time)? My recommendation: 30 minutes, plus an immediate upload
+   when the app is opened.
+4. **One step he has to do himself, now**: add `INGEST_TOKEN` to the deployment
+   (`vercel env add INGEST_TOKEN production`) with a value from
+   `node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"`. Without it the upload endpoint
+   answers 503 and says exactly that.
 
-## DECISIONS I need from him
+## Deferred: blocking (the original note, unchanged)
 
-Each has my recommendation. "All as recommended" is a complete answer.
+His note "Adminrechte übers Handy, Apps an erfüllte To-Dos koppeln" is not abandoned, only second. When he
+wants it, the decisions were: offline behaviour (fail closed from cache, fail open after 12h with a visible
+notice), whether the blocking screen may tick the task (via a **writing** token endpoint), the rule
+(`required` vs `progress`) and any night window, and the blocking style (full-screen overlay + send Home).
+The policy half is already live: [`GET /api/widget/block`](src/app/api/widget/block/route.ts:1).
 
-1. **Offline behaviour — the one that matters most.** Airplane mode must not be a bypass, but a dead server
-   must not lock him out of his phone all day.
-   *Recommend:* fail **closed** using the last cached answer, and after 12 hours without a successful
-   fetch fail **open** with a visible notice ("Nova unreachable since 14:00") — so silence never looks like
-   permission, and the escape hatch exists but is announced rather than free.
-2. **Can he tick the task ON the blocking screen?** This is the difference between "go to the browser,
-   find the task, tick it" and one tap.
-   *Recommend:* yes. It needs one new endpoint (`POST /api/widget/tick`) — the first token endpoint that
-   **writes**. That is a real escalation of what that token can do and it is his call, not mine.
-3. **Which rule, and any time window.** `required` (blocked while a required task is open — the app already
-   draws that line) or `progress` (blocked until anything is ticked at all). And should the blocker be off
-   before 07:00 / after 22:00?
-   *Recommend:* `required` during 07:00–23:00, `progress` never. A blocker that interrupts the wind-down he
-   specifically asked for would be self-defeating.
-4. **Blocking style.**
-   a. Full-screen overlay + send him Home (recommended: works on every Android since 5, no root, shows the
-      task).
-   b. AccessibilityService only (send Home, no screen): cruder, no explanation, feels broken.
-   *Recommend:* (a).
-5. **Sideload or Play Store.** Play's policy restricts using Accessibility for app-blocking, and review
-   takes weeks for a personal tool.
-   *Recommend:* sideload — built locally, installed over USB or from a link.
-6. **How it gets built.** Either (a) Android Studio on his Windows machine (he runs one `gradlew install`
-   and the app appears on the phone over USB), or (b) a GitHub Actions workflow that builds the APK and
-   gives him a download link (no Android Studio at all, but then the code needs a GitHub repo).
-   *Recommend:* (a), because he is going to iterate on this and a 10-minute CI round trip per change will
-   kill it. (b) can be added later if he ever wants to install on a second phone.
-7. **Where the code lives.** `android/` inside this repo (Next.js, Vercel, one history) or a sibling repo
-   `nova-android` (Gradle and Android noise out of the web app's way).
-   *Recommend:* sibling repo. This repo deploys to production on every push, and a Gradle project in it is
-   a liability for no benefit.
-8. **v1 scope.** My proposal: the blocker + a "today" screen (the same tasks the blocking screen names) +
-   the tick. NOT the feed, goals, journal or memory — those exist in the web app he already has open.
-
-## What I do NOT need from him
-
-Package names (the app reads the installed list and he ticks what he wants), icons, a design, or a Play
-Store account.
-
-## The honest risks, in advance
-
-- **The service can be killed by the phone.** Samsung, Xiaomi, Huawei and others aggressively stop
-  background services; the fix is an exemption he has to grant by hand ("don't optimise this app"). If the
-  blocker ever "stops working", that is the first suspect, and the app should show its own health rather
-  than fail silently.
-- **A determined bypass exists**: safe mode, uninstalling, or revoking the accessibility permission. This is
-  a tool against his own moment of weakness, not a lock against a determined adversary — and it should say
-  so rather than pretending to be unbreakable.
-- **Battery:** polling every 15 minutes is what WorkManager is for, but a blocking screen on every launch
-  needs the cached answer to be correct, which is why decision 1 matters more than the rest.
-- **Order of work:** (1) today screen + polling, so the app is useful before it is annoying; (2) the
-  blocking service and the settings screen; (3) tick-from-the-blocking-screen. Stage 1 is one session;
-  stage 2 is the one with the risk in it.
-
-## What I can start on immediately, without any of the above
-
-The stage-1 app skeleton (Kotlin + Compose + Gradle, the client for the two endpoints, the "today" screen),
-in whichever repo he prefers — and the `POST /api/widget/tick` endpoint once decision 2 is answered.
+**iOS cannot do any of that**, which is worth repeating while it is still cheap to know.

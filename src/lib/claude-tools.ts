@@ -1,5 +1,6 @@
 import type OpenAI from "openai";
 import { getRegister, updateRegister, renameRegister, retireRegister } from "./registers";
+import { getUsageSummary, formatUsageSummary, formatDuration } from "./usage";
 import { compactMemory } from "./memory-compact";
 import { memoryOverview, mergeSlots, moveFact, retireSlot } from "./memory-structure";
 import {
@@ -518,10 +519,38 @@ const MEMORY_STRUCTURE_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// The phone. One tool, because there is one kind of reading — what he did on it today.
+//
+// WHY THIS EXISTS (his words, 2026-10-05): "in the first step i just want NOVA to see how i use my phone,
+// like which apps i use when." Seeing it is only useful if it reaches a conversation, so this is the door:
+// the Android app uploads sessions, and this is what makes them HIS question rather than a dashboard
+// nobody opens.
+const PHONE_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "phone_usage",
+      description:
+        "What his phone has been doing: which apps, how long, and when (foreground time reported by the phone's own usage stats). Use it when he asks how his phone use looks, or when a suggestion touches focus, sleep or distraction. Say it as measured SCREEN time, not as attention: a video playing while he cooks counts here too, and a claim about his habits needs that honesty.",
+      parameters: {
+        type: "object",
+        properties: {
+          day: {
+            type: "string",
+            description: "Which day as YYYY-MM-DD. Defaults to today.",
+          },
+        },
+        required: [],
+      },
+    },
+  },
+];
+
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...COMMITMENT_LOOP_TOOLS,
   ...REGISTER_TOOLS,
   ...MEMORY_STRUCTURE_TOOLS,
+  ...PHONE_TOOLS,
   {
     type: "function",
     function: {
@@ -2635,6 +2664,37 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
           ),
         })),
         note: "This is what you actually hold. Restructure with merge_memory_slots, move_memory_fact, retire_memory_fact or compact_memory — and say what you changed.",
+      });
+    }
+
+    case "phone_usage": {
+      const day = (input.day as string | undefined)?.trim() || undefined;
+      const summary = await getUsageSummary(day);
+      const fmt = (iso: string) =>
+        new Date(iso).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        day: summary.day,
+        summary: formatUsageSummary(summary),
+        total_seconds: summary.totalSeconds,
+        total: formatDuration(summary.totalSeconds),
+        sessions: summary.sessions,
+        // The top apps as NUMBERS as well as prose: the sentence can be wrong about emphasis, the list
+        // cannot, and he should be able to check the claim against something.
+        apps: summary.apps.slice(0, 10).map((a) => ({
+          app: a.label,
+          package: a.package,
+          minutes: Math.round(a.seconds / 60),
+          sessions: a.sessions,
+        })),
+        first_at: summary.firstAt ? fmt(summary.firstAt) : null,
+        last_at: summary.lastAt ? fmt(summary.lastAt) : null,
+        busiest_hour: summary.busiestHour === null ? null : `${String(summary.busiestHour).padStart(2, "0")}:00`,
+        note:
+          summary.sessions === 0
+            ? "Nothing recorded for that day — the app may not have uploaded yet, which is not the same as a day without phone use."
+            : "Foreground time reported by the phone. It is evidence of screen use, not of attention.",
       });
     }
 
