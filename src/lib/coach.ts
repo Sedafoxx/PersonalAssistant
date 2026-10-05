@@ -246,6 +246,18 @@ export async function buildAssistantContext(
   }
 
   if (dayOutcomeHasTasks(dayTasks, dayTotal)) {
+    // TODAY'S INTENTION, while the day is still open. Why one line and not a section: an intention recorded
+    // at 08:00 and then forgotten is worse than none, because he spent two minutes on it — and a coach who
+    // finds out what the day was about only in the evening cannot measure a plan against it. Best-effort
+    // (todayIntentionLine never throws), imported lazily so this module stays off the register's import cycle.
+    try {
+      const { todayIntentionLine } = await import("./intention");
+      const line = await todayIntentionLine();
+      if (line) parts.push(line);
+    } catch {
+      // no intention today, or the table is not there yet — never cost him a turn
+    }
+
     parts.push(
       `## Today's plan\n` +
         `${dayDone}/${dayTotal} done\n` +

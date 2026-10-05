@@ -1,6 +1,7 @@
 import type OpenAI from "openai";
 import { getRegister, updateRegister, renameRegister, retireRegister } from "./registers";
 import { getUsageSummary, formatUsageSummary, formatDuration } from "./usage";
+import { getIntention, upsertIntention, resolveIntentionDay } from "./intention";
 import { compactMemory } from "./memory-compact";
 import { memoryOverview, mergeSlots, moveFact, retireSlot } from "./memory-structure";
 import {
@@ -1435,6 +1436,59 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             description:
               'Which day this reflection is FOR. Omit for the normal case. Pass "yesterday" when the user is up past midnight and is reflecting on the day that just ended, or an explicit YYYY-MM-DD if they name a day.',
           },
+          // THE MORNING SENTENCE, CHECKED (his note 2026-10-05: "Abend-Reflexion um den Impact-Check oben
+          // erweitern — Frage zuerst, dann speichern"). It is a parameter of the EXISTING reflection tool
+          // rather than a new one on purpose: the evening is one ritual, and a second tool would invite a
+          // second conversation about the same day.
+          impact_check: {
+            type: "string",
+            description:
+              "Ask FIRST, before anything else about the day: did the morning's intention work out, and what did it change? Only if there was an intention today.",
+          },
+          autopilot: {
+            type: "string",
+            description:
+              "Where they ran on autopilot today, and where they were deliberate. A moment, not a verdict.",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_intention",
+      description:
+        "Save today's MORNING INTENTION. This is a two-minute ritual, not a form: ask ONE question, hear the answer, save it, then decide whether the next one is still worth asking. The four, in this order: (1) Worauf willst du heute stolz sein — in einem Satz? (2) Worum geht es heute wirklich? — one thing, not ten (3) Wofür bist du gerade dankbar? — 1-3 things (4) Was machst du heute bewusst NICHT? Never read all four out at once. Keep his words rather than tidying them, pass only what he actually said (an empty field never overwrites what is saved), and set completed once the step is done so the streak can exist.",
+      parameters: {
+        type: "object",
+        properties: {
+          impact: {
+            type: "string",
+            description: '"Worauf willst du heute stolz sein" — ONE sentence, in his words.',
+          },
+          focus: {
+            type: "string",
+            description: '"Worum geht es heute wirklich" — the ONE thing the day is about.',
+          },
+          gratitude: {
+            type: "array",
+            items: { type: "string" },
+            description: "1-3 things he is grateful for right now, as he said them. Accumulates across days.",
+          },
+          not_today: {
+            type: "string",
+            description: "The one thing he deliberately will NOT do today — protection for the day.",
+          },
+          completed: {
+            type: "boolean",
+            description: "True once the two-minute step is done (this is what makes a morning streak possible).",
+          },
+          day: {
+            type: "string",
+            description:
+              'Which day this intention is FOR. Omit for today. Pass "tomorrow" when he sets it the evening before — which is the normal case at night, and the reason this field exists.',
+          },
         },
       },
     },
@@ -2519,6 +2573,43 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       });
     }
 
+    case "save_intention": {
+      // FOUND BY ASKING HER, not by reading the code (2026-10-05, 22:12): asked to "do my morning intention",
+      // she correctly said it was too late for today and offered tomorrow — and the handler would have
+      // written that intention onto TODAY, because it accepted an explicit date but silently ignored the
+      // word "tomorrow". A quiet wrong-day write is the worst kind: it looks like it worked.
+      // The rule now lives in lib/intention.ts as a pure function, so a test can hold it.
+      const day = resolveIntentionDay(input.day as string | undefined, localDay());
+      const before = await getIntention(day);
+
+      const saved = await upsertIntention({
+        day,
+        impact: input.impact as string | undefined,
+        focus: input.focus as string | undefined,
+        gratitude: input.gratitude,
+        not_today: input.not_today as string | undefined,
+        completed: input.completed === true ? true : undefined,
+      });
+
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        day,
+        intention: {
+          impact: saved.impact,
+          focus: saved.focus,
+          gratitude: saved.gratitude,
+          not_today: saved.not_today,
+          completed: saved.completed,
+        },
+        // What was there BEFORE, so a second run of the ritual in one day cannot silently replace the
+        // morning's sentence with a tidier version of it — he should hear that it changed.
+        earlier_today: before ? { impact: before.impact, focus: before.focus } : null,
+        note:
+          "Saved and read back from the stored row. Say it in ONE line and carry on — this is a two-minute step, not a conversation about it.",
+      });
+    }
+
     case "save_reflection": {
       // The day is normally the one the user is living (see dates.ts: before
       // 04:00 that is the day that just ended). `day` exists for the case they are
@@ -2542,6 +2633,11 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
 
       const wentWell = (input.went_well as string | undefined)?.trim();
       const couldImprove = (input.could_improve as string | undefined)?.trim();
+      // The impact check and the autopilot question (his note 2026-10-05). The PAIR is the point: the
+      // morning says what the day was for, the evening says whether that mattered. Either one alone is a
+      // diary; together they are the only version of this that can change anything.
+      const impactCheck = (input.impact_check as string | undefined)?.trim();
+      const autopilot = (input.autopilot as string | undefined)?.trim();
       const habits = Array.isArray(input.habits)
         ? input.habits
             .map((h) => String(h).trim().toLowerCase())
@@ -2593,6 +2689,8 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         checklist,
         went_well: wentWell ?? existing?.went_well ?? null,
         could_improve: couldImprove ?? existing?.could_improve ?? null,
+        impact_check: impactCheck ?? existing?.impact_check ?? null,
+        autopilot: autopilot ?? existing?.autopilot ?? null,
         // A lived-through conversation IS the reflection, so it counts as done.
         // Without this the streak could never advance from a chat reflection.
         completed: true,
@@ -2602,6 +2700,8 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       const bits = [
         mood !== undefined ? `mood ${mood}/5` : "",
         habits.length ? `${habits.length} habit${habits.length === 1 ? "" : "s"}` : "",
+        // Said out loud so SHE knows the morning was actually compared, not merely mentioned.
+        impactCheck ? "impact checked against the morning" : "",
       ].filter((b) => b.length > 0);
       return (
         "Reflection saved for " +

@@ -13,13 +13,21 @@ export interface DailyReflection {
   checklist: ChecklistItem[];
   went_well: string | null;
   could_improve: string | null;
+  /**
+   * Did the MORNING intention work out, and what did it change? Asked FIRST in the evening (his note
+   * 2026-10-05: "Frage zuerst, dann speichern"), because the morning's sentence is only comparable while
+   * it is still in the room.
+   */
+  impact_check: string | null;
+  /** Where he ran on autopilot, and where he was deliberate — a moment, not a verdict. */
+  autopilot: string | null;
   completed: boolean;
   created_at: string;
   updated_at: string;
 }
 
 export const REFLECTION_COLS =
-  "id,day,checklist,went_well,could_improve,completed,created_at,updated_at";
+  "id,day,checklist,went_well,could_improve,impact_check,autopilot,completed,created_at,updated_at";
 
 // Default evening checklist — a light ritual before bed. The "journal" item is
 // auto-synced with whether a journal entry exists for the day.
@@ -58,6 +66,8 @@ export interface UpsertReflectionInput {
   checklist?: ChecklistItem[];
   went_well?: string | null;
   could_improve?: string | null;
+  impact_check?: string | null;
+  autopilot?: string | null;
   completed?: boolean;
 }
 
@@ -73,6 +83,8 @@ export async function upsertReflection(
   if (input.went_well !== undefined) row.went_well = input.went_well || null;
   if (input.could_improve !== undefined)
     row.could_improve = input.could_improve || null;
+  if (input.impact_check !== undefined) row.impact_check = input.impact_check || null;
+  if (input.autopilot !== undefined) row.autopilot = input.autopilot || null;
   if (input.completed !== undefined) row.completed = input.completed;
 
   const { data, error } = await db

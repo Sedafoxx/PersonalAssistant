@@ -34,6 +34,7 @@ const TESTS = [
   { file: "chat-order-test.ts", tier: "cheap", what: "a question is never rendered after its answer (the same-instant tie)" },
   { file: "block-policy-test.ts", tier: "cheap", what: "the apps-until-done decision, and that its endpoint is gated" },
   { file: "usage-test.ts", tier: "cheap", what: "what the phone reports: idempotent uploads, honest summaries" },
+  { file: "intention-test.ts", tier: "cheap", what: "the morning intention: partial saves never erase, gratitude stays a list" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
   { file: "memory-retrieval-test.ts", tier: "cheap", what: "retrieval: floor, per-topic cap, stale labelling" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
