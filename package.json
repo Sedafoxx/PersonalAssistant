@@ -50,6 +50,7 @@
     "block:test": "node --import tsx scripts/block-policy-test.ts",
     "usage:test": "node --env-file=.env.local --import tsx scripts/usage-test.ts",
     "intention:test": "node --env-file=.env.local --import tsx scripts/intention-test.ts",
+    "feed:medium:test": "node --import tsx scripts/feed-medium-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",

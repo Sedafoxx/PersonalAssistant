@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SmartLink } from "@/components/SmartLink";
+import { FEED_MEDIUMS, mediumDef, type FeedMedium } from "@/lib/feed-mediums";
 
 // The Feed tab (P4): the day's ranked shortlist, and nothing else.
 //
@@ -155,55 +156,73 @@ const BUCKET_STYLE: Record<Bucket, string> = {
 //
 // The cache is deliberately module-level rather than React state: it has to survive the tab
 // unmounting, which is exactly when the user navigates away from Feed.
-let cachedFeed: FeedView | null = null;
-let inflightFeed: Promise<FeedView | null> | null = null;
+// ONE CACHE PER MEDIUM (2026-10-06), because each medium is a different list rather than a filter on the
+// same one. It is also what makes switching back instant — which matters most for the medium he is least
+// likely to find much in, the one that would otherwise show a spinner and then an empty state.
+const cachedFeed = new Map<FeedMedium, FeedView>();
+const inflightFeed = new Map<FeedMedium, Promise<FeedView | null>>();
 let lastFeedError: string | null = null;
 
-// One in-flight request, shared by the prefetch and the tab, so tapping Feed while the
+// One in-flight request per medium, shared by the prefetch and the tab, so tapping Feed while the
 // prefetch is running joins it instead of starting a second one.
-function requestFeed(): Promise<FeedView | null> {
-  if (inflightFeed) return inflightFeed;
-  inflightFeed = (async () => {
+function requestFeed(medium: FeedMedium = "all"): Promise<FeedView | null> {
+  const running = inflightFeed.get(medium);
+  if (running) return running;
+
+  const promise = (async () => {
     try {
-      const res = await fetch("/api/feed");
+      const res = await fetch(medium === "all" ? "/api/feed" : `/api/feed?medium=${medium}`);
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       const data = (await res.json()) as FeedView;
-      cachedFeed = data;
+      cachedFeed.set(medium, data);
       lastFeedError = null;
       return data;
     } catch (err) {
       lastFeedError = (err as Error).message;
       return null;
     } finally {
-      inflightFeed = null;
+      inflightFeed.delete(medium);
     }
   })();
-  return inflightFeed;
+
+  inflightFeed.set(medium, promise);
+  return promise;
 }
 
 /** Warm the feed before the tab is opened. Safe to call more than once: the second call joins. */
 export function prefetchFeed(): void {
-  void requestFeed();
+  void requestFeed("all");
 }
 
 // An answered card must not come back when the tab is reopened from the cache. The server has
 // already moved it out of `status='new'`; this keeps the screen in step without a refetch.
+//
+// EVERY cached medium, not just the visible one: he can answer a card in Threads and then switch to All,
+// and a card that reappears there would be the app forgetting what he just told it.
 function pruneFromCache(itemId: string): void {
-  if (!cachedFeed) return;
-  cachedFeed = {
-    ...cachedFeed,
-    shortlist: {
-      ...cachedFeed.shortlist,
-      items: cachedFeed.shortlist.items.filter((r) => r.item.id !== itemId),
-    },
-  };
+  for (const [key, view] of cachedFeed) {
+    cachedFeed.set(key, {
+      ...view,
+      shortlist: {
+        ...view.shortlist,
+        items: view.shortlist.items.filter((r) => r.item.id !== itemId),
+      },
+    });
+  }
 }
 
 export function FeedPanel() {
+  // WHICH MEDIUM (2026-10-06, his "dropdown at the top": podcast / video / articles / threads). Default ALL,
+  // and switching reloads that medium from its own cache.
+  const [medium, setMedium] = useState<FeedMedium>("all");
+  // Read inside the paging callbacks, which are memoised with their own dependencies: the medium must not
+  // force them to be rebuilt, or the IntersectionObserver below would be re-created on every switch.
+  const mediumRef = useRef<FeedMedium>("all");
+  mediumRef.current = medium;
   // Seeded from the cache, so a return to the tab paints immediately instead of showing the
   // spinner it showed the first time. `loading` is only true when there is nothing to show.
-  const [view, setView] = useState<FeedView | null>(cachedFeed);
-  const [loading, setLoading] = useState(cachedFeed === null);
+  const [view, setView] = useState<FeedView | null>(cachedFeed.get("all") ?? null);
+  const [loading, setLoading] = useState(cachedFeed.get("all") == null);
   const [error, setError] = useState<string | null>(null);
   // The cards the user just answered, hidden immediately while the write is in
   // flight. The list is finite and removing an answered card IS the interaction,
@@ -227,12 +246,43 @@ export function FeedPanel() {
   const [drained, setDrained] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
+  // SWITCHING MEDIUM: paint what that medium's cache holds (instantly, if he has been here before), clear
+  // the pool, then revalidate. One effect rather than a call from the click handler, so the mount case and
+  // the switch case follow the same path — a medium cannot be half-applied depending on how it was chosen.
+  useEffect(() => {
+    let cancelled = false;
+    const cached = cachedFeed.get(medium);
+    if (cached) setView(cached);
+    setLoading(!cached);
+    setError(null);
+    setPageItems([]);
+    setNextOffset(null);
+    setPoolSize(0);
+    setStarted(false);
+    setDrained(false);
+    setMoreNote("");
+
+    void (async () => {
+      const data = await requestFeed(medium);
+      if (cancelled) return;
+      if (data) setView(data);
+      else if (!cached) setError(lastFeedError ?? "The feed could not be loaded.");
+      setLoading(false);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [medium]);
+
   // Renders whatever the cache holds, then REVALIDATES in the background: the day's picks are
   // stable, so a successful revalidation usually changes nothing, and a failed one leaves the
   // cached screen alone rather than replacing good content with an error.
   const fetchFeed = useCallback(async () => {
-    const hadCache = cachedFeed !== null;
-    const data = await requestFeed();
+    // The CURRENT medium, read through the ref so this callback keeps its empty dependency list: it is also
+    // the Retry handler, and it must retry what he is looking at rather than sending him back to "Alles".
+    const hadCache = cachedFeed.has(mediumRef.current);
+    const data = await requestFeed(mediumRef.current);
     if (data) {
       setView(data);
       setError(null);
@@ -259,7 +309,9 @@ export function FeedPanel() {
       const wantOffset = started ? nextOffset : 0;
 
       if (wantOffset !== null) {
-        const res = await fetch(`/api/feed?offset=${wantOffset}&limit=12`);
+        const res = await fetch(
+          `/api/feed?offset=${wantOffset}&limit=12&medium=${mediumRef.current}`
+        );
         const data = (await res.json()) as {
           page?: { items: RankedItem[]; nextOffset: number | null; poolSize: number };
         };
@@ -298,7 +350,9 @@ export function FeedPanel() {
         return;
       }
 
-      const after = await fetch(`/api/feed?offset=${pageItems.length}&limit=12`);
+      const after = await fetch(
+        `/api/feed?offset=${pageItems.length}&limit=12&medium=${mediumRef.current}`
+      );
       const afterData = (await after.json()) as {
         page?: { items: RankedItem[]; nextOffset: number | null; poolSize: number };
       };
@@ -500,6 +554,30 @@ export function FeedPanel() {
           <p className="text-[11px] text-dg-bevel mt-1.5 tabular-nums">
             {minutes} of {budgetMinutes} minutes
           </p>
+
+          {/* WHICH MEDIUM (2026-10-06, his goal: "replace my doom scrolling with insightful short blocks of
+              information ... a dropdown at the top? podcast / video / articles / threads").
+
+              A row of buttons rather than a dropdown, because there are five options and a dropdown would
+              hide four of them — the point is to see what is on offer. Each choice explains below what it
+              includes, so "Articles" containing Hacker News is stated rather than discovered. */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {FEED_MEDIUMS.map((m) => (
+              <button
+                key={m.value}
+                onClick={() => setMedium(m.value)}
+                aria-pressed={medium === m.value}
+                className={
+                  medium === m.value
+                    ? "text-[11px] px-2.5 py-1 border border-dg-cyan bg-dg-cyan/15 text-dg-cyan transition-colors"
+                    : "text-[11px] px-2.5 py-1 border border-dg-bevel-dark text-dg-muted hover:text-white hover:border-dg-bevel transition-colors"
+                }
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-dg-bevel mt-2">{mediumDef(medium).hint}</p>
         </div>
 
         {error && (
@@ -519,7 +597,19 @@ export function FeedPanel() {
             </div>
           ) : items.length === 0 ? (
             <div className="dg-panel px-4 py-8 text-center">
-              <p className="text-sm text-dg-muted">That is everything for today.</p>
+              {/* An empty medium is a FACT about today's pool, not a failed load — so it is stated as one,
+                  with the way out. Blurring the two is how an empty tab starts reading as a broken app. */}
+              <p className="text-sm text-dg-muted">
+                {medium === "all"
+                  ? "That is everything for today."
+                  : `Nothing in ${mediumDef(medium).label} cleared the bar today.`}
+              </p>
+              {medium !== "all" && (
+                <p className="text-[11px] text-dg-bevel mt-1">
+                  3 or more is the bar, and nothing in this medium reached it. The other mediums may have
+                  more — or look for new material below.
+                </p>
+              )}
               <button
                 onClick={refresh}
                 disabled={refreshing}

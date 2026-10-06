@@ -6,6 +6,7 @@ import {
   withGoalTitles,
   type FeedItem,
 } from "@/lib/feed";
+import { matchesMedium, mediumDef, parseMedium } from "@/lib/feed-mediums";
 import { createServiceClient } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -75,6 +76,9 @@ export async function GET(req: NextRequest) {
     const wantsPage = sp.has("offset") || sp.has("page");
     const offset = Number(sp.get("offset") ?? 0) || 0;
     const limit = Number(sp.get("limit") ?? 12) || 12;
+    // WHICH MEDIUM (2026-10-06). Parsed leniently: an unknown value means ALL, because a typo that returned
+    // an empty list would be indistinguishable from a broken feed.
+    const medium = parseMedium(sp.get("medium"));
 
     // getDayPicks, not buildShortlist: the day's picks are ranked ONCE a day and read back on
     // every open after that (see the note on getDayPicks). buildShortlist is still what the
@@ -84,7 +88,7 @@ export async function GET(req: NextRequest) {
       getInterests(),
       loadPrefs(),
       wantsPage
-        ? buildFeedPage({ offset, limit })
+        ? buildFeedPage({ offset, limit, medium })
         : Promise.resolve(null),
     ]);
 
@@ -100,6 +104,14 @@ export async function GET(req: NextRequest) {
     // Every shortlist item carries the goal TITLE it is grouped under, resolved
     // through getGoals and safe when the goal row is missing.
     shortlist.items = await withGoalTitles(shortlist.items);
+
+    // The day's six picks belong to a medium too, so they are narrowed with the SAME rule the pool query
+    // uses (lib/feed-mediums.ts). Filtered in memory rather than in the query, which is honest here for a
+    // reason the pool does not share: the shortlist is a fixed six with no count attached, so a short result
+    // is only ever a shorter list — never a scroll that promises items it will not deliver.
+    if (medium !== "all") {
+      shortlist.items = shortlist.items.filter((r) => matchesMedium(r.item, medium));
+    }
 
     // Saved items, newest first. The saved list is finite by design — no
     // counters, no scroll — so it is capped rather than paged.

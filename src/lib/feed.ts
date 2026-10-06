@@ -2608,10 +2608,27 @@ export async function buildFeedPage(
      * turn the exclusion off, which is the old behaviour and is used by nothing in the app.
      */
     excludeDay?: string | null;
+    /**
+     * Restrict the pool to one medium (2026-10-06, his "dropdown at the top").
+     *
+     * Filtered IN THE QUERY, not after it: the page is sliced in the database, so filtering afterwards would
+     * return short pages with a count that still claimed the full pool — the scroll would say "3 of 208"
+     * and then end after two. The medium is a real narrowing of the pool, so it is a real `where`.
+     *
+     * It goes through the SAME nested `or` group as the interest and day conditions rather than as its own
+     * `.eq`/`.in` (which is the obvious, simpler shape and was written here first): a single column cannot
+     * express "a web article OR an HN/arXiv link", and this file already carries the scar of two `or=`
+     * parameters on one PostgREST query being combined by the server in ways nobody predicted.
+     */
+    medium?: import("./feed-mediums").FeedMedium;
   } = {}
 ): Promise<FeedPage> {
   const limit = Math.max(1, Math.min(50, opts.limit ?? 12));
   const offset = Math.max(0, opts.offset ?? 0);
+  // Imported lazily and locally: the medium table is small and pure, and feed.ts is on the hot path of
+  // every feed request. Same pattern chat.ts uses for the registers.
+  const { mediumFilter } = await import("./feed-mediums");
+
   const db = createServiceClient();
   try {
     // Fetch the POOL, not the page, then order it, then slice.
@@ -2635,6 +2652,7 @@ export async function buildFeedPage(
       .eq("validated", true)
       .not("score", "is", null)
       .gte("score", MIN_SCORE);
+
     // THE POOL IS EVERYTHING **ELSE**, which is two conditions and each has an OR inside it:
     //   (the interest is live OR there is no interest)  AND  (it is not one of today's picks)
     //
@@ -2653,12 +2671,20 @@ export async function buildFeedPage(
     const daySides = excludeDay
       ? ["surfaced_day.is.null", `surfaced_day.neq.${excludeDay}`]
       : [null];
+    // The medium joins the SAME nested group as a third factor, never as a second .or() call: two `or=`
+    // parameters on one PostgREST query are combined by the server in ways this file has already been
+    // bitten by (see the note above), so all three conditions go through one cross-product.
+    const mediumClauses = mediumFilter(opts.medium);
+    const mediumSides = mediumClauses.length ? mediumClauses : [null];
     const clauses: string[] = [];
     for (const i of interestSides) {
       for (const d of daySides) {
-        const parts = [i, d].filter((p): p is string => Boolean(p));
-        if (parts.length === 2) clauses.push(`and(${parts[0]},${parts[1]})`);
-        else if (parts.length === 1) clauses.push(parts[0]);
+        for (const m of mediumSides) {
+          const parts = [i, d, m].filter((p): p is string => Boolean(p));
+          if (parts.length === 3) clauses.push(`and(${parts[0]},${parts[1]},${parts[2]})`);
+          else if (parts.length === 2) clauses.push(`and(${parts[0]},${parts[1]})`);
+          else if (parts.length === 1) clauses.push(parts[0]);
+        }
       }
     }
     if (clauses.length) poolQuery = poolQuery.or(clauses.join(","));
