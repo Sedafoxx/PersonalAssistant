@@ -967,6 +967,22 @@ function newsSweep(includeArxiv: boolean): Promise<Candidate[]> {
   // cannot empty the concepts the other two answered.
   const items = (async () => {
     const out: Candidate[] = [];
+
+    // NAMED ACCOUNTS (2026-10-06). Fetched ONCE per sweep rather than per concept, because "who is worth
+    // reading" is the same question whoever asks it — the same reason the concept list is swept here.
+    //
+    // They keep platform "bluesky" and kind "post" deliberately: the day's SIX PICKS keep their 2-a-day news
+    // allowance (so a shortlist of six social posts cannot happen), while the Threads tab scrolls the POOL,
+    // which this cap never touches. That is the whole point of the medium chooser — the volume lives where he
+    // chooses to open it, not in the day's curated six.
+    const { blueskyAccountCandidates, BLUESKY_ACCOUNTS } = await import("./bluesky-accounts");
+    const fromAccounts = await blueskyAccountCandidates();
+    console.log(
+      `  [feed] bluesky accounts: ${fromAccounts.length} post(s) from ${BLUESKY_ACCOUNTS.length} curated ` +
+        `account(s) — a quiet account is visible here rather than merely absent`
+    );
+    out.push(...fromAccounts);
+
     for (const concept of NEWS_CONCEPTS) {
       const [hn, papers, posts] = await Promise.all([
         hackerNews(concept),
