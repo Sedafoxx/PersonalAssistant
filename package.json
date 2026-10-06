@@ -52,6 +52,7 @@
     "intention:test": "node --env-file=.env.local --import tsx scripts/intention-test.ts",
     "feed:medium:test": "node --import tsx scripts/feed-medium-test.ts",
     "bluesky:test": "node --import tsx scripts/bluesky-accounts-test.ts",
+    "brief:day:test": "node --import tsx scripts/brief-day-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",

@@ -37,6 +37,7 @@ const TESTS = [
   { file: "intention-test.ts", tier: "cheap", what: "the morning intention: partial saves never erase, gratitude stays a list" },
   { file: "feed-medium-test.ts", tier: "cheap", what: "the medium chooser: threads is short, articles include HN/arXiv, a typo means ALL" },
   { file: "bluesky-accounts-test.ts", tier: "cheap", what: "bluesky by named account: only the account's own posts, real permalinks, capped picks" },
+  { file: "brief-day-test.ts", tier: "cheap", what: "the daily brief after the New-chat button: once per day, never twice, still shows" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
   { file: "memory-retrieval-test.ts", tier: "cheap", what: "retrieval: floor, per-topic cap, stale labelling" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },

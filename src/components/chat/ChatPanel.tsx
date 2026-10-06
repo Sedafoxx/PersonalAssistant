@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { MessageBubble, type Message, type Choices } from "./MessageBubble";
 import { useVoiceInput } from "@/lib/useVoiceInput";
+import { BRIEF_DAY_KEY, shouldShowBrief, turnDay } from "@/lib/brief-day";
+import { logicalDay } from "@/lib/dates";
 
 const CHOICES_MARKER = "[[CHOICES]]";
 
@@ -152,12 +154,46 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   );
 
   /**
+   * Today's brief, at most once per logical day per device.
+   *
+   * It used to be gated on an EMPTY conversation — which quietly tied the daily brief to the New-chat button.
+   * The button is gone (2026-10-06) because he says he will never start a new chat, so the gate moved to the
+   * DAY: the brief returns when the thread's newest turn belongs to an earlier day, which is what "today's
+   * brief" always meant. The rule itself lives in lib/brief-day.ts, pure and tested, so it is not buried in
+   * a component that only a browser can exercise.
+   */
+  const maybeBrief = useCallback(
+    (newestTurnAt: string | null) => {
+      const readMarker = (): string | null => {
+        try {
+          return localStorage.getItem(BRIEF_DAY_KEY);
+        } catch {
+          return null;
+        }
+      };
+      const today = logicalDay();
+      if (
+        !shouldShowBrief({ today, lastTurnDay: turnDay(newestTurnAt), lastBriefedDay: readMarker() })
+      ) {
+        setBrief(null);
+        return;
+      }
+      try {
+        localStorage.setItem(BRIEF_DAY_KEY, today);
+      } catch {
+        // Storage unavailable: the brief may repeat, which is better than never appearing.
+      }
+      void loadBrief();
+    },
+    [loadBrief]
+  );
+
+  /**
    * Open a conversation and render its stored turns. Passing null means "start a new
    * one" — the screen clears and the server assigns an id on the first message.
    *
-   * `allowBrief` is only true when the user is genuinely landing in an empty conversation
-   * (mount with no history, or an explicit New chat). Opening an old empty conversation
-   * should not fire the daily brief as if the day had restarted.
+   * `allowBrief` is false only when a notification pre-filled an opener. WHETHER a brief appears is
+   * then decided by maybeBrief above, from the day rather than from the conversation's emptiness.
    */
   const openConversation = useCallback(
     async (id: string | null, opts: { allowBrief?: boolean } = {}) => {
@@ -166,7 +202,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       if (!id) {
         setMessages([WELCOME]);
         setBrief(null);
-        if (opts.allowBrief) void loadBrief();
+        if (opts.allowBrief) maybeBrief(null);
         return;
       }
       try {
@@ -177,20 +213,19 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         }
         const res = await fetch(`/api/chat?conversation_id=${encodeURIComponent(id)}`);
         const data = await res.json();
-        const rows: { role: string; content: string }[] = Array.isArray(data?.messages)
+        const rows: { role: string; content: string; created_at?: string }[] = Array.isArray(
+          data?.messages
+        )
           ? data.messages
           : [];
         const restored: Message[] = rows
           .filter((r) => r.role === "user" || r.role === "assistant")
           .map((r) => ({ role: r.role as "user" | "assistant", content: r.content }));
         setMessages(restored.length > 0 ? restored : [WELCOME]);
-        // Only a genuinely empty conversation gets a brief. Fire-and-forget: the chat
-        // renders immediately either way, and a failure simply shows no bubble.
-        if (restored.length === 0 && opts.allowBrief) {
-          void loadBrief();
-        } else {
-          setBrief(null);
-        }
+        // The NEWEST turn says which day this thread last belonged to, and that is what decides the brief.
+        // Fire-and-forget: the chat renders immediately either way, and a failure simply shows no bubble.
+        if (opts.allowBrief) maybeBrief(rows[rows.length - 1]?.created_at ?? null);
+        else setBrief(null);
       } catch {
         // History is best-effort; show the welcome on failure. No brief either: an
         // unknown history is not a fresh chat.
@@ -198,7 +233,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         setBrief(null);
       }
     },
-    [loadBrief]
+    [maybeBrief]
   );
 
   // Restore the conversation list, then land in the right conversation.
@@ -278,30 +313,14 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     if (grew) bottomRef.current?.scrollIntoView({ block: "end" });
   }, [input]);
 
-  // A new conversation. Nothing is deleted — but since past conversations are not shown
-  // anywhere in the app, this is the one action that can lose your place on screen, so it
-  // asks first and says plainly where the old one went.
+  // NO newChat() ANY MORE (2026-10-06): "i will never start a new chat, right? we will do one thread?" —
+  // correct, and the app already behaves that way underneath: the model reads the last 40 turns
+  // (getConversationTurns), so a thread that never ends keeps its tail instead of growing a context, and the
+  // durable things (facts, registers, compacted memory) live outside the transcript entirely.
   //
-  // (It used to mint a fresh browser id, which is precisely how conversations became
-  // unreachable from other devices. It no longer mints anything: the server assigns the id
-  // on the first message.)
-  function newChat() {
-    if (loading) return;
-    const ok = window.confirm(
-      "Start a new chat? This conversation is kept in your history, but it will not be shown in the app."
-    );
-    if (!ok) return;
-    setConversationId(null);
-    setMessages([WELCOME]);
-    setMultiSel({});
-    setAttachedFile(null);
-    setFileError(null);
-    // A new chat is the daily case this brief exists for: show today's again
-    // rather than leaving a stale one from the previous conversation on screen.
-    setBrief(null);
-    void loadBrief();
-    inputRef.current?.focus();
-  }
+  // Deleting it also removes the only action in this panel that could lose his place on screen, and the
+  // confirm() dialog that had to apologise for it. What the button was doing invisibly — being the daily
+  // trigger for the brief — is now the day's job: see maybeBrief above.
 
   function send() {
     const text = input.trim();
@@ -465,22 +484,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
 
   return (
     <div className="flex flex-col h-full">
-      {/* One identity, plus the manual reset. No list of past conversations here: the
-          current one loads by itself on every device, which is the part that matters. */}
+      {/* One identity, and no reset button. No list of past conversations either: the current one loads by
+          itself on every device, which is the part that matters — and it never ends now, which is the point.
+          The label is left as the whole header, which is honest: there is exactly one conversation. */}
       <div className="px-4 pt-3 border-b border-dg-ink">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-dg-bevel">
-            Nova · one conversation
-          </p>
-          <button
-            onClick={newChat}
-            disabled={loading}
-            title="Start a new chat (the current one stays in your history)"
-            className="px-3 py-1 text-xs font-medium text-dg-muted hover:text-white bg-dg-well hover:bg-dg-panel-hi disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            ✚ New chat
-          </button>
-        </div>
+        <p className="text-xs text-dg-bevel">Nova · one conversation</p>
       </div>
 
       {/* Messages */}
