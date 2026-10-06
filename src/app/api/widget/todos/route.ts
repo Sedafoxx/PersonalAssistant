@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getItems } from "@/lib/db";
-import { getDay } from "@/lib/day";
+import { getDay, updateDayTask } from "@/lib/day";
 
 // Lightweight, read-only endpoint for the home-screen widgets (and any other external client). Requires
 // ?token=… so todos are not publicly exposed.
@@ -113,6 +113,40 @@ export async function GET(req: NextRequest) {
       })),
     });
   } catch (err) {
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+  }
+}
+
+/**
+ * POST — tick a todo off, from the widget (2026-10-06).
+ *
+ * He asked the next question within a minute of the list appearing: "i do not see which ones and i cannot
+ * check them? is that intentional?" Read-only was not a decision, it was an omission — a todo list you can
+ * see but not act on makes you open the app to do the one thing the widget was for.
+ *
+ * IT GOES THROUGH updateDayTask, the SAME FUNCTION THE TODAY TAB USES. That matters more than it looks:
+ * ticking is not a bare status write in this app (a finished task is not resolved immediately — the crossed
+ * out row is the record of the day, and resolution is a separate, reversible step). Writing items.status
+ * from here would have produced a todo that looks ticked in one place and not in the other.
+ *
+ * The token travels in the BODY, not the query string: a write should not leave the secret in a URL that
+ * ends up in logs and browser history.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as { id?: string; token?: string };
+    if (!authorised(String(body.token ?? ""))) {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
+    const id = String(body.id ?? "").trim();
+    if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
+
+    const item = await updateDayTask(id, { status: "done" });
+    return NextResponse.json({ ok: true, id: item.id, status: item.status });
+  } catch (err) {
+    // A failed tick says why. The alternative is a home-screen button that appears to do nothing, which is a
+    // failure mode this project has already paid for once ("he tapped this button and reported nothing
+    // happens" — the row left, but a control that leaves no trace reads as broken).
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
 }
