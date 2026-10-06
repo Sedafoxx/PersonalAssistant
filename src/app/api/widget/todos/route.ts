@@ -1,19 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getItems } from "@/lib/db";
 
-// Lightweight, read-only endpoint for the Android KWGT home-screen widget (and
-// any other external client). Requires ?token=<WIDGET_TOKEN> so todos are not
-// publicly exposed.
+// Lightweight, read-only endpoint for the home-screen widgets (and any other
+// external client). Requires ?token=… so todos are not publicly exposed.
 //
 //   Text is the default (the KWGT widget fetches with $wg()$ and displays it
-//   directly — no parsing needed). Pass ?format=json for a structured payload.
+//   directly — no parsing needed). Pass ?format=json for a structured payload,
+//   which is what the native Nova widget reads.
 //
 // Items are active (open) todos only (no ideas/notes), highest priority first.
+//
+// EITHER TOKEN IS ACCEPTED (2026-10-06), and the reason is the phone: the Nova
+// app already holds a token (Prefs.token, the INGEST_TOKEN its usage uploader
+// sends), and the native widget reuses it. Demanding a SECOND secret would mean a
+// second field on the setup screen, a second thing to paste and a second way to
+// get it wrong — for the same owner reading the same data. Both are server-side
+// secrets gating his own todos, so this is one door with two keys, not a wider door.
+function authorised(token: string): boolean {
+  const widget = process.env.WIDGET_TOKEN;
+  const ingest = process.env.INGEST_TOKEN;
+  return (!!widget && token === widget) || (!!ingest && token === ingest);
+}
+
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token") ?? "";
-  const expected = process.env.WIDGET_TOKEN;
-  if (!expected || token !== expected) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!token) {
+    return NextResponse.json({ error: "unauthorized: no token" }, { status: 401 });
+  }
+  if (!authorised(token)) {
+    // The message says WHICH values were compared: "unauthorized" alone is how a
+    // working token gets replaced by guesswork (the app's own history, twice).
+    return NextResponse.json(
+      { error: "unauthorized: token matches neither WIDGET_TOKEN nor INGEST_TOKEN" },
+      { status: 401 }
+    );
   }
 
   const format = req.nextUrl.searchParams.get("format") ?? "text";

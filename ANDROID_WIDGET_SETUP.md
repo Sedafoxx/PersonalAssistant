@@ -1,5 +1,14 @@
 # Android widget: your todos on the home screen (KWGT, no paid apps)
 
+> **THE NATIVE WIDGET EXISTS NOW (2026-10-06) — try it first.**
+> The Nova Android app declares a real widget ("Nova todos"), so it appears in the picker under **Nova** and
+> needs no KWGT, no formulas and no Pro unlock. Build and install it once: see `nova-android/README.md`.
+>
+> This document stays because it still works, and because it is the honest explanation of the difference:
+> the recipe below appears under **KWGT**, never under **Nova** — a launcher lists widgets that an installed
+> app declares, and the KWGT app is what declares that one. That is why a "Nova" entry was missing from the
+> picker even though the todo endpoint had been live for weeks.
+
 Turns your PersonalAssistant open todos into a live home-screen widget using
 **KWGT** (free) + a small read-only endpoint in the app. No Tasker, no
 subscription, no extra servers.

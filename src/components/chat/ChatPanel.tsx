@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { MessageBubble, type Message, type Choices } from "./MessageBubble";
 import { useVoiceInput } from "@/lib/useVoiceInput";
 import { BRIEF_DAY_KEY, shouldShowBrief, turnDay } from "@/lib/brief-day";
 import { logicalDay } from "@/lib/dates";
+import { dayDividerLabels } from "@/lib/chat-days";
 
 const CHOICES_MARKER = "[[CHOICES]]";
 
@@ -220,7 +221,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           : [];
         const restored: Message[] = rows
           .filter((r) => r.role === "user" || r.role === "assistant")
-          .map((r) => ({ role: r.role as "user" | "assistant", content: r.content }));
+          // `at` rides along so the day dividers can group the thread: it is the server's timestamp for a
+          // stored turn, and absent for one he sends from this screen (which inherits the previous turn's day).
+          .map((r) => ({ role: r.role as "user" | "assistant", content: r.content, at: r.created_at }));
         setMessages(restored.length > 0 ? restored : [WELCOME]);
         // The NEWEST turn says which day this thread last belonged to, and that is what decides the brief.
         // Fire-and-forget: the chat renders immediately either way, and a failure simply shows no bubble.
@@ -292,6 +295,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       cancelled = true;
     };
   }, [loadConversations, openConversation]);
+
+  // WHERE THE DAYS BREAK (2026-10-06), his ask: "when a new day starts, could you insert a little date
+  // separator like in whats app in the chat?" Now that the thread never ends, this label is the only thing
+  // that separates "yesterday" from "an hour ago". Recomputed when the thread changes, never per render.
+  const dayLabels = useMemo(() => dayDividerLabels(messages), [messages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -512,6 +520,17 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         )}
         {messages.map((m, i) => (
           <div key={i}>
+            {/* THE DAY DIVIDER: one quiet centred label the first time the day changes, and nothing on every
+                other message. Same reasoning as WhatsApp's — it is orientation, not content. */}
+            {dayLabels[i] && (
+              <div className="flex items-center gap-2 my-3">
+                <div className="flex-1 h-px bg-dg-ink" />
+                <span className="text-[10px] uppercase tracking-wide text-dg-bevel">
+                  {dayLabels[i]}
+                </span>
+                <div className="flex-1 h-px bg-dg-ink" />
+              </div>
+            )}
             <MessageBubble message={m} />
             {m.choices && !m.answered && (
               <div className="ml-9 mb-3 -mt-1 flex flex-wrap gap-2">

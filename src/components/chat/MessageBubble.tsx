@@ -10,6 +10,12 @@ export interface Message {
   content: string;
   choices?: Choices;
   answered?: boolean;
+  /**
+   * When the turn happened, ISO. Absent for a turn sent from this screen in this session (the server stamps
+   * it, the bubble does not need to know) — and in that case the day dividers treat it as belonging to the
+   * day of the turn before it, which is what it is. See lib/chat-days.ts.
+   */
+  at?: string;
 }
 
 export function MessageBubble({ message }: { message: Message }) {
