@@ -1,5 +1,10 @@
 import { createServiceClient } from "./supabase";
 import { getOrCreateTopic, upsertFact, type FactKind, type MemoryFact } from "./memory";
+import { registerIdentity } from "./register-identity";
+
+// Re-exported so every existing caller keeps working, while the rule itself lives in a module that can be
+// imported — and pinned by a test — without a database client.
+export { registerIdentity };
 
 // ── REGISTERS ────────────────────────────────────────────────────────────────
 //
@@ -258,6 +263,17 @@ const REGISTER_COLS = "id,key,value,kind,updated_at,status,topic_id";
 //   * A RENAME MUST NOT CREATE A SECOND HOME. Renaming onto a key that already has a live register would
 //     give one thing two current values, which is the failure the whole register idea exists to prevent.
 
+/** One candidate for "which register did you mean", carrying the KEY he cannot otherwise obtain. */
+export interface RegisterCandidate {
+  key: string;
+  label: string;
+  items: number;
+}
+
+function toCandidate(r: Register): RegisterCandidate {
+  return { key: r.key, label: r.label, items: r.items.length };
+}
+
 /**
  * The live registers whose key or label matches what he said.
  *
@@ -266,16 +282,42 @@ const REGISTER_COLS = "id,key,value,kind,updated_at,status,topic_id";
  * 2026-10-05: "Testregister" matches four rows, and "which one?" is the honest answer).
  */
 export async function findRegisters(term: string): Promise<Register[]> {
-  const needle = normaliseItem(term);
+  const needle = registerIdentity(term);
   if (!needle) return [];
   const live = await getRegisters();
   const direct = live.filter(
-    (r) => normaliseItem(r.key) === needle || normaliseItem(r.label) === needle
+    (r) => registerIdentity(r.key) === needle || registerIdentity(r.label) === needle
   );
   if (direct.length) return direct;
   return live.filter(
-    (r) => normaliseItem(r.key).includes(needle) || normaliseItem(r.label).includes(needle)
+    (r) => registerIdentity(r.key).includes(needle) || registerIdentity(r.label).includes(needle)
   );
+}
+
+/**
+ * Which register a KEY belongs to, and what else looks like it.
+ *
+ * Used by the WRITE path, which is where the duplicates came from: before creating a register the key is
+ * resolved through the identity, so a different spelling of an existing name edits that register instead of
+ * making a second one. `similar` is the softer case — a name that merely RESEMBLES a live one
+ * ("test-vorratsschrank" beside "vorratsschrank"), which is created but reported, because his note asks for a
+ * warning rather than a wall: "soll gewarnt werden".
+ */
+async function resolveRegisterKey(
+  term: string
+): Promise<{ register: Register | null; similar: Register[]; live: Register[] }> {
+  const needle = registerIdentity(term);
+  const live = await getRegisters();
+  const mine =
+    live.find(
+      (r) => registerIdentity(r.key) === needle || registerIdentity(r.label) === needle
+    ) ?? null;
+  if (mine) return { register: mine, similar: [], live };
+  const similar = live.filter((r) => {
+    const id = registerIdentity(r.key);
+    return id.length > 2 && needle.length > 2 && (id.includes(needle) || needle.includes(id));
+  });
+  return { register: null, similar, live };
 }
 
 export interface RegisterAdminResult {
@@ -284,6 +326,15 @@ export interface RegisterAdminResult {
   /** How many stored rows this touched (a register normally has one live row plus superseded history). */
   rows: number;
   note: string;
+  /**
+   * WHICH REGISTERS COULD HAVE BEEN MEANT, with their real keys (2026-10-06, his note: "retire_register soll
+   * die Register auflisten und mir ihre echten Keys zurückgeben, wenn der übergebene Name nicht eindeutig
+   * oder nicht auffindbar ist — statt zu scheitern. Ich habe sonst keine Möglichkeit, an den Key zu kommen.").
+   *
+   * Populated exactly when the call did NOT resolve to one register: nothing matched (then this is every live
+   * register, so she can retry with a real key), or several did (then it is those). Empty on success.
+   */
+  candidates?: RegisterCandidate[];
 }
 
 /**
@@ -305,14 +356,26 @@ export async function retireRegister(term: string, reason: string): Promise<Regi
   }
   const matches = await findRegisters(term);
   if (!matches.length) {
-    return { changed: false, key: null, rows: 0, note: `no live register matches "${term}"` };
+    // NOT A DEAD END. Every live register comes back with its key, because a name she cannot resolve is
+    // otherwise a name she can never resolve — that is the wall his note describes.
+    const all = await getRegisters();
+    return {
+      changed: false,
+      key: null,
+      rows: 0,
+      note:
+        `nothing matches "${term}" — here is what exists, with the key to say back: ` +
+        (all.length ? all.map((r) => `"${r.key}"`).join(", ") : "(no live registers at all)"),
+      candidates: all.map(toCandidate),
+    };
   }
   if (matches.length > 1) {
     return {
       changed: false,
       key: null,
       rows: 0,
-      note: `more than one register matches "${term}": ${matches.map((m) => m.label).join(", ")} — say which`,
+      note: `more than one register matches "${term}": ${matches.map((m) => m.key).join(", ")} — say which`,
+      candidates: matches.map(toCandidate),
     };
   }
 
@@ -354,14 +417,24 @@ export async function renameRegister(term: string, newKey: string): Promise<Regi
   }
   const matches = await findRegisters(term);
   if (!matches.length) {
-    return { changed: false, key: null, rows: 0, note: `no live register matches "${term}"` };
+    const all = await getRegisters();
+    return {
+      changed: false,
+      key: null,
+      rows: 0,
+      note:
+        `nothing matches "${term}" — here is what exists, with the key to say back: ` +
+        (all.length ? all.map((r) => `"${r.key}"`).join(", ") : "(no live registers at all)"),
+      candidates: all.map(toCandidate),
+    };
   }
   if (matches.length > 1) {
     return {
       changed: false,
       key: null,
       rows: 0,
-      note: `more than one register matches "${term}": ${matches.map((m) => m.label).join(", ")} — say which`,
+      note: `more than one register matches "${term}": ${matches.map((m) => m.key).join(", ")} — say which`,
+      candidates: matches.map(toCandidate),
     };
   }
   const from = matches[0];
@@ -442,6 +515,14 @@ export interface UpdateRegisterResult {
   edit: RegisterEditResult;
   previous: string[];
   created: boolean;
+  /**
+   * Set when a NEW register was created whose name resembles a live one (his note, 2026-10-06: "Beim Anlegen
+   * eines Registers mit einem Namen, der einem bestehenden ähnelt … soll gewarnt werden. Vier Register mit
+   * demselben Inhalt in derselben Woche waren offensichtlich versehentlich").
+   *
+   * A warning, not a refusal: a second register is usually legitimate — four in a week is not.
+   */
+  warning?: string;
 }
 
 /**
@@ -455,7 +536,13 @@ export async function updateRegister(
   const cleanKey = key.trim().slice(0, 200);
   if (!cleanKey) throw new Error("a register needs a key (e.g. kuehlschrank)");
 
-  const existing = await getRegister(cleanKey);
+  // THE SPELLING MUST NOT CREATE A SECOND HOME (2026-10-06). getRegister matches key_norm, i.e. the
+  // lower-cased key, so "kuehlschrank" did NOT find a register stored as "Kühlschrank" and the write went
+  // ahead and made a duplicate — that is where the four registers with the same content came from. The key is
+  // therefore resolved through the identity first, and only a name that is genuinely new gets a new home.
+  const resolved = await resolveRegisterKey(cleanKey);
+  const effectiveKey = resolved.register?.key ?? cleanKey;
+  const existing = resolved.register;
   const previous = existing?.items ?? [];
   const applied = applyRegisterEdit(previous, edit);
 
@@ -466,11 +553,11 @@ export async function updateRegister(
     throw new Error(`nothing to store: the register "${cleanKey}" would be empty`);
   }
 
-  const topic = topicFor(cleanKey);
+  const topic = topicFor(effectiveKey);
   await getOrCreateTopic(topic);
   await upsertFact({
     topic,
-    key: cleanKey,
+    key: effectiveKey,
     value: renderRegisterValue(applied.items),
     kind: REGISTER_KIND,
     source: "register",
@@ -480,9 +567,21 @@ export async function updateRegister(
     skipEmbedding: true,
   });
 
-  const readBack = await getRegister(cleanKey);
-  if (!readBack) throw new Error(`the register "${cleanKey}" was written but cannot be read back`);
-  return { register: readBack, edit: applied, previous, created: !existing };
+  const readBack = await getRegister(effectiveKey);
+  if (!readBack) throw new Error(`the register "${effectiveKey}" was written but cannot be read back`);
+  return {
+    register: readBack,
+    edit: applied,
+    previous,
+    created: !existing,
+    // A NAME THAT ONLY RESEMBLES AN EXISTING ONE IS REPORTED, not blocked: his note asks to be warned
+    // ("soll gewarnt werden"), because a new register is usually legitimate — four of them in a week were not.
+    warning: resolved.similar.length
+      ? `this is a NEW register, and it resembles ${resolved.similar
+          .map((r) => `"${r.key}"`)
+          .join(", ")} — if it was meant to be that one, retire this and edit the other`
+      : undefined,
+  };
 }
 
 // ── what the assistant sees ──────────────────────────────────────────────────

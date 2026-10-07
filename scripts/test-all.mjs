@@ -39,6 +39,7 @@ const TESTS = [
   { file: "bluesky-accounts-test.ts", tier: "cheap", what: "bluesky by named account: only the account's own posts, real permalinks, capped picks" },
   { file: "brief-day-test.ts", tier: "cheap", what: "the daily brief after the New-chat button: once per day, never twice, still shows" },
   { file: "chat-days-test.ts", tier: "cheap", what: "the chat's date separators: once per day change, never mid-session, 04:00 boundary" },
+  { file: "register-identity-test.ts", tier: "cheap", what: "one register, one identity: Kühlschrank and kuehlschrank are the same name" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
   { file: "memory-retrieval-test.ts", tier: "cheap", what: "retrieval: floor, per-topic cap, stale labelling" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },

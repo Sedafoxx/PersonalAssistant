@@ -2811,12 +2811,29 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       });
     }
 
+    // `verified` USED TO BE HARD-CODED `true` HERE, which made it a word rather than a fact: the call could
+    // fail and the result still claimed verification. It now mirrors the RE-READ that retireRegister and
+    // renameRegister perform — `changed` IS that answer, so verified === changed, and when it is false the
+    // result carries a `rule` line saying in as many words that this must not be described as done.
+    //
+    // WHY, from his own note (2026-10-06): "aufgeräumt wurde zweimal behauptet, ohne dass es passiert ist.
+    // Das ist die schlimmste Art Fehler, weil sie wie Erfolg aussieht." And: "Der Log ist da, nur gelesen
+    // wird er nicht."
     case "rename_register": {
       const term = (input.register as string | undefined)?.trim();
       const to = (input.to as string | undefined)?.trim();
       if (!term || !to) return "Which register, and what should it be called?";
       const result = await renameRegister(term, to);
-      return JSON.stringify({ success: result.changed, verified: true, ...result });
+      return JSON.stringify({
+        ok: result.changed,
+        verified: result.changed,
+        key: result.key,
+        candidates: result.candidates ?? [],
+        note: result.note,
+        rule: result.changed
+          ? "done — the row was read back, you may say it is renamed"
+          : "NOT done — do not say it was renamed. Say what failed, and if candidates are listed ask which one",
+      });
     }
 
     case "retire_register": {
@@ -2824,7 +2841,16 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       const reason = (input.reason as string | undefined) ?? "";
       if (!term) return "Which register should stop being current?";
       const result = await retireRegister(term, reason);
-      return JSON.stringify({ success: result.changed, verified: true, ...result });
+      return JSON.stringify({
+        ok: result.changed,
+        verified: result.changed,
+        key: result.key,
+        candidates: result.candidates ?? [],
+        note: result.note,
+        rule: result.changed
+          ? "done — the row was read back and is no longer current, you may say so"
+          : "NOT done — do not say it was cleaned up. Say what failed, and if candidates are listed ask which one",
+      });
     }
 
     case "merge_memory_slots": {
