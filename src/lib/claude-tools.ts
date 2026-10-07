@@ -23,6 +23,7 @@ import {
   type EvidenceSource,
 } from "./goals";
 import { getHabitSummaries, habitLine, recordEvidence, syncHabitProgress } from "./habits";
+import { kindHasStreak, kindHasTree } from "./goal-kind";
 import {
   addOrMoveDayTask,
   writePlan,
@@ -736,9 +737,9 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
           kind: {
             type: "string",
-            enum: ["tree", "habit"],
+            enum: ["tree", "habit", "both"],
             description:
-              "Use 'habit' for something done repeatedly where the number that matters is a STREAK (morning exercise, reading, evening reflection) and 'tree' for a goal with ordered milestones. A habit's progress is derived from its evidence, so its counter can never sit dead at 0. ASK the user which one it is when it is not obvious.",
+              "Use 'tree' for a goal with ordered milestones, 'habit' for something done repeatedly where the number that matters is a STREAK (morning exercise, reading, evening reflection), and 'both' when it is BOTH at once — a milestone path that is also a daily streak (the user's own words: 'a counter and milestones in one goal'). A streak's progress is derived from its evidence, so its counter can never sit dead at 0. ASK the user which one it is when it is not obvious.",
           },
           habit_checklist: {
             type: "string",
@@ -806,11 +807,12 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           status: { type: "string", enum: ["active", "done", "archived"] },
           kind: {
             type: "string",
-            enum: ["tree", "habit"],
+            enum: ["tree", "habit", "both"],
             description:
               "tree = the number comes from milestones; habit = the number is a STREAK counted from evidence, " +
-              "one per day, and milestones are ignored. Use 'habit' when the user wants a daily streak or a " +
-              "counter instead of a milestone tree — this is the field that converts an existing goal.",
+              "one per day, and milestones are ignored; both = a milestone path whose number comes from the " +
+              "milestones AND a daily streak counted beside it. Use 'both' when the user wants counter AND " +
+              "milestones in one goal. This is the field that converts an existing goal.",
           },
           habit_sources: {
             type: "array",
@@ -1842,11 +1844,11 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       // A habit's number is a streak, not a progress bar. Whatever the model decides to suggest
       // is read off this, so it needs the streak and where the evidence comes from — a bare
       // integer is what made a kept habit look dead.
-      const habitIds = goals.filter((g) => g.kind === "habit").map((g) => g.id);
+      const habitIds = goals.filter((g) => kindHasStreak(g.kind)).map((g) => g.id);
       const habitSummaries = await getHabitSummaries(habitIds).catch(() => new Map());
       return JSON.stringify({
         goals: goals.map((g) => {
-          if (g.kind !== "habit") return g;
+          if (!kindHasStreak(g.kind)) return g;
           const summary = habitSummaries.get(g.id);
           return {
             ...g,
@@ -1901,10 +1903,15 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       const goal = await updateGoal(id, rest);
 
       // A conversion changes what the number MEANS, so recompute it in its new terms before
-      // reporting: a habit's progress is a streak derived from its evidence ledger.
-      if (goal.kind === "habit") {
+      // reporting: a streak's progress is derived from its evidence ledger, and a tree's (or 'both') from
+      // its milestones. Converting to 'both' therefore re-derives BOTH numbers, each in its own terms.
+      if (kindHasStreak(goal.kind)) {
         const { syncHabitProgress } = await import("./habits");
         await syncHabitProgress(goal.id).catch(() => undefined);
+      }
+      if (kindHasTree(goal.kind)) {
+        const { syncGoalProgress } = await import("./milestones");
+        await syncGoalProgress(goal.id).catch(() => undefined);
       }
 
       // Read back rather than trusting the write: supabase-js silently ignores a column it does
@@ -1924,11 +1931,21 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         .map(([k]) => k);
 
       let habit: unknown = null;
-      if (after.kind === "habit") {
+      if (kindHasStreak(after.kind)) {
         const summaries = await getHabitSummaries([after.id]).catch(() => new Map());
         const summary = summaries.get(after.id);
         if (summary) habit = { streak: summary.streak, line: habitLine(summary) };
       }
+
+      const kindNote =
+        after.kind === "habit"
+          ? "This goal is now a HABIT: its number is a streak counted from evidence, not from " +
+            "milestones or a progress field. Any milestones it still carries are ignored — say so " +
+            "if the user expects them gone, but you cannot delete a milestone with this tool."
+          : after.kind === "both"
+            ? "This goal is now BOTH: its number is the MILESTONE tree (add and tick milestones as usual), " +
+              "and a STREAK is counted beside it from evidence — two numbers, not one. Report both."
+            : "";
 
       return JSON.stringify({
         success: mismatched.length === 0,
@@ -1937,14 +1954,7 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
           : {}),
         goal: after,
         ...(habit ? { habit } : {}),
-        ...(after.kind === "habit"
-          ? {
-              note:
-                "This goal is now a HABIT: its number is a streak counted from evidence, not from " +
-                "milestones or a progress field. Any milestones it still carries are ignored — say so " +
-                "if the user expects them gone, but you cannot delete a milestone with this tool.",
-            }
-          : {}),
+        ...(kindNote ? { note: kindNote } : {}),
       });
     }
 
@@ -2471,10 +2481,10 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
           error: `No goal matching "${goalTitle}". Call list_goals to see the real titles.`,
         });
       }
-      if (match.kind !== "habit") {
+      if (!kindHasStreak(match.kind)) {
         return JSON.stringify({
           success: false,
-          error: `"${match.title}" is not a streak (kind=${match.kind}) — a tree goal's number comes from its milestones. Convert it with update_goal first if the user wants a streak.`,
+          error: `"${match.title}" keeps no streak (kind=${match.kind}) — a tree goal's number comes from its milestones. Convert it with update_goal (kind='habit' or 'both') first if the user wants a streak.`,
         });
       }
       const day = (input.day as string | undefined)?.trim() || localDay();
@@ -2525,7 +2535,7 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         getGoals("active").catch(() => []),
         getDay().catch(() => null),
       ]);
-      const habits = activeGoals.filter((g) => g.kind === "habit");
+      const habits = activeGoals.filter((g) => kindHasStreak(g.kind));
       const summaries = habits.length
         ? await getHabitSummaries(habits.map((g) => g.id)).catch(() => null)
         : null;

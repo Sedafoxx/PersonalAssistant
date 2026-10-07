@@ -55,6 +55,7 @@
     "brief:day:test": "node --import tsx scripts/brief-day-test.ts",
     "chat:days:test": "node --import tsx scripts/chat-days-test.ts",
     "register:identity:test": "node --import tsx scripts/register-identity-test.ts",
+    "goal:kind:test": "node --import tsx scripts/goal-kind-test.ts",
     "pixel": "node scripts/pixelize.mjs",
     "pixel:apply": "node scripts/pixelize.mjs --apply",
     "rewards:test": "node --env-file=.env.local --import tsx scripts/rewards-test.ts",

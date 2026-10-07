@@ -1,6 +1,7 @@
 import { createServiceClient } from "./supabase";
 import { createItem, updateItem, type Item } from "./db";
 import { getGoals } from "./goals";
+import { kindHasStreak } from "./goal-kind";
 import { dueDay, logicalDay } from "./dates";
 
 // Day-window logic for the "Today" view. Deliberately self-contained: it owns
@@ -643,7 +644,8 @@ export async function ensureHabitTodos(day: string): Promise<{ created: number; 
       rows.filter((r) => r.status === "archived").map((r) => titleKey(r.title))
     );
 
-    const habits = (await getGoals("active")).filter((g) => g.kind === "habit");
+    // A 'both' goal keeps a daily streak too, so it needs its todo for the day just like a habit.
+    const habits = (await getGoals("active")).filter((g) => kindHasStreak(g.kind));
     for (const [index, habit] of habits.entries()) {
       // A streak's todo follows the STREAK'S CURRENT NAME, renamed in place.
       //

@@ -110,7 +110,8 @@ export async function upsertReflection(
     const { data: habitGoals } = await db
       .from("goals")
       .select("id,habit_sources,habit_checklist")
-      .eq("kind", "habit")
+      // kind='both' keeps a streak too (his "Punkt 2"), so the reflection must credit it as well.
+      .in("kind", ["habit", "both"])
       .eq("status", "active");
     const habits = (habitGoals ?? []) as {
       id: string;

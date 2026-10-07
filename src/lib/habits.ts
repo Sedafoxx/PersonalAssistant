@@ -1,5 +1,6 @@
 import { createServiceClient } from "./supabase";
 import { logicalDay } from "./dates";
+import { kindHasStreak } from "./goal-kind";
 
 // HABITS: a goal you do repeatedly, where the number that matters is a STREAK, not a
 // milestone tree. Backed by an evidence LEDGER rather than a counter.
@@ -215,9 +216,14 @@ export async function removeEvidence(input: {
 }
 
 /**
- * A habit's `progress` is DERIVED — the number of COUNTING days — exactly like a
- * milestone-backed goal's progress is derived from its milestones. Counting it instead is how
- * the old design ended up with a counter that could not move.
+ * A habit's `progress` is DERIVED — the number of COUNTING days — exactly like a milestone-backed
+ * goal's progress is derived from its milestones. Counting it instead is how the old design ended up
+ * with a counter that could not move.
+ *
+ * A `both` goal (his "Punkt 2") keeps BOTH numbers: its `progress` belongs to the milestone TREE, and
+ * its streak is this count, which is READ and never written here. Writing it would make the tree number
+ * and the streak fight over one column — the exact class of drift the ledger exists to prevent — so
+ * only a plain `habit` owns `progress`. In every case the number of counting days is returned.
  */
 export async function syncHabitProgress(goalId: string): Promise<number | null> {
   const db = createServiceClient();
@@ -227,17 +233,19 @@ export async function syncHabitProgress(goalId: string): Promise<number | null> 
     .eq("id", goalId)
     .maybeSingle();
   const g = goal as { kind?: string; habit_target?: number | null } | null;
-  if (g?.kind !== "habit") return null;
+  if (!kindHasStreak(g?.kind)) return null;
 
   const { data, error } = await db.from("goal_evidence").select("day,amount").eq("goal_id", goalId);
   if (error) throw new Error(error.message);
   const days = countingDays((data ?? []) as { day: string; amount: number }[], g?.habit_target ?? null);
 
-  const { error: upErr } = await db
-    .from("goals")
-    .update({ progress: days.length, updated_at: new Date().toISOString() })
-    .eq("id", goalId);
-  if (upErr) throw new Error(upErr.message);
+  if (g?.kind === "habit") {
+    const { error: upErr } = await db
+      .from("goals")
+      .update({ progress: days.length, updated_at: new Date().toISOString() })
+      .eq("id", goalId);
+    if (upErr) throw new Error(upErr.message);
+  }
   return days.length;
 }
 

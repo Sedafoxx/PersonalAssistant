@@ -32,6 +32,7 @@ import { listLoops, staleLoops, type OpenLoop } from "./loops";
 import { listCommitments } from "./commitments";
 import { getBacklog, formatBacklogForContext } from "./backlog";
 import { getHabitSummaries, habitLine } from "./habits";
+import { kindHasStreak, kindHasTree } from "./goal-kind";
 import { registersForContext } from "./registers";
 
 // --- types ------------------------------------------------------------------
@@ -206,20 +207,25 @@ export async function buildAssistantContext(
   if (registers) parts.push(registers);
 
   if (goals.length) {
-    // Habits carry a STREAK, not a milestone tree. The model reasons about progress, so it gets
-    // the number a habit actually has — derived from the evidence ledger — instead of the
-    // counted progress that used to sit at 0 forever when a habit's proof lived elsewhere.
-    const habitIds = goals.filter((g) => g.kind === "habit").map((g) => g.id);
+    // A streak carries a STREAK number, not a milestone tree. The model reasons about progress, so it
+    // gets the number a streak actually has — derived from the evidence ledger — instead of the counted
+    // progress that used to sit at 0 forever when a streak's proof lived elsewhere. A `both` goal (his
+    // "Punkt 2") has TWO numbers, so it is shown with both: the milestone progress AND the streak.
+    const habitIds = goals.filter((g) => kindHasStreak(g.kind)).map((g) => g.id);
     const habitSummaries = await getHabitSummaries(habitIds).catch(() => new Map());
     parts.push(
       `## Active goals\n` +
         goals
           .map((g) => {
-            const summary = g.kind === "habit" ? habitSummaries.get(g.id) : null;
+            const summary = kindHasStreak(g.kind) ? habitSummaries.get(g.id) : null;
+            const tree = `${g.progress}${g.target ? `/${g.target}` : ""}`;
             const metric = summary
-              ? `[${habitLine(summary)}]`
-              : `[${g.progress}${g.target ? `/${g.target}` : ""}]`;
-            const kind = g.kind === "habit" ? " {habit}" : "";
+              ? g.kind === "both"
+                ? `[${habitLine(summary)} · milestones ${tree}]`
+                : `[${habitLine(summary)}]`
+              : `[${tree}]`;
+            const kind =
+              g.kind === "both" ? " {habit + milestones}" : g.kind === "habit" ? " {habit}" : "";
             const cadence = g.cadence ? ` (${g.cadence})` : "";
             return `- ${g.title}${g.description ? ` — ${g.description}` : ""} ${metric}${cadence}${kind}`;
           })
@@ -1097,7 +1103,7 @@ export async function planDay(day = localDay()): Promise<DayPlan> {
   // total — the same integer-instead-of-a-streak confusion that made a kept habit look dead in
   // list_goals. It also needs to know whether today is already proven, so it does not schedule a
   // second time what the reflection already counted.
-  const habitIds = goals.filter((g) => g.kind === "habit").map((g) => g.id);
+  const habitIds = goals.filter((g) => kindHasStreak(g.kind)).map((g) => g.id);
   const habitSummaries = habitIds.length
     ? await getHabitSummaries(habitIds).catch(() => null)
     : null;
@@ -1114,12 +1120,16 @@ export async function planDay(day = localDay()): Promise<DayPlan> {
     parts.push(
       `## Active goals\n${goals
         .map((g) => {
-          if (g.kind !== "habit")
+          if (!kindHasStreak(g.kind))
             return `- ${g.title} [progress ${g.progress}${g.target ? `/${g.target}` : ""}]`;
           const s = habitSummaries?.get(g.id);
-          return `- ${g.title} [STREAK ${s?.streak ?? 0} day(s)${
+          const streak = `STREAK ${s?.streak ?? 0} day(s)${
             s?.lastDay === day ? ", already kept today" : ""
-          }]`;
+          }`;
+          // A `both` goal walks its milestone tree AND keeps the streak — show both, not one.
+          return kindHasTree(g.kind)
+            ? `- ${g.title} [${streak} · milestones ${g.progress}${g.target ? `/${g.target}` : ""}]`
+            : `- ${g.title} [${streak}]`;
         })
         .join("\n")}`
     );

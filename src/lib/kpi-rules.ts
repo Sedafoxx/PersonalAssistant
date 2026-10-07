@@ -201,7 +201,11 @@ export function dayOffset(day: string, delta: number): string {
  */
 export function isGeneratedHabitTodo(title: string, goals: { title: string; kind: string }[]): boolean {
   const t = (title ?? "").trim().toLowerCase();
-  return goals.some((g) => g.kind === "habit" && g.title.trim().toLowerCase() === t);
+  // kind='both' keeps a streak too, so its generated todo is still a generated todo. Inlined rather
+  // than imported, because this module is deliberately import-free (see the header; lib/goal-kind.ts).
+  return goals.some(
+    (g) => (g.kind === "habit" || g.kind === "both") && g.title.trim().toLowerCase() === t
+  );
 }
 
 function stateFor(days7: number, days28: number, defined: boolean): DimensionState {

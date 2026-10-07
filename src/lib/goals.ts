@@ -1,16 +1,18 @@
 import { createServiceClient } from "./supabase";
+import { kindHasStreak, kindHasTree, type GoalKind } from "./goal-kind";
 
 export type GoalStatus = "active" | "done" | "archived";
 
 /**
  * `tree` — progress comes from milestones (a real ordered path).
  * `habit` — progress is DERIVED from the evidence ledger: how many distinct days it happened.
+ * `both` — a milestone tree that ALSO keeps a streak (his "Zähler und Meilenstein in einem Ziel").
  *
- * Not a cosmetic difference: it decides which reader owns `progress`, and a habit whose number
- * is counted by the journal instead sits at 0 forever — which is exactly what the archived
- * evening-reflection goal did. See lib/habits.ts.
+ * The distinction decides which reader OWNS `progress`: a milestone tree (tree/both) or the ledger
+ * (habit). A habit whose number is counted by the journal instead sits at 0 forever — which is exactly
+ * what the archived evening-reflection goal did. See lib/habits.ts and lib/goal-kind.ts.
  */
-export type GoalKind = "tree" | "habit";
+export type { GoalKind } from "./goal-kind";
 
 export type EvidenceSource =
   | "task"
@@ -119,41 +121,41 @@ export async function deleteGoal(id: string): Promise<void> {
 
 // Bump progress by `by` (default 1), auto-complete when target reached.
 //
-// Milestone-backed goals are DERIVED: their progress/target come from the
-// goal_milestones table (see syncGoalProgress in milestones.ts), so a journal
-// mention must NOT also bump them. goals.ts and milestones.ts would form an
-// import cycle if imported both ways at module scope (milestones.ts imports
-// from goals.ts), so the shared check is pulled in lazily inside the function
-// body via a dynamic import — it also keeps this path from loading the
-// milestones module at all when the goal turns out to be milestone-backed.
-export async function incrementGoalProgress(
-  id: string,
-  by = 1
-): Promise<Goal> {
+// The journal is only ONE possible owner of `progress`, and the weakest: a milestone tree and a habit
+// each DERIVE their number elsewhere, so a journal mention must not also move it (that is how one day
+// gets counted twice). Which reader owns `progress`:
+//   habit          → the evidence ledger (lib/habits.ts). A plain streak owns `progress` itself.
+//   tree / both    → the milestone table (syncGoalProgress in milestones.ts). `both` keeps its TREE
+//                    number here, while its STREAK is read separately from the ledger (his "Punkt 2").
+//   tree, no milestones yet → falls through to the plain counter below.
+//
+// goals.ts and milestones.ts would form an import cycle if both imported each other at module scope
+// (milestones.ts imports from goals.ts), so the milestone check is pulled in lazily inside the body.
+export async function incrementGoalProgress(id: string, by = 1): Promise<Goal> {
   const db = createServiceClient();
   const { data: cur, error: e1 } = await db
     .from("goals")
-    .select("progress,target,status")
+    .select("progress,target,status,kind")
     .eq("id", id)
     .maybeSingle();
   if (e1) throw new Error(e1.message);
   if (!cur) throw new Error(`No goal found with id "${id}"`);
 
-  // Function-scope import avoids a module-level cycle with milestones.ts.
-  const { goalHasMilestones } = await import("./milestones");
-  if (await goalHasMilestones(id)) {
-    // Derived goal → the journal-driven bump is a no-op; return unchanged.
-    return (await getGoalById(id)) as Goal;
-  }
+  const kind = (cur as { kind?: string }).kind ?? "tree";
 
-  // A habit's progress is derived from its evidence ledger, so a journal mention must not
-  // also count it — otherwise one day could be counted twice (once as evidence, once here),
-  // which is precisely the class of drift the ledger exists to prevent.
-  const { data: kindRow } = await db.from("goals").select("kind").eq("id", id).maybeSingle();
-  if ((kindRow as { kind?: string } | null)?.kind === "habit") {
+  // A streak that is NOT a tree owns its number itself: derive it from the ledger, never bump it here.
+  if (kindHasStreak(kind) && !kindHasTree(kind)) {
     const { syncHabitProgress } = await import("./habits");
     await syncHabitProgress(id).catch(() => undefined);
     return (await getGoalById(id)) as Goal;
+  }
+
+  // A milestone tree owns the number — that now includes kind='both'.
+  if (kindHasTree(kind)) {
+    const { goalHasMilestones } = await import("./milestones");
+    if (kind === "both" || (await goalHasMilestones(id))) {
+      return (await getGoalById(id)) as Goal;
+    }
   }
 
   const progress = (cur.progress ?? 0) + by;

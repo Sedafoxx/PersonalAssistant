@@ -22,7 +22,8 @@ import {
   daysInWindow,
   shiftDay,
 } from "../src/lib/habits";
-import { createGoal, updateGoal, getGoals, deleteGoal } from "../src/lib/goals";
+import { createGoal, updateGoal, getGoals, deleteGoal, incrementGoalProgress } from "../src/lib/goals";
+import { createMilestone, toggleMilestone, getMilestones } from "../src/lib/milestones";
 import { upsertReflection } from "../src/lib/reflection";
 import { logicalDay } from "../src/lib/dates";
 import { ensureHabitTodos } from "../src/lib/day";
@@ -384,7 +385,7 @@ async function main(): Promise<void> {
   check("the update_goal tool exists", schemaStart !== -1);
   check(
     "update_goal can express a habit conversion (kind)",
-    /kind: \{/.test(updateSchema) && /enum: \["tree", "habit"\]/.test(updateSchema),
+    /kind: \{/.test(updateSchema) && /enum: \["tree", "habit", "both"\]/.test(updateSchema),
     "kind is missing from the tool schema — a conversion is impossible to ask for"
   );
   check(
@@ -424,6 +425,52 @@ async function main(): Promise<void> {
     toolsSrc.includes("planned_for: {") && toolsSrc.includes("goal_id: {"),
     "planned_for/goal_id are missing from the update_item schema"
   );
+
+  // --- 8. ONE GOAL WITH BOTH A TREE AND A STREAK (his "Punkt 2") ------------
+  //
+  // The third kind 'both': the MILESTONE tree owns `progress`, and a STREAK is counted beside it from
+  // the ledger. The one thing that must never happen is the two numbers writing over each other in the
+  // single `progress` column — so every check below is really about which reader owns that column.
+  const both = await createGoal({ title: `${marker} both`, kind: "both" });
+  await createMilestone({ goal_id: both.id, title: `${marker} step 1` });
+  await createMilestone({ goal_id: both.id, title: `${marker} step 2` });
+  const afterMs = (await getGoals("active")).find((g) => g.id === both.id);
+  check(
+    "8a. a 'both' goal's progress comes from its MILESTONES (the tree owns the number)",
+    afterMs?.progress === 0 && afterMs?.target === 2,
+    `progress=${afterMs?.progress}, target=${afterMs?.target}`
+  );
+
+  await recordEvidence({ goalId: both.id, source: "manual", sourceRef: `${marker}-e1`, day: today });
+  await recordEvidence({ goalId: both.id, source: "manual", sourceRef: `${marker}-e2`, day: y });
+  const afterEvidence = (await getGoals("active")).find((g) => g.id === both.id);
+  const bothSummary = await getHabitSummary(both.id);
+  check(
+    "8b. the streak is counted BESIDE the tree, never written into `progress`",
+    bothSummary.streak === 2 && afterEvidence?.progress === 0,
+    `streak=${bothSummary.streak}, progress=${afterEvidence?.progress} (must stay 0)`
+  );
+
+  const firstStep = (await getMilestones(both.id))[0];
+  await toggleMilestone(firstStep.id, true);
+  const afterTick = (await getGoals("active")).find((g) => g.id === both.id);
+  const streakAfterTick = (await getHabitSummary(both.id)).streak;
+  check(
+    "8c. ticking a milestone moves the tree number, and the streak is untouched",
+    afterTick?.progress === 1 && streakAfterTick === 2,
+    `progress=${afterTick?.progress}, streak=${streakAfterTick}`
+  );
+
+  // The journal bump must be a no-op for 'both' too — the number belongs to the tree.
+  await incrementGoalProgress(both.id);
+  const afterBump = (await getGoals("active")).find((g) => g.id === both.id);
+  check(
+    "8d. a journal mention does not bump a 'both' goal (the tree owns the number)",
+    afterBump?.progress === 1,
+    `progress=${afterBump?.progress} (must still be 1)`
+  );
+
+  await deleteGoal(both.id);
 
   console.log(`\n${checks - failures}/${checks} checks passed`);
   if (failures > 0) process.exitCode = 1;

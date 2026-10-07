@@ -3,6 +3,7 @@ import { getLifeStats, type LifeStats } from "@/lib/journal";
 import { getReflectionStreak } from "@/lib/reflection";
 import { getGoals, type Goal } from "@/lib/goals";
 import { getHabitSummaries, type HabitSummary } from "@/lib/habits";
+import { kindHasStreak } from "@/lib/goal-kind";
 import {
   getMilestonesByGoal,
   getMilestoneTaskCounts,
@@ -54,7 +55,7 @@ export async function GET() {
     // Habit streaks: derived from the evidence ledger, not from progress or milestones — see
     // lib/habits.ts. One query for all habit goals, and best-effort like every other source, so
     // a missing table can never blank the Stats tab.
-    const habitIds = activeGoals.filter((g) => g.kind === "habit").map((g) => g.id);
+    const habitIds = activeGoals.filter((g) => kindHasStreak(g.kind)).map((g) => g.id);
     const habitSummaries = await getHabitSummaries(habitIds).catch(
       () => new Map<string, HabitSummary>()
     );

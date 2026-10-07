@@ -47,8 +47,8 @@ interface GoalWithMilestones {
   target: number | null;
   progress: number;
   status: string;
-  /** 'habit' goals have no milestone tree — their progress is the number of evidence days. */
-  kind?: "tree" | "habit";
+  /** 'habit' has no milestone tree (progress = evidence days); 'both' has a tree AND a streak. */
+  kind?: "tree" | "habit" | "both";
   created_at: string;
   updated_at: string;
   milestones: Milestone[];
@@ -669,7 +669,11 @@ function GoalCard({
   const [editTitle, setEditTitle] = useState("");
   const [editDate, setEditDate] = useState("");
 
-  const isHabit = goal.kind === "habit";
+  // A 'habit' keeps only a streak; a 'both' goal (his "Punkt 2") keeps a milestone tree AND a streak,
+  // so it shows BOTH the progress bar and the streak line — not one instead of the other.
+  const hasStreak = goal.kind === "habit" || goal.kind === "both";
+  const hasTree = goal.kind !== "habit";
+  const isBoth = goal.kind === "both";
   const total = goal.target && goal.target > 0 ? goal.target : goal.milestones.length;
   const progress = goal.progress ?? 0;
   const pct = total > 0 ? Math.min(100, Math.round((progress / total) * 100)) : 0;
@@ -744,21 +748,25 @@ function GoalCard({
       <div className="flex items-start justify-between gap-2">
         <h4 className="text-sm font-medium text-white leading-snug">
           {goal.title}
-          {isHabit && (
+          {hasStreak && (
             <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/30 text-amber-200">
-              habit
+              {isBoth ? "habit + milestones" : "habit"}
             </span>
           )}
         </h4>
         <span className="text-xs text-dg-bevel tabular-nums flex-shrink-0">
-          {isHabit ? `${habit?.streak ?? 0}d` : `${progress}/${total}`}
+          {isBoth
+            ? `${habit?.streak ?? 0}d · ${progress}/${total}`
+            : hasStreak
+              ? `${habit?.streak ?? 0}d`
+              : `${progress}/${total}`}
         </span>
       </div>
 
-      {/* A habit's number is a STREAK, derived from the evidence ledger — the days it actually
-          happened. A progress bar would imply a finish line, which is the same category error
-          as the dead evening-reflection counter this replaced. */}
-      {isHabit ? (
+      {/* A streak is derived from the evidence ledger — the days it actually happened. A progress bar
+          would imply a finish line, which is the same category error as the dead evening-reflection
+          counter this replaced. A 'both' goal gets the bar TOO: its milestones really do have an end. */}
+      {hasStreak && (
         <p className="mt-2 text-[11px] text-dg-bevel">
           {habit && habit.total > 0
             ? `🔥 ${habit.streak}-day streak · ${habit.last30}/30 days · ${habit.total} total · from ${
@@ -770,7 +778,8 @@ function GoalCard({
               }`
             : "No evidence yet — a done task, the reflection, or its checklist item counts."}
         </p>
-      ) : (
+      )}
+      {hasTree && (
         <div className="mt-2 h-2 bg-dg-panel-hi overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
@@ -785,7 +794,7 @@ function GoalCard({
           which is which, instead of leaving it to be inferred from a missing progress bar. */}
       {goal.milestones.length > 0 && (
         <ul className="mt-3 space-y-1">
-          {isHabit && (
+          {hasStreak && !hasTree && (
             <li className="text-[10px] uppercase tracking-wide text-dg-bevel-dark px-2">
               Steps — they do not move the number above
             </li>
@@ -880,9 +889,10 @@ function GoalCard({
         </ul>
       )}
 
-      {/* No milestone box on a habit: milestones are the tree's business, and a habit with a
-          tree is how the two ways of counting progress got mixed up in the first place. */}
-      {!isHabit && (
+      {/* Milestones belong to a tree. A 'both' goal HAS a tree (that is its "Punkt 2"), so it gets the
+          box; only a plain habit does not, because a habit with a tree is how the two ways of counting
+          progress got mixed up in the first place. */}
+      {hasTree && (
         <div className="mt-3 flex gap-2 items-center">
           <input
             value={input}
