@@ -273,7 +273,39 @@ async function main(): Promise<void> {
     `live=${stillLive === null ? "none" : "STILL LIVE"}, kept rows=${(history ?? []).length}`
   );
 
-  // --- 6. the leak this suite had -------------------------------------------
+  // --- 6. one name, one identity, on the WRITE path (his note, 2026-10-06) ----
+  //
+  // The four duplicate registers came from HERE: the lookup matched key_norm (the LOWER-CASED key), so a
+  // different spelling never found the existing home and the write made a second one. resolveRegisterKey
+  // now resolves the spelling through the identity BEFORE creating anything. And when a name only
+  // RESEMBLES a live one, the new register is created but REPORTED — his note says "soll gewarnt werden",
+  // not "soll verboten werden", because a new register is usually legitimate; four in a week were not.
+  await updateRegister(`${marker}_identity`, { set: ["Tofu Natur"] });
+  const respelled = await updateRegister(`${marker}-Identity`, { add: ["Hummus"] });
+  const { data: identityRows } = await db
+    .from("memory_facts")
+    .select("key")
+    .like("key_norm", `${marker}%identity`)
+    .eq("status", "active");
+  check(
+    "6a. a different spelling EDITS the existing register instead of making a second one",
+    respelled.register.key === `${marker}_identity` &&
+      respelled.created === false &&
+      respelled.register.items.join() === "Tofu Natur,Hummus" &&
+      (identityRows ?? []).length === 1,
+    `key=${respelled.register.key}, created=${respelled.created}, live rows=${(identityRows ?? []).length}`
+  );
+
+  const resembling = await updateRegister(`${marker}_identityextra`, { set: ["Quinoa"] });
+  check(
+    "6b. a resembling NEW name is created AND warned about, naming the register it resembles",
+    resembling.created === true &&
+      typeof resembling.warning === "string" &&
+      resembling.warning.includes(`${marker}_identity`),
+    resembling.warning ?? "(no warning)"
+  );
+
+  // --- 7. the leak this suite had -------------------------------------------
   //
   // EVERYTHING with the marker prefix, not the snapshot of ids read earlier: that snapshot was taken
   // BEFORE section 4 created `${marker}_reg`, so every run left a register behind in his live memory. Four
@@ -291,7 +323,7 @@ async function main(): Promise<void> {
     .select("id")
     .like("key_norm", `${marker}%`);
   check(
-    "6. cleanup: nothing with the marker prefix is left in the live store",
+    "7. cleanup: nothing with the marker prefix is left in the live store",
     (remaining ?? []).length === 0,
     `${leftover?.length ?? 0} row(s) removed`
   );

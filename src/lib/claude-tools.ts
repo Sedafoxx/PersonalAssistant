@@ -1,5 +1,5 @@
 import type OpenAI from "openai";
-import { getRegister, updateRegister, renameRegister, retireRegister } from "./registers";
+import { updateRegister, renameRegister, retireRegister } from "./registers";
 import { getUsageSummary, formatUsageSummary, formatDuration } from "./usage";
 import { getIntention, upsertIntention, resolveIntentionDay } from "./intention";
 import { compactMemory } from "./memory-compact";
@@ -2727,7 +2727,6 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         return "Tell me what changed: add items, remove items, or dictate the whole contents.";
       }
 
-      const before = await getRegister(registerKey);
       const result = await updateRegister(registerKey, { add, remove, set });
 
       // The report is built from what the CODE did to the value that is actually stored, not from what
@@ -2743,19 +2742,33 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       if (!result.edit.changed) notes.push("nothing changed");
 
       return JSON.stringify({
+        // `verified: true` IS HONEST HERE, unlike in rename/retire: everything below is the row READ BACK
+        // from the database (updateRegister refuses to return otherwise), so it is not a claim. `register`
+        // is the RESOLVED key, so if he said "kuehlschrank" and the home is spelled "Kühlschrank", this is
+        // the spelling that actually exists.
         success: true,
         verified: true,
         register: result.register.key,
         label: result.register.label,
         changed: result.edit.changed,
         created: result.created,
+        // WISH #3, MADE VISIBLE (his note, 2026-10-06: "Beim Anlegen eines Registers mit einem Namen, der
+        // einem bestehenden ähnelt … soll gewarnt werden. Vier Register mit demselben Inhalt in derselben
+        // Woche waren offensichtlich versehentlich."). updateRegister computed this and NOTHING read it —
+        // a value written and never consumed, which is the very failure this note is about. A new register
+        // is allowed; a SILENT second home is what produced the four duplicates in one week.
+        warning: result.warning ?? null,
         changes: notes.join("; "),
         count: result.register.items.length,
         now_in_register: result.register.items,
-        previous: before?.items ?? [],
+        previous: result.previous,
         note:
           "This value is read back from the database. Say what changed in one line and move on — do " +
           "not list everything again unless he asks what is in there.",
+        rule: result.warning
+          ? "A NEW register was created beside one whose name it resembles. SAY THAT OUT LOUD in one " +
+            "line, name the register it resembles, and offer to retire this one and edit the other instead."
+          : undefined,
       });
     }
 
