@@ -161,7 +161,21 @@ export const DEFAULT_MEMORY_INTENT =
 function formatThread(l: OpenLoop): string {
   const kind = l.kind && l.kind !== "topic" ? `${l.kind} ` : "";
   const next = l.next_step ? ` — next: ${l.next_step}` : " — no next step yet";
-  return `- ${kind}${l.subject}: ${l.thread} (${l.last_touched_at.slice(0, 10)})${next}`;
+  // A next step that has not moved in a week is the failure he named on 2026-10-08 ("das verfolgt mich
+  // jetzt schon ewig … kannst du das endlich tun?"): the thread kept being re-read and its next step
+  // re-recorded, and the actual work never happened. So a stale next step is called out, with the
+  // instruction to DO it rather than restate it — a thread that only grows is one that eventually says
+  // nothing, which is the same lesson as the promises ledger.
+  const age = ageInDays(l.last_touched_at);
+  const mark = l.next_step && age >= 7 ? ` ⏳ STALLED ${age}d — DO this, do not re-record it` : "";
+  return `- ${kind}${l.subject}: ${l.thread} (${l.last_touched_at.slice(0, 10)})${next}${mark}`;
+}
+
+/** Whole days since an ISO timestamp — the age of a thread's last touch. */
+function ageInDays(iso: string, now = Date.now()): number {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return 0;
+  return Math.max(0, Math.floor((now - t) / 864e5));
 }
 
 // Compact digest of who the user is right now (memory layer v1).

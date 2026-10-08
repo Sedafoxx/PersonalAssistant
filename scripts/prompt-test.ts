@@ -142,7 +142,33 @@ function main(): void {
     "chickpeas twice in five days, and a rule that had been superseded"
   );
 
-  // --- 5. it stays a prompt, not a document ----------------------------------
+  // --- 5. the 2026-10-07/08 conversation: retry, do the obvious, source everything -----------
+  //
+  // Three things he named himself after reading his own chat back:
+  //   "mehr Loops, mehr Iterationen … versuch es nochmal, auf eine andere Art" (retry),
+  //   "ich muss alles approven" (stop asking for the obvious),
+  //   "wo hast du das her?" (a plan with invented tasks — "Deutsche Bahn", "Steuerausgleich").
+  check(
+    "5a. a failed call means TRY ANOTHER ROUTE, not narrate defeat",
+    /TRY AGAIN BEFORE YOU GIVE UP/.test(SYSTEM_PROMPT) &&
+      /two or three times/.test(SYSTEM_PROMPT)
+  );
+  check(
+    "5b. it does not ask permission for work he already asked for",
+    /DO THE OBVIOUS/.test(SYSTEM_PROMPT) && /ask NOTHING this turn/i.test(SYSTEM_PROMPT)
+  );
+  check(
+    "5c. every stated line must come from a tool result in THIS turn",
+    /SOURCE EVERY LINE/.test(SYSTEM_PROMPT) && /Deutsche Bahn/.test(SYSTEM_PROMPT),
+    "the 2026-10-08 fabricated day plan is quoted so it cannot be re-learned"
+  );
+  check(
+    "5e. a STALLED thread means DO it, not re-record it",
+    /⏳ STALLED/.test(SYSTEM_PROMPT) && /do not re-record it/.test(SYSTEM_PROMPT),
+    "the COMOS thread was re-recorded for weeks instead of produced"
+  );
+
+  // --- 5d. it stays a prompt, not a document ---------------------------------
   check(
     "5. the persona stays under 24000 characters (it rides on every single turn)",
     SYSTEM_PROMPT.length < 22000,

@@ -2179,7 +2179,7 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         failures: result.failures,
         on_the_day: result.onDay,
         note:
-          "on_the_day is the day READ BACK from the database after writing it. Describe the day from THAT list, not from the plan you intended — anything missing from it was not created.",
+          "on_the_day is the day READ BACK from the database after writing it. Describe the day ONLY from that list — anything missing from it was not created, and you must add no line that is not in on_the_day, the backlog or the calendar. An invented task is worse than a short day (2026-10-08: 'Deutsche Bahn', 'Steuerausgleich' were invented).",
       });
     }
 
