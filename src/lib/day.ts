@@ -511,6 +511,20 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
     // Same: a plan must not fail because a lookup did.
   }
 
+  // STREAKS FIRST, THEN THE BLOCKS (2026-10-09). The habit todos used to be written AFTER the plan
+  // blocks, so a block titled like a habit goal ("Gesund essen") was created BEFORE the habit todo
+  // existed — and ensureHabitTodos then made a SECOND row with that same title, because the block it
+  // could have recognised carried no goal_id. He saw the result on 2026-10-09 ("leg die sachen an" →
+  // a day with duplicates), and the eval case `plan-written-no-duplicates` had been red because of it.
+  // Writing the streaks first means every block is matched against them by title and UPDATED, never
+  // doubled.
+  try {
+    const streaks = await ensureHabitTodos(target);
+    for (const t of streaks.titles) created.push(t);
+  } catch {
+    // A streak that cannot be written must not fail the plan.
+  }
+
   for (const block of blocks) {
     const title = String(block.title ?? "").trim();
     if (!title) continue;
@@ -539,14 +553,6 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
     } catch (err) {
       failures.push({ title, error: err instanceof Error ? err.message : String(err) });
     }
-  }
-
-  // Every active streak gets its todo, every time the day is planned (see ensureHabitTodos).
-  try {
-    const streaks = await ensureHabitTodos(target);
-    for (const t of streaks.titles) created.push(t);
-  } catch {
-    // A streak that cannot be written must not fail the plan.
   }
 
   // THE READ-BACK. Not the list of what we just wrote — the day as the app will show it.
