@@ -41,6 +41,35 @@ export function dayDividerLabel(day: string, today: string, yesterday: string): 
   return `${weekday}, ${d} ${MONTHS[m - 1] ?? ""}`.trim();
 }
 
+/** Which app-day an ISO timestamp falls in — the divider's own rule, exposed so windows can share it. */
+export function dayOf(at: string | null | undefined): string | null {
+  return turnDay(at);
+}
+
+/**
+ * The DAY that begins a "last N days" window, on the SAME 04:00 boundary the dividers use.
+ *
+ * One boundary for three things that used to disagree: the labels in the UI (app-days), the model's
+ * context window (a raw count of 40 turns, which could span a fortnight) and any review fetch (a raw
+ * `now - N*24h`, which splits a night at midnight). "The last 2 days" should mean one thing everywhere.
+ */
+export function dayWindowStart(days: number, now: Date = new Date()): string {
+  return shiftDay(logicalDay(now), -(Math.max(1, Math.ceil(days)) - 1));
+}
+
+/** Keeps the messages from the last `days` app-days. Untimed (just-sent) turns always stay. */
+export function withinLastDays<T extends { at?: string | null }>(
+  messages: T[],
+  days: number,
+  now: Date = new Date()
+): T[] {
+  const start = dayWindowStart(days, now);
+  return messages.filter((m) => {
+    const day = turnDay(m.at);
+    return day === null || day >= start;
+  });
+}
+
 /**
  * What to show ABOVE each message: a label the first time the day changes, null for every other message.
  *

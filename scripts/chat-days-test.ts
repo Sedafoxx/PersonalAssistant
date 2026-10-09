@@ -6,7 +6,7 @@
 //
 // Run: npm run chat:days:test
 
-import { dayDividerLabel, dayDividerLabels } from "../src/lib/chat-days";
+import { dayDividerLabel, dayDividerLabels, dayWindowStart, withinLastDays } from "../src/lib/chat-days";
 
 let pass = 0;
 let fail = 0;
@@ -102,6 +102,24 @@ function main(): void {
     "8. six days of an endless thread → exactly six separators",
     weekLabels.filter((l) => l !== null).length === 6,
     `${weekLabels.filter((l) => l !== null).length} separators over ${week.length} messages`
+  );
+
+  // 9. THE WINDOW BOUNDARY IS THE SAME ONE THE DIVIDERS USE, so "the last 2 days" means one thing in
+  //    the UI, in Nova's context and in a review fetch — instead of 40 turns here and a raw 48h there.
+  check(
+    "9. dayWindowStart lands on the 04:00 app-day boundary",
+    dayWindowStart(2, new Date(2026, 9, 6, 15, 0)) === "2026-10-05" &&
+      dayWindowStart(1, new Date(2026, 9, 6, 15, 0)) === "2026-10-06",
+    `2d→${dayWindowStart(2, new Date(2026, 9, 6, 15, 0))}, 1d→${dayWindowStart(1, new Date(2026, 9, 6, 15, 0))}`
+  );
+  check(
+    "10. a 1-day window uses the 04:00 boundary: 05:00 today is in, 01:30 today is yesterday (out)",
+    withinLastDays(
+      [{ at: at(2026, 10, 6, 5, 0) }, { at: at(2026, 10, 6, 1, 30) }, { at: at(2026, 10, 5, 12, 0) }],
+      1,
+      new Date(2026, 9, 6, 15, 0)
+    ).length === 1,
+    "only the 05:00 turn is inside today's app-day"
   );
 
   console.log(`\n${pass} passed, ${fail} failed`);
