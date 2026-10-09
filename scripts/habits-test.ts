@@ -14,11 +14,14 @@ import { readFileSync } from "node:fs";
 import { createServiceClient } from "../src/lib/supabase";
 import {
   countingDays,
+  countingKeys,
+  streakFrom,
+  streakFromKeys,
+  weekIndex,
   recordEvidence,
   removeEvidence,
   getHabitDays,
   getHabitSummary,
-  streakFrom,
   daysInWindow,
   shiftDay,
 } from "../src/lib/habits";
@@ -471,6 +474,64 @@ async function main(): Promise<void> {
   );
 
   await deleteGoal(both.id);
+
+  // --- 9. WEEKLY STREAKS (his "mindestens einmal die Woche", 2026-10-07) ----
+  //
+  // A streak that only counts DAYS cannot say "at least once a week": the goal kept counting days per
+  // week. The period makes the WEEK the unit, so a goal kept on Monday one week and Thursday the next is
+  // a 2-week streak however far apart those days are — and a weekly target of 2 means two in ONE week.
+  const mon = shiftDay(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const weekKeys = (rows: { day: string; amount?: number }[], target: number | null) =>
+    countingKeys(rows, "week", target);
+  check(
+    "9a. a week index is the same all week and steps by one per week",
+    weekIndex(mon) === weekIndex(shiftDay(mon, 6)) && weekIndex(mon) + 1 === weekIndex(shiftDay(mon, 7)),
+    `${weekIndex(mon)} → ${weekIndex(shiftDay(mon, 7))}`
+  );
+  check(
+    "9b. one day in a week makes that WEEK count",
+    weekKeys([{ day: mon }], 1).length === 1 &&
+      streakFromKeys(weekKeys([{ day: mon }], 1), "week", mon) === 1
+  );
+  check(
+    "9c. two consecutive weeks is a 2-WEEK streak, however far apart the days",
+    streakFromKeys(
+      weekKeys([{ day: mon }, { day: shiftDay(mon, 9) }], 1),
+      "week",
+      shiftDay(mon, 9)
+    ) === 2
+  );
+  check(
+    "9d. a skipped week breaks the weekly streak",
+    streakFromKeys(weekKeys([{ day: mon }], 1), "week", shiftDay(mon, 14)) === 0
+  );
+  check(
+    "9e. a weekly target of 2 needs two units in the SAME week",
+    weekKeys([{ day: mon, amount: 1 }, { day: shiftDay(mon, 2), amount: 1 }], 2).length === 1 &&
+      weekKeys([{ day: mon, amount: 2 }], 2).length === 1 &&
+      weekKeys([{ day: mon, amount: 1 }], 2).length === 0
+  );
+
+  const weekly = await createGoal({
+    title: `${marker} weekly`,
+    kind: "habit",
+    habit_period: "week",
+    habit_target: 1,
+  });
+  await recordEvidence({
+    goalId: weekly.id,
+    source: "manual",
+    sourceRef: `${marker}-w1`,
+    day: shiftDay(mon, -7),
+  });
+  await recordEvidence({ goalId: weekly.id, source: "manual", sourceRef: `${marker}-w2`, day: mon });
+  const weeklySummary = await getHabitSummary(weekly.id);
+  check(
+    "9f. a STORED weekly habit counts weeks, not days",
+    weeklySummary.period === "week" && weeklySummary.streak === 2,
+    `period=${weeklySummary.period}, streak=${weeklySummary.streak}`
+  );
+  await deleteGoal(weekly.id);
 
   console.log(`\n${checks - failures}/${checks} checks passed`);
   if (failures > 0) process.exitCode = 1;

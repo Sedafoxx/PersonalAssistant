@@ -33,7 +33,9 @@ interface HabitSummaryView {
   total: number;
   lastDay: string | null;
   bySource?: Record<string, number>;
-  /** The daily amount a day must reach to count (1 = "a page"). null/undefined = any amount. */
+  /** Whether the streak counts days or weeks (his "mindestens einmal die Woche"). */
+  period?: "day" | "week";
+  /** The amount a period must reach to count (1 = "a page"). null/undefined = any amount. */
   target?: number | null;
   /** What was recorded on the most recent counting day — "one page" vs "twenty". */
   lastAmount?: number;
@@ -756,9 +758,9 @@ function GoalCard({
         </h4>
         <span className="text-xs text-dg-bevel tabular-nums flex-shrink-0">
           {isBoth
-            ? `${habit?.streak ?? 0}d · ${progress}/${total}`
+            ? `${habit?.streak ?? 0}${habit?.period === "week" ? "w" : "d"} · ${progress}/${total}`
             : hasStreak
-              ? `${habit?.streak ?? 0}d`
+              ? `${habit?.streak ?? 0}${habit?.period === "week" ? "w" : "d"}`
               : `${progress}/${total}`}
         </span>
       </div>

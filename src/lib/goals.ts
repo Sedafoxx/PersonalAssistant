@@ -1,5 +1,5 @@
 import { createServiceClient } from "./supabase";
-import { kindHasStreak, kindHasTree, type GoalKind } from "./goal-kind";
+import { kindHasStreak, kindHasTree, type GoalKind, type HabitPeriod } from "./goal-kind";
 
 export type GoalStatus = "active" | "done" | "archived";
 
@@ -23,7 +23,7 @@ export type EvidenceSource =
   | "manual";
 
 const GOAL_COLS =
-  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,habit_target,created_at,updated_at";
+  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,habit_target,habit_period,created_at,updated_at";
 
 export interface Goal {
   id: string;
@@ -47,6 +47,12 @@ export interface Goal {
    * every existing event to 1. The streak still counts DAYS; this only decides whether a day was one.
    */
   habit_target: number | null;
+  /**
+   * How the streak is counted: per DAY (default) or per WEEK — his "mindestens einmal die Woche"
+   * (2026-10-07). The target is interpreted per period: a weekly goal with target 1 counts a week in
+   * which at least one unit happened, and its streak counts WEEKS.
+   */
+  habit_period: HabitPeriod;
   created_at: string;
   updated_at: string;
 }
@@ -60,6 +66,7 @@ export interface CreateGoalInput {
   habit_sources?: EvidenceSource[];
   habit_checklist?: string | null;
   habit_target?: number | null;
+  habit_period?: HabitPeriod;
 }
 
 export interface UpdateGoalInput {
@@ -73,6 +80,7 @@ export interface UpdateGoalInput {
   habit_sources?: EvidenceSource[];
   habit_checklist?: string | null;
   habit_target?: number | null;
+  habit_period?: HabitPeriod;
 }
 
 export async function getGoals(status?: GoalStatus): Promise<Goal[]> {

@@ -42,3 +42,18 @@ export function parseGoalKind(value: unknown, fallback: GoalKind = "tree"): Goal
     ? (value as GoalKind)
     : fallback;
 }
+
+// ── the PERIOD of a streak ────────────────────────────────────────────────────
+//
+// His request, 2026-10-07: "dieses regelmäßig Sportmachen … sollte eigentlich eine Wochenstreak sein
+// und keine Tagesstreak … ich will es nur mindestens einmal die Woche." A streak was day-based with a
+// daily amount, so "at least once a week" could not be expressed — the counter kept counting DAYS per
+// week. The period is orthogonal to `kind`: a goal can be a weekly habit, a weekly tree+streak, etc.
+export type HabitPeriod = "day" | "week";
+
+export const HABIT_PERIODS: HabitPeriod[] = ["day", "week"];
+
+/** Coerce a stored or model-supplied period; anything that is not "week" is the day default. */
+export function parseHabitPeriod(value: unknown, fallback: HabitPeriod = "day"): HabitPeriod {
+  return value === "week" ? "week" : fallback;
+}

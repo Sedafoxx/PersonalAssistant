@@ -1,6 +1,6 @@
 import { createServiceClient } from "./supabase";
 import { logicalDay } from "./dates";
-import { kindHasStreak } from "./goal-kind";
+import { kindHasStreak, parseHabitPeriod, type HabitPeriod } from "./goal-kind";
 
 // HABITS: a goal you do repeatedly, where the number that matters is a STREAK, not a
 // milestone tree. Backed by an evidence LEDGER rather than a counter.
@@ -65,8 +65,10 @@ export interface HabitSummary {
   lastDay: string | null;
   /** How many evidence rows came from each source — so the streak can be explained. */
   bySource: Record<string, number>;
-  /** The daily amount that makes a day count. null = any amount (the old binary rule). */
+  /** The amount that makes a PERIOD count (per day or per week). null = any amount. */
   target: number | null;
+  /** Whether the streak counts days or weeks — his "mindestens einmal die Woche" (2026-10-07). */
+  period: HabitPeriod;
   /** What was recorded on `lastDay`, added up — "one page" vs "twenty". */
   lastAmount: number;
 }
@@ -76,6 +78,25 @@ export function shiftDay(day: string, delta: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + delta);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * A Monday-aligned week index (integer): the same week → the same number, +1 per week. Derived from the
+ * date, so it needs no calendar table and no locale — 1970-01-01 was a Thursday, hence the +3 shift.
+ */
+export function weekIndex(day: string): number {
+  const days = Math.floor(Date.parse(`${day}T00:00:00Z`) / 86400000);
+  return Math.floor((days + 3) / 7);
+}
+
+/** The period key a day belongs to: the day itself, or its week index. */
+function periodKey(day: string, period: HabitPeriod): string {
+  return period === "week" ? String(weekIndex(day)) : day;
+}
+
+/** Step one period back, for walking a streak. */
+function prevKey(key: string, period: HabitPeriod): string {
+  return period === "week" ? String(Number(key) - 1) : shiftDay(key, -1);
 }
 
 /**
@@ -117,22 +138,69 @@ export function daysInWindow(days: Iterable<string>, window: number, today = log
  * target (or one of 1, which every existing event satisfies) it returns exactly the days that have
  * evidence — the behaviour the ledger had before amounts existed.
  */
-export function countingDays(
+export function countingKeys(
   rows: { day: string; amount?: number | null }[],
+  period: HabitPeriod,
   target: number | null
 ): string[] {
   const totals = new Map<string, number>();
   for (const r of rows) {
     if (!r.day) continue;
-    totals.set(r.day, (totals.get(r.day) ?? 0) + (r.amount ?? 1));
+    const key = periodKey(r.day, period);
+    totals.set(key, (totals.get(key) ?? 0) + (r.amount ?? 1));
   }
   const needed = target !== null && target > 0 ? target : 0;
   const out: string[] = [];
-  for (const [day, total] of totals) {
+  for (const [key, total] of totals) {
     // `needed === 0` means "any evidence counts"; a row always contributes at least 1.
-    if (needed === 0 || total >= needed) out.push(day);
+    if (needed === 0 || total >= needed) out.push(key);
   }
-  return out.sort().reverse();
+  // Week keys are numeric strings, so they must sort numerically ("10" must precede "9").
+  return out.sort((a, b) =>
+    period === "week" ? Number(b) - Number(a) : a < b ? 1 : a > b ? -1 : 0
+  );
+}
+
+/** The day-based rule, kept as its own name because callers and tests read it that way. */
+export function countingDays(
+  rows: { day: string; amount?: number | null }[],
+  target: number | null
+): string[] {
+  return countingKeys(rows, "day", target);
+}
+
+/**
+ * The streak rule for ANY period: consecutive counting PERIODS ending today or the previous one.
+ * For `day` this is the same walk as streakFrom; for `week` it walks whole weeks, so a goal kept once
+ * in each of three consecutive weeks is a 3-week streak regardless of WHICH day in each week it was.
+ */
+export function streakFromKeys(
+  keys: Iterable<string>,
+  period: HabitPeriod,
+  today = logicalDay()
+): number {
+  const set = new Set(keys);
+  if (set.size === 0) return 0;
+  let cursor = periodKey(today, period);
+  if (!set.has(cursor)) {
+    cursor = prevKey(cursor, period);
+    if (!set.has(cursor)) return 0;
+  }
+  let streak = 0;
+  while (set.has(cursor)) {
+    streak += 1;
+    cursor = prevKey(cursor, period);
+  }
+  return streak;
+}
+
+/**
+ * Whether the period containing `today` already counts — the weekly analogue of "kept today". A weekly
+ * streak kept on Monday is kept for the whole week; a daily one only for its own day.
+ */
+export function keptInPeriod(s: HabitSummary, today = logicalDay()): boolean {
+  if (!s.lastDay) return false;
+  return periodKey(s.lastDay, s.period) === periodKey(today, s.period);
 }
 
 export interface RecordEvidenceInput {
@@ -229,24 +297,32 @@ export async function syncHabitProgress(goalId: string): Promise<number | null> 
   const db = createServiceClient();
   const { data: goal } = await db
     .from("goals")
-    .select("kind,habit_target")
+    .select("kind,habit_target,habit_period")
     .eq("id", goalId)
     .maybeSingle();
-  const g = goal as { kind?: string; habit_target?: number | null } | null;
+  const g = goal as {
+    kind?: string;
+    habit_target?: number | null;
+    habit_period?: string | null;
+  } | null;
   if (!kindHasStreak(g?.kind)) return null;
 
   const { data, error } = await db.from("goal_evidence").select("day,amount").eq("goal_id", goalId);
   if (error) throw new Error(error.message);
-  const days = countingDays((data ?? []) as { day: string; amount: number }[], g?.habit_target ?? null);
+  const keys = countingKeys(
+    (data ?? []) as { day: string; amount: number }[],
+    parseHabitPeriod(g?.habit_period),
+    g?.habit_target ?? null
+  );
 
   if (g?.kind === "habit") {
     const { error: upErr } = await db
       .from("goals")
-      .update({ progress: days.length, updated_at: new Date().toISOString() })
+      .update({ progress: keys.length, updated_at: new Date().toISOString() })
       .eq("id", goalId);
     if (upErr) throw new Error(upErr.message);
   }
-  return days.length;
+  return keys.length;
 }
 
 /** Every COUNTING day for one goal, newest first. */
@@ -254,13 +330,21 @@ export async function getHabitDays(goalId: string): Promise<string[]> {
   const db = createServiceClient();
   const { data: goal } = await db
     .from("goals")
-    .select("habit_target")
+    .select("habit_target,habit_period")
     .eq("id", goalId)
     .maybeSingle();
-  const target = (goal as { habit_target?: number | null } | null)?.habit_target ?? null;
+  const g = goal as { habit_target?: number | null; habit_period?: string | null } | null;
+  const period = parseHabitPeriod(g?.habit_period);
   const { data, error } = await db.from("goal_evidence").select("day,amount").eq("goal_id", goalId);
   if (error) return [];
-  return countingDays((data ?? []) as { day: string; amount: number }[], target);
+  const rows = (data ?? []) as { day: string; amount: number }[];
+  if (period === "day") return countingDays(rows, g?.habit_target ?? null);
+  // Weekly: the DAYS that fall inside a counting week. The streak is shown in weeks, but a calendar or
+  // a marker still needs the underlying days.
+  const counting = new Set(countingKeys(rows, period, g?.habit_target ?? null));
+  return [...new Set(rows.filter((r) => counting.has(periodKey(r.day, period))).map((r) => r.day))]
+    .sort()
+    .reverse();
 }
 
 async function summariesFor(goalIds: string[], today: string): Promise<Map<string, HabitSummary>> {
@@ -269,13 +353,17 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
   const db = createServiceClient();
   const [evidence, targetRows] = await Promise.all([
     db.from("goal_evidence").select("goal_id,day,source,amount").in("goal_id", goalIds).limit(5000),
-    db.from("goals").select("id,habit_target").in("id", goalIds),
+    db.from("goals").select("id,habit_target,habit_period").in("id", goalIds),
   ]);
   if (evidence.error) return out;
-  const targets = new Map<string, number | null>(
-    ((targetRows.data ?? []) as { id: string; habit_target: number | null }[]).map((g) => [
+  const meta = new Map<string, { target: number | null; period: HabitPeriod }>(
+    ((targetRows.data ?? []) as {
+      id: string;
+      habit_target: number | null;
+      habit_period: string | null;
+    }[]).map((g) => [
       g.id,
-      g.habit_target ?? null,
+      { target: g.habit_target ?? null, period: parseHabitPeriod(g.habit_period) },
     ])
   );
 
@@ -296,7 +384,7 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
   }
 
   for (const id of goalIds) {
-    const target = targets.get(id) ?? null;
+    const { target, period } = meta.get(id) ?? { target: null, period: "day" as HabitPeriod };
     const empty: HabitSummary = {
       goalId: id,
       streak: 0,
@@ -306,15 +394,24 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
       lastDay: null,
       bySource: sources.get(id) ?? {},
       target,
+      period,
       lastAmount: 0,
     };
     const own = rows.get(id);
-    const days = own ? countingDays(own, target) : [];
-    if (days.length === 0) {
+    const keys = own ? countingKeys(own, period, target) : [];
+    if (keys.length === 0) {
       out.set(id, empty);
       continue;
     }
-    const lastDay = days[0];
+    const keySet = new Set(keys);
+    // lastDay is always a real DAY (the UI and the calendar need one): the most recent day that sits
+    // inside a counting period — a counting week for a weekly streak, the day itself otherwise.
+    const lastDay =
+      (own ?? [])
+        .filter((r) => keySet.has(periodKey(r.day, period)))
+        .map((r) => r.day)
+        .sort()
+        .at(-1) ?? null;
     const lastRows = (own ?? []).filter((r) => r.day === lastDay);
     const lastTotal = lastRows.reduce((sum, r) => sum + (r.amount ?? 1), 0);
     // Reported ONLY when it says something a count would not: "twenty pages" is information, "three
@@ -323,12 +420,22 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
     // then be shown as "last: 3", which looks like three pages. Found live on 2026-09-24, on the
     // reading streak. So the amount is shown when it exceeds the number of rows behind it.
     const lastAmount = lastTotal > lastRows.length ? lastTotal : 0;
+    // last7/last30 stay DAYS (how many days in the window were part of a counting period): honest and
+    // comparable across periods, even when the streak itself counts weeks.
+    const windowDays = (window: number): number => {
+      const oldest = shiftDay(today, -(window - 1));
+      const set = new Set<string>();
+      for (const r of own ?? []) {
+        if (r.day >= oldest && r.day <= today && keySet.has(periodKey(r.day, period))) set.add(r.day);
+      }
+      return set.size;
+    };
     out.set(id, {
       ...empty,
-      streak: streakFrom(days, today),
-      last7: daysInWindow(days, 7, today),
-      last30: daysInWindow(days, 30, today),
-      total: days.length,
+      streak: streakFromKeys(keys, period, today),
+      last7: windowDays(7),
+      last30: windowDays(30),
+      total: keys.length,
       lastDay,
       lastAmount,
     });
@@ -352,6 +459,7 @@ export async function getHabitSummary(
       lastDay: null,
       bySource: {},
       target: null,
+      period: "day" as HabitPeriod,
       lastAmount: 0,
     }
   );
@@ -367,10 +475,11 @@ export async function getHabitSummaries(
 
 /** "🔥 5-day streak · 12 of the last 30 days" — the one line a habit needs. Never advice. */
 export function habitLine(s: HabitSummary): string {
+  const unit = s.period === "week" ? "week" : "day";
   const target = s.target
-    ? ` · target ${s.target}/day${s.lastAmount > 0 ? ` (last ${s.lastAmount})` : ""}`
+    ? ` · target ${s.target}/${unit}${s.lastAmount > 0 ? ` (last ${s.lastAmount})` : ""}`
     : "";
   if (s.total === 0) return `no evidence yet${target}`;
-  const streak = s.streak > 0 ? `${s.streak}-day streak` : "streak broken";
-  return `${streak} · ${s.last30}/30 days · ${s.total} total${target}`;
+  const streak = s.streak > 0 ? `${s.streak}-${unit} streak` : "streak broken";
+  return `${streak} · ${s.last30}/30 days · ${s.total} ${unit}s${target}`;
 }

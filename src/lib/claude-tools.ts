@@ -22,8 +22,8 @@ import {
   type GoalKind,
   type EvidenceSource,
 } from "./goals";
-import { getHabitSummaries, habitLine, recordEvidence, syncHabitProgress } from "./habits";
-import { kindHasStreak, kindHasTree } from "./goal-kind";
+import { getHabitSummaries, habitLine, keptInPeriod, recordEvidence, syncHabitProgress } from "./habits";
+import { kindHasStreak, kindHasTree, parseHabitPeriod, type HabitPeriod } from "./goal-kind";
 import {
   addOrMoveDayTask,
   writePlan,
@@ -763,6 +763,14 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
               "'three calls a day'. Omit for 'any amount counts'. The streak counts days either way; this " +
               "is what makes 'one page' different from 'twenty pages'.",
           },
+          habit_period: {
+            type: "string",
+            enum: ["day", "week"],
+            description:
+              "For a STREAK: whether it counts per DAY (default) or per WEEK. Use 'week' for 'at least once " +
+              "a week' goals (sport once a week, seeing friends once a week) — the target is then per week " +
+              "and the streak counts WEEKS.",
+          },
         },
         required: ["title"],
       },
@@ -837,6 +845,14 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
               "For kind='habit': the daily AMOUNT a day must reach to count (1 = 'a page a day'). Omit for " +
               "'any amount counts'. Use it when the user names a quantity — that is the field that makes " +
               "'one page' mean something.",
+          },
+          habit_period: {
+            type: "string",
+            enum: ["day", "week"],
+            description:
+              "Whether the streak counts per DAY (default) or per WEEK — use 'week' to convert a daily " +
+              "streak into 'at least once a week'. With 'week' the target is per week and the streak counts " +
+              "weeks.",
           },
         },
         required: ["id"],
@@ -1833,6 +1849,10 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         habit_checklist: (input.habit_checklist as string | null | undefined) ?? undefined,
         habit_sources: input.habit_sources as EvidenceSource[] | undefined,
         habit_target: (input.habit_target as number | null | undefined) ?? undefined,
+        habit_period:
+          input.habit_period === "week" || input.habit_period === "day"
+            ? (input.habit_period as HabitPeriod)
+            : undefined,
       });
       return JSON.stringify({ success: true, goal });
     }
@@ -1888,6 +1908,7 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         "habit_sources",
         "habit_checklist",
         "habit_target",
+        "habit_period",
       ];
       const rejected = Object.keys(rest).filter((k) => !WRITABLE.includes(k));
       if (rejected.length) {
@@ -2552,7 +2573,9 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
             streak: s?.streak ?? 0,
             last30: s?.last30 ?? 0,
             total: s?.total ?? 0,
-            keptToday: s?.lastDay === localDay(),
+            period: s?.period ?? "day",
+            // "kept today" for a daily streak, "kept this week" for a weekly one.
+            keptToday: s ? keptInPeriod(s) : false,
           };
         }),
         today: {
