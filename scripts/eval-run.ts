@@ -28,6 +28,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CASES, type EvalCase } from "./evals/cases";
+// A plain .mjs helper — the hash of the files whose content decides behaviour (see behavior-files.mjs).
+import { behaviorHash } from "./evals/behavior-files.mjs";
 import { buildAssistantContext } from "../src/lib/coach";
 import { runAssistant } from "../src/lib/chat";
 import { createServiceClient } from "../src/lib/supabase";
@@ -202,9 +204,26 @@ async function main(): Promise<void> {
   }
 
   // The record, so a change can be judged instead of remembered.
+  //
+  // `behaviorHash` is stamped ONLY by a FULL run. A --only run covers some of the cases, so stamping
+  // it would let a partial eval satisfy eval-guard.mjs — the guard has to mean "every case ran against
+  // this exact code".
   mkdirSync(EVAL_DIR, { recursive: true });
-  const snapshot = { ranAt: new Date().toISOString(), passed, total: results.length, turns, results };
+  const snapshot = {
+    ranAt: new Date().toISOString(),
+    passed,
+    total: results.length,
+    turns,
+    behaviorHash: only ? null : behaviorHash(),
+    results,
+  };
   writeFileSync(RESULT_FILE, JSON.stringify(snapshot, null, 2));
+  if (only) {
+    console.log(
+      "\nnote: --only run — the behaviour hash is NOT stamped, so `npm run eval:guard` will keep " +
+        "asking for a full run until one happens."
+    );
+  }
 
   const previous = loadJson<typeof snapshot>(BASELINE_FILE);
   if (argv.includes("--baseline")) {

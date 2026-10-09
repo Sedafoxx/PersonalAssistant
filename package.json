@@ -68,6 +68,8 @@
     "auth:test": "node --env-file=.env.local --import tsx scripts/auth-gate-test.ts",
     "eval": "node --env-file=.env.local --import tsx scripts/eval-run.ts",
     "eval:baseline": "node --env-file=.env.local --import tsx scripts/eval-run.ts --baseline",
+    "eval:guard": "node scripts/eval-guard.mjs",
+    "verify": "npx tsc --noEmit && node scripts/test-all.mjs && npm run prompt:test && npm run eval:guard",
     "backup:alarm:test": "node --env-file=.env.local --import tsx scripts/backup-alarm-test.ts",
     "suggestions:resolve": "node --env-file=.env.local --import tsx scripts/resolve-suggestion.ts",
     "feed:retire": "node --env-file=.env.local --import tsx scripts/retire-feed-interest.ts",
