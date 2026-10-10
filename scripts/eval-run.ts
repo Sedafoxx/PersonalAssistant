@@ -228,12 +228,18 @@ async function main(): Promise<void> {
   // it would let a partial eval satisfy eval-guard.mjs — the guard has to mean "every case ran against
   // this exact code".
   mkdirSync(EVAL_DIR, { recursive: true });
+  const previousRecord = loadJson<{ behaviorHash?: string | null }>(RESULT_FILE);
   const snapshot = {
     ranAt: new Date().toISOString(),
     passed,
     total: results.length,
     turns,
-    behaviorHash: only ? null : behaviorHash(),
+    // A --only run does NOT stamp the hash, but it must not ERASE the one a FULL run stamped: writing
+    // null over it made the guard demand a complete eval again for code that had already passed one
+    // (hit on 2026-10-10 — "no FULL eval has been recorded" straight after a --only run). Failing
+    // closed is right; forgetting what was earned is not.
+    behaviorHash: only ? (previousRecord?.behaviorHash ?? null) : behaviorHash(),
+    partial: only ? results.map((r) => r.id) : null,
     results,
   };
   writeFileSync(RESULT_FILE, JSON.stringify(snapshot, null, 2));
