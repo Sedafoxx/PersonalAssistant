@@ -453,6 +453,24 @@ export async function buildAssistantContext(
       );
     }
     if (section.length) {
+      // THE AFFIRMATION OF THE DAY. His two sentences of 2026-10-09 define it: "Affirmationen sollen als
+      // Block oben im Today-Tab erscheinen, gespeist aus einer Notiz" and "Affirmationen werden ohne
+      // Rückfrage passend in die Tagesplanung geschrieben". The second half is why it is in the CONTEXT:
+      // the plan can weave it in without asking, and the note that carries it is named so the sentence is
+      // never mysterious. It is not a task and has no box to tick.
+      try {
+        const { affirmationOfDay } = await import("./affirmations");
+        const a = await affirmationOfDay();
+        if (a.text) {
+          parts.push(
+            `## Affirmation of the day (from his note "${a.source}"${a.count > 1 ? `, ${a.count} sentences` : ""})\n` +
+              `"${a.text}"\nWeave it into a plan when one is made — do NOT ask whether to include it, and never turn it into a task.`
+          );
+        }
+      } catch {
+        // an unreadable affirmation note must never break the context
+      }
+
       // EVENT OPTIONS (his note, 2026-10-10): what he COULD do, in the context, so the day planner can
       // offer a real possibility ("man könnte dort hingehen") instead of inventing something. Only the
       // next 7 days, only the ones still open — and framed as possibilities, never as appointments.

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Item } from "@/lib/db";
 import { ItemDetail } from "@/components/sidebar/ItemDetail";
+import { AffirmationBlock } from "@/components/today/AffirmationBlock";
 import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
 
 // The Today window: the agreed tasks for the day, the auto-surfaced due /
@@ -274,6 +275,11 @@ export function TodayPanel({
   return (
     <div ref={scrollRef} className="h-full overflow-y-auto overscroll-contain">
       <div className="px-4 py-4 pb-16 max-w-xl mx-auto space-y-4">
+        {/* His ask of 2026-10-09, verbatim: "Affirmationen sollen als Block oben im Today-Tab erscheinen".
+            Above the header, because "oben" means the first thing he sees — not below a progress bar that
+            it is not part of. It renders nothing when the note is missing. */}
+        <AffirmationBlock day={date} />
+
         {/* Header */}
         <div className="dg-panel p-4">
           <div className="flex items-center justify-between gap-3">
