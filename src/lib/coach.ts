@@ -453,6 +453,27 @@ export async function buildAssistantContext(
       );
     }
     if (section.length) {
+      // EVENT OPTIONS (his note, 2026-10-10): what he COULD do, in the context, so the day planner can
+      // offer a real possibility ("man könnte dort hingehen") instead of inventing something. Only the
+      // next 7 days, only the ones still open — and framed as possibilities, never as appointments.
+      try {
+        const { listOptions, optionLine } = await import("./options");
+        const iso = (d: Date) =>
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const now = new Date();
+        const from = iso(now);
+        const to = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
+        const options = await listOptions({ from, to, openOnly: true });
+        if (options.length) {
+          parts.push(
+            `## Event options (possibilities he could take up — NOT appointments; never book one unasked)\n` +
+              options.map((o) => `- ${optionLine(o, from)}`).join("\n")
+          );
+        }
+      } catch {
+        // options that cannot be read must never break the context
+      }
+
       parts.push(
         `## Threads and promises (people and projects — never re-ask these)\n` +
           `A thread with a state but no next step is a note; a thread with a next step is something you can put in a day.\n` +

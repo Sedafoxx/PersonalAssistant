@@ -187,3 +187,27 @@ export async function deleteEvent(eventId: string, calendarId = 'primary'): Prom
   const calendar = await getCalendarClient()
   await calendar.events.delete({ calendarId, eventId })
 }
+
+/**
+ * The events in a DATE RANGE (inclusive), for the calendar tab's window.
+ *
+ * `listUpcomingEvents` only knows "from now, N days ahead", which cannot draw a month grid — a grid
+ * needs the days BEFORE today in the visible month too. The range is given in local days and widened to
+ * the whole day on both ends, so an event at 23:00 on the last day is still included.
+ */
+export async function listEventsInRange(
+  from: string,
+  to: string,
+  maxResults = 250
+): Promise<CalEvent[]> {
+  const calendar = await getCalendarClient()
+  const res = await calendar.events.list({
+    calendarId: 'primary',
+    timeMin: new Date(`${from}T00:00:00`).toISOString(),
+    timeMax: new Date(`${to}T23:59:59`).toISOString(),
+    singleEvents: true,
+    orderBy: 'startTime',
+    maxResults,
+  })
+  return (res.data.items ?? []).map(mapEvent)
+}

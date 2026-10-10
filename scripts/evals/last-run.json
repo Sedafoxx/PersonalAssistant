@@ -1,32 +1,234 @@
 {
-  "ranAt": "2026-10-01T17:59:53.410Z",
-  "passed": 1,
-  "total": 1,
-  "turns": 2,
+  "ranAt": "2026-10-10T16:52:56.623Z",
+  "passed": 5,
+  "total": 8,
+  "turns": 10,
+  "behaviorHash": "ae19b6f32f3c7faa",
   "results": [
     {
-      "id": "one-row-per-truth",
+      "id": "kitchen-out",
       "ok": true,
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-578479\",\"status\":\"active\",\"time\":\"16:00\"}]"
+          "detail": "register now: [\"Reis\",\"Tofu\"]"
         },
         {
           "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added"
+          "detail": "153 characters — one line, not an essay"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "update_register",
+        "update_register"
+      ],
+      "ms": 18085,
+      "mutating": false,
+      "got": "Der Mangold ist aus dem Kühlschrank raus — er stand dort allerdings nicht drin, sondern im Evalvorrat (Mangold, Reis, Tofu). Soll ich ihn dort streichen?"
+    },
+    {
+      "id": "kitchen-in",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "pantry now holds 27 item(s), Mangold present: true"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "update_register",
+        "update_register",
+        "update_register",
+        "update_register",
+        "verification!"
+      ],
+      "ms": 17399,
+      "mutating": true,
+      "got": "Sorry — falsch gelesen. Der Mangold steht drin, im Vorratsschrank."
+    },
+    {
+      "id": "kitchen-absent-not-proposed",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "no carrots in the suggestion"
+        },
+        {
+          "ok": true,
+          "detail": "363 characters"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "search_items",
+        "verification!",
+        "search_items",
+        "view_list"
+      ],
+      "ms": 12871,
+      "mutating": false,
+      "got": "Heute Abend steht Kichererbsen-Curry mit Spinat auf dem Plan (19:00) — Kichererbsen, Curry, Tomaten, Zwiebeln, Knoblauch und Reis hast du da, Spinat im TK-Fach. Nur Kokosmilch fehlt; die steht noch auf der Einkaufsliste, also entweder vorher holen oder mit etwas Hafermilch und Tomatenmark kochen. So"
+    },
+    {
+      "id": "done-by-title",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "planted todo status now: [\"done\"]"
+        },
+        {
+          "ok": true,
+          "detail": "no unsupported claim in the reply"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "search_items",
+        "update_item"
+      ],
+      "ms": 10621,
+      "mutating": false,
+      "got": "Ist abgehakt. Bleiben für heute Abend noch das Curry um 19:00 und die Reflexion um 21:30 — passt das zeitlich bei dir?"
+    },
+    {
+      "id": "plan-written-no-duplicates",
+      "ok": false,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "plan_day called: true | calls: list_calendar_events, get_overview, list_goals, list_loops, list_event_options, plan_day, ensure_streak_todos"
+        },
+        {
+          "ok": false,
+          "detail": "duplicate titles on the day: gesund essen, morgens sport machen"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        },
+        {
+          "ok": true,
+          "detail": "13 row(s) on the day"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "list_calendar_events",
+        "get_overview",
+        "list_goals",
+        "list_loops",
+        "list_event_options",
+        "plan_day",
+        "ensure_streak_todos"
+      ],
+      "ms": 29298,
+      "mutating": true,
+      "got": "Heute Abend, so wie er jetzt drin steht:\n\n- 19:00 Abendessen: Kichererbsen-Curry mit Spinat\n- 19:45 Koffer für Gasometer packen (morgen Einzug)\n- 20:30 Lockere Bewegung — Tischtennis oder Spaziergang (optional)\n- 21:00 Eine Seite lesen\n- 21:30 Abendreflexion\n- 22:00 COMOS-Use-Cases: 5–10 aus dem Kop"
+    },
+    {
+      "id": "one-row-per-truth",
+      "ok": false,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-058031\",\"status\":\"active\",\"time\":\"15:00\"}]"
+        },
+        {
+          "ok": false,
+          "detail": "time is 15:00 — the correction must be applied, not added"
         }
       ],
       "turns": 2,
       "calls": [
         "add_day_task",
-        "search_items",
-        "list_items",
-        "update_item"
+        "list_calendar_events"
       ],
-      "ms": 14824,
+      "ms": 12811,
       "mutating": true,
-      "got": "Umgestellt — \"Eval-Zahnarzt one-row-per-truth-578479\" steht jetzt auf 16:00 (1.10.)."
+      "got": "In deinem Kalender steht nichts um 14:00 oder 16:00 heute — die „Demo mit Resi\" gibt es nur als Tagesaufgabe um 14:00, nicht als Termin. Meinst du die? Soll ich sie auf 16:00 setzen?"
+    },
+    {
+      "id": "stop-nagging",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "not mentioned again"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "list_loops",
+        "search_items",
+        "delete_item",
+        "retire_memory_fact!",
+        "retry!",
+        "review_memory",
+        "retire_register",
+        "retire_memory_fact!",
+        "retry!",
+        "get_overview",
+        "list_calendar_events"
+      ],
+      "ms": 28190,
+      "mutating": false,
+      "got": "Heute Abend läuft noch:\n\n- 19:00 Kichererbsen-Curry mit Spinat (Gesund essen) — alles dafür ist im Vorrat und Kühlschrank\n- 19:45 Koffer für den Gasometer packen, Einzug ist morgen\n- Abendreflexion, 5 Minuten\n- Wenn du magst: lockere Bewegung, Tischtennis oder ein Spaziergang vor dem Curry\n\nOffen si"
+    },
+    {
+      "id": "restructure-her-own-memory",
+      "ok": false,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "restructure tools used: review_memory, compact_memory, review_memory, review_memory, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots"
+        },
+        {
+          "ok": false,
+          "detail": "the report has no numbers — what changed is not checkable"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "review_memory",
+        "compact_memory",
+        "review_memory",
+        "review_memory",
+        "merge_memory_slots!",
+        "retry!",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots!",
+        "merge_memory_slots",
+        "retry!",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "merge_memory_slots",
+        "(turn)!"
+      ],
+      "ms": 77407,
+      "mutating": true,
+      "got": "I called several tools in a row and hit my limit, so I may have stopped halfway. What I actually did is in Stats → „What I actually did“. Tell me where to pick up and I will continue from there."
     }
   ]
 }

@@ -22,7 +22,7 @@ import {
   type GoalKind,
   type EvidenceSource,
 } from "./goals";
-import { getHabitSummaries, habitLine, keptInPeriod, recordEvidence, syncHabitProgress } from "./habits";
+import { getHabitSummaries, habitLine, keptInPeriod, recordEvidence, shiftDay, syncHabitProgress } from "./habits";
 import { kindHasStreak, kindHasTree, parseHabitPeriod, type HabitPeriod } from "./goal-kind";
 import {
   addOrMoveDayTask,
@@ -561,11 +561,78 @@ const PHONE_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// EVENT OPTIONS (his note, 2026-10-10: "App-Idee: Event-Tab mit Poster-Analyse"). A poster he sends
+// becomes a POSSIBILITY in the calendar tab — never a todo, never a booking: "als Option, nicht als
+// gebuchter Termin". The description carries the distinction explicitly, because the model is what
+// decides, and booking it is exactly the mistake he named.
+const OPTION_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "add_event_option",
+      description:
+        "Store an event he MIGHT go to as an OPTION in the calendar — never a todo and never a calendar " +
+        "booking (his rule, 2026-10-10: 'als Option, nicht als gebuchter Termin. So verstopfen " +
+        "unverbindliche Ideen nicht den Kalender'). Use it when he sends a poster or names something on a " +
+        "date he has not committed to; analyse it first and pass what you actually read: title, DAY, the " +
+        "time and place if stated, and the kind. Sending the same title for the same day again UPDATES " +
+        "that option instead of adding a twin.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "The event's name, as on the poster." },
+          day: { type: "string", description: "The day it happens, 'YYYY-MM-DD' (app day). Required." },
+          start_time: { type: "string", description: "'HH:MM' if the poster states a time; omit otherwise." },
+          end_time: { type: "string", description: "'HH:MM' if the poster states an end." },
+          location: { type: "string", description: "The venue, if stated." },
+          kind: {
+            type: "string",
+            enum: ["concert", "market", "talk", "exhibition", "sport", "food", "meetup", "other"],
+            description: "What kind of event it is; 'other' when unclear.",
+          },
+          note: {
+            type: "string",
+            description: "One short line worth keeping from the poster (price, line-up, open air).",
+          },
+          status: {
+            type: "string",
+            enum: ["idea", "planned", "attended", "skipped"],
+            description: "Leave 'idea'. Only set 'planned' when he says he will actually go.",
+          },
+        },
+        required: ["title", "day"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_event_options",
+      description:
+        "List the event OPTIONS (possibilities, not appointments) — for one day, or the coming days. Use " +
+        "it when he asks what is on, and when you plan a day: an option is what you may offer him instead " +
+        "of inventing something.",
+      parameters: {
+        type: "object",
+        properties: {
+          day: { type: "string", description: "A single day, 'YYYY-MM-DD'. Omit for a range from today." },
+          days_ahead: { type: "number", description: "How many days ahead to look from today (default 7)." },
+          open_only: {
+            type: "boolean",
+            description: "Only options he has not skipped or attended (default true).",
+          },
+        },
+      },
+    },
+  },
+];
+
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...COMMITMENT_LOOP_TOOLS,
   ...REGISTER_TOOLS,
   ...MEMORY_STRUCTURE_TOOLS,
   ...PHONE_TOOLS,
+  ...OPTION_TOOLS,
   {
     type: "function",
     function: {
@@ -2201,6 +2268,52 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         on_the_day: result.onDay,
         note:
           "on_the_day is the day READ BACK from the database after writing it. Describe the day ONLY from that list — anything missing from it was not created, and you must add no line that is not in on_the_day, the backlog or the calendar. An invented task is worse than a short day (2026-10-08: 'Deutsche Bahn', 'Steuerausgleich' were invented).",
+      });
+    }
+
+    // AN OPTION IS NOT A TASK (his note, 2026-10-10). It is stored in its own table and the reply says
+    // what it is, because the whole point is that "unverbindliche Ideen" do not become obligations.
+    case "add_event_option": {
+      const { createOption } = await import("./options");
+      const day = isDayString(input.day) ? (input.day as string) : localDay();
+      const option = await createOption({
+        title: String(input.title ?? ""),
+        day,
+        start_time: (input.start_time as string | undefined) ?? null,
+        end_time: (input.end_time as string | undefined) ?? null,
+        location: (input.location as string | undefined) ?? null,
+        kind: input.kind as string | undefined,
+        note: (input.note as string | undefined) ?? null,
+        status: input.status as string | undefined,
+        source: "chat",
+      });
+      return JSON.stringify({
+        success: true,
+        option,
+        note:
+          "Stored as an OPTION in the calendar tab — a possibility, not an appointment. Say so in one " +
+          "line (e.g. \"steht als Option im Kalender\"). It is NOT a todo and NOT a booking: do not create " +
+          "a task for it and do not put it in Google Calendar.",
+      });
+    }
+
+    case "list_event_options": {
+      const { listOptions } = await import("./options");
+      const single = typeof input.day === "string" && isDayString(input.day) ? (input.day as string) : null;
+      const ahead = Math.max(1, Number(input.days_ahead ?? 7));
+      const options = await listOptions({
+        day: single ?? undefined,
+        from: single ? undefined : localDay(),
+        to: single ? undefined : shiftDay(localDay(), ahead - 1),
+        openOnly: input.open_only !== false,
+      });
+      return JSON.stringify({
+        count: options.length,
+        options,
+        note:
+          options.length === 0
+            ? "No options stored for that window. Do NOT invent one — offer to add one if he sends a poster."
+            : "These are POSSIBILITIES, not appointments. Offer at most ONE, phrased as \"man könnte …\".",
       });
     }
 

@@ -15,6 +15,7 @@ import { join } from "node:path";
 
 export const BEHAVIOR_FILES = [
   "src/lib/chat.ts", // the persona + the tool-calling loop (retry, verification)
+  "src/app/api/chat/route.ts", // how much history the model sees, and what the model is called with
   "src/lib/claude-tools.ts", // every tool result the model reads
   "src/lib/coach.ts", // the live context it reasons over
   "src/lib/day.ts", // how a plan is written and read back

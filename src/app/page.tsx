@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ListsPanel } from "@/components/lists/ListsPanel";
 import { TodayPanel } from "@/components/today/TodayPanel";
+import { CalendarPanel } from "@/components/calendar/CalendarPanel";
 import { FeedPanel, prefetchFeed } from "@/components/feed/FeedPanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
 import { RewardsPanel } from "@/components/rewards/RewardsPanel";
@@ -26,9 +27,14 @@ import { setupNotifications } from "@/lib/notifications";
 // that ARE done turn into a room. Coins come from the achievement record that already existed
 // (finished tasks, habit days, milestones, goals) — see src/lib/rewards.ts for the rates and why
 // they are what they are.
-type Tab = "chat" | "today" | "feed" | "lists" | "rewards" | "stats";
+//
+// The Calendar tab exists because of his note "App-Idee: Event-Tab mit Poster-Analyse" (2026-10-10) and
+// the older "Kalenderansicht in der App statt Google Calendar, mit eigenen Funktionen": a month view
+// that holds his real appointments AND the events he might go to — the latter as OPTIONS, deliberately
+// not bookings, so "unverbindliche Ideen" do not clog the calendar.
+type Tab = "chat" | "today" | "calendar" | "feed" | "lists" | "rewards" | "stats";
 
-const TABS: Tab[] = ["chat", "today", "feed", "lists", "rewards", "stats"];
+const TABS: Tab[] = ["chat", "today", "calendar", "feed", "lists", "rewards", "stats"];
 
 export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -148,6 +154,8 @@ export default function Home() {
             <ChatPanel onItemsChange={refreshItems} />
           ) : tab === "today" ? (
             <TodayPanel refreshKey={refreshKey} onItemsChange={refreshItems} />
+          ) : tab === "calendar" ? (
+            <CalendarPanel />
           ) : tab === "feed" ? (
             <FeedPanel />
           ) : tab === "lists" ? (

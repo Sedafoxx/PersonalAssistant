@@ -39,6 +39,7 @@ const TESTS = [
   { file: "bluesky-accounts-test.ts", tier: "cheap", what: "bluesky by named account: only the account's own posts, real permalinks, capped picks" },
   { file: "brief-day-test.ts", tier: "cheap", what: "the daily brief after the New-chat button: once per day, never twice, still shows" },
   { file: "chat-days-test.ts", tier: "cheap", what: "the chat's date separators: once per day change, never mid-session, 04:00 boundary" },
+  { file: "options-test.ts", tier: "cheap", what: "event options are POSSIBILITIES, not tasks: one row per poster, offered by day" },
   { file: "register-identity-test.ts", tier: "cheap", what: "one register, one identity: Kühlschrank and kuehlschrank are the same name" },
   { file: "goal-kind-test.ts", tier: "cheap", what: "one goal, both natures: 'both' keeps a streak AND owns its number through a tree" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
@@ -61,6 +62,7 @@ const TESTS = [
   { file: "auth-gate-test.ts", tier: "cheap", what: "who gets in: the browser, the NextAuth handshake, the crons, and the one owner" },
   { file: "rewards-test.ts", tier: "cheap", what: "the coin economy cannot mint or lose money: idempotent payouts, exponential prices, refusals that change nothing" },
   { file: "day-lifecycle-test.ts", tier: "cheap", what: "a habit todo expires with its day instead of resurfacing forever, and a todo can leave today without being deleted" },
+  { file: "options-test.ts", tier: "cheap", what: "event options: a possibility, not a task and not a booking (his calendar note, 2026-10-10)" },
   // The eval tier: behaviour on his own sentences. It makes model calls, so it runs in --tier all (and
   // on its own via `npm run eval`), never in the fast loop.
   { file: "eval-run.ts", tier: "eval", what: "behaviour on his own cases: the tool calls made, the state left behind, and how many turns it took" },
