@@ -305,6 +305,30 @@ async function main(): Promise<void> {
     resembling.warning ?? "(no warning)"
   );
 
+  // --- 7a. THE OPEN DOOR (2026-10-10, and it cost him the pantry) -------------
+  //
+  // retire_register asked for only two things: a name that resolves, and a reason of five characters. So a
+  // restructure run emptied his Vorratsschrank — 26 items — with a fluent sentence about a "duplicate
+  // inventory slot". mergeSlots, moveFact, retireSlot and compaction all refuse a register; this path did
+  // not, and it needed no intent, only a plausible sentence.
+  //
+  // READ-ONLY ON PURPOSE: this asserts against the REAL pantry rather than a marker, because the thing
+  // being protected is his own data — and a check that cannot touch it is a check that cannot cause the
+  // incident it is guarding against.
+  const before = await getRegister("vorratsschrank");
+  const refused = await retireRegister("vorratsschrank", "test: retiring the pantry for no good reason");
+  const after = await getRegister("vorratsschrank");
+  check(
+    "7a. HIS OWN pantry cannot be retired by a reason string (the door that emptied it)",
+    refused.changed === false &&
+      (after?.items.length ?? 0) === (before?.items.length ?? 0) &&
+      (after?.items.length ?? 0) > 0,
+    refused.changed ? "IT WAS RETIRED — the door is still open" : refused.note.slice(0, 110)
+  );
+
+  // ... and the door still opens for a leftover register of OURS (check 5d above retires the marker one,
+  // which is exactly what he asked the tool for on 2026-10-07: four test registers off the board).
+
   // --- 7. the leak this suite had -------------------------------------------
   //
   // EVERYTHING with the marker prefix, not the snapshot of ids read earlier: that snapshot was taken
@@ -323,7 +347,7 @@ async function main(): Promise<void> {
     .select("id")
     .like("key_norm", `${marker}%`);
   check(
-    "7. cleanup: nothing with the marker prefix is left in the live store",
+    "8. cleanup: nothing with the marker prefix is left in the live store",
     (remaining ?? []).length === 0,
     `${leftover?.length ?? 0} row(s) removed`
   );

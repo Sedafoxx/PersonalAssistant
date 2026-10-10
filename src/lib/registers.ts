@@ -344,7 +344,11 @@ export interface RegisterAdminResult {
  * A reason of five characters or more is required, for the same reason it is required there: "this is not
  * current" without a why is a deletion wearing a soft word, and he is entitled to read the why in a year.
  */
-export async function retireRegister(term: string, reason: string): Promise<RegisterAdminResult> {
+export async function retireRegister(
+  term: string,
+  reason: string,
+  opts?: { allowNonEmpty?: boolean }
+): Promise<RegisterAdminResult> {
   const clean = reason.trim();
   if (clean.length < 5) {
     return {
@@ -376,6 +380,35 @@ export async function retireRegister(term: string, reason: string): Promise<Regi
       rows: 0,
       note: `more than one register matches "${term}": ${matches.map((m) => m.key).join(", ")} — say which`,
       candidates: matches.map(toCandidate),
+    };
+  }
+
+  // HIS OWN FOUR REGISTERS MAY NOT BE RETIRED AS A SIDE EFFECT.
+  //
+  // WHY (2026-10-10, and it cost him his pantry): this function asked only for a resolvable name and a
+  // reason of five characters, so a restructure run emptied his Vorratsschrank — 26 items — with a fluent
+  // sentence about a "duplicate inventory slot". mergeSlots, moveFact, retireSlot and compaction all
+  // refuse a register; this was the open door, and it needed no intent, only a plausible sentence.
+  //
+  // THE LINE IS HOW MANY ITEMS IT HOLDS — no. That was the first attempt, and the test suite refuted it
+  // in one run: a register can NEVER be empty (update_register refuses to write one: "nothing to store"),
+  // so "empty vs full" is not a distinction that exists. The distinction that DOES exist is HIS vs left
+  // over: what he asked for on 2026-10-07 was four TEST registers taken off the board ("Nova sollte vier
+  // Testregister stilllegen"), and the four below are not test registers — they are his fridge, his
+  // pantry, his freezer, his household. Those need him to say so, not a model to decide.
+  //
+  // `opts.allowNonEmpty` is the deliberate door for that case; it stays unreachable from the tool call.
+  const CORE = new Set(["kuehlschrank", "vorratsschrank", "tiefkuehlfach", "haushalt"]);
+  if (CORE.has(matches[0].key.trim().toLowerCase()) && !opts?.allowNonEmpty) {
+    const held = (matches[0] as { items?: string[] }).items ?? [];
+    return {
+      changed: false,
+      key: matches[0].key,
+      rows: 0,
+      note:
+        `"${matches[0].key}" is one of HIS OWN registers (fridge, pantry, freezer, household) and it holds ` +
+        `${held.length} item(s). Retiring it takes it off the board entirely — only do that if HE asked for ` +
+        `it by name. Change what he HAS with update_register.`,
     };
   }
 
