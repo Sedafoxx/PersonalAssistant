@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runAssistant } from "@/lib/chat";
 import { buildAssistantContext, extractMemories } from "@/lib/coach";
-import { logChatMessages, getThread, getConversationTurns } from "@/lib/chat-log";
+import { logChatMessages, getThread, getConversationTurns, getConversationWindow } from "@/lib/chat-log";
 import { createConversation, getConversation as getConversationMeta, setActiveConversation, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
 
 // Chat contract: POST { message: string, conversation_id?: string, client_id?: string }.
@@ -49,13 +49,15 @@ export async function POST(req: NextRequest) {
       try {
         const userText = String(message ?? "").trim();
 
-        // The newest 40 turns of THIS conversation are the model's window. The merge with
-        // `${id}:coach` that used to happen here is gone: that history is genuinely part of
-        // the conversation now (migration 0031 folded it in), so there is nothing to merge
-        // at read time.
+        // The model's window is the last TWO APP-DAYS of this conversation, capped at 40 turns
+        // (2026-10-09, his ask: "you fetched all messages instead of just the 2 days"). The chat is
+        // divided by day in the UI, so the context is bounded by the same unit instead of a raw turn
+        // count that means a week when he writes little. The merge with `${id}:coach` that used to
+        // happen here is gone: that history is part of the conversation now (migration 0031 folded it
+        // in), so there is nothing to merge at read time.
         let history: { role: string; content: string; created_at: string }[] = [];
         try {
-          history = await getConversationTurns(conversationId, 40);
+          history = await getConversationWindow(conversationId, { days: 2, maxTurns: 40 });
         } catch {
           history = []; // an unreadable history must not cost the user their answer
         }
@@ -150,7 +152,9 @@ export async function GET(req: NextRequest) {
     const params = new URL(req.url).searchParams;
     const conversationId = params.get("conversation_id");
     if (conversationId) {
-      const messages = await getConversationTurns(conversationId, 200).catch(() => []);
+      const messages = await getConversationWindow(conversationId, { days: 2, maxTurns: 200 }).catch(
+        () => []
+      );
       return NextResponse.json({ messages, conversation_id: conversationId });
     }
 

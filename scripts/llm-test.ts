@@ -94,11 +94,20 @@ function walk(dir: string, out: string[] = []): string[] {
 const files = walk(SRC).map((f) => f.replace(/\\/g, "/"));
 
 const constructs = files.filter((f) => readFileSync(f, "utf8").includes("new OpenAI("));
-const ALLOWED = ["src/lib/llm.ts", "src/lib/embeddings.ts", "src/app/api/transcribe/route.ts"];
+// images.ts is the FOURTH and it is deliberate: the chat model is swappable (currently DeepSeek) and
+// cannot see, so reading a poster needs an OPENAI-only client. Same exception as embeddings and
+// transcription, for the same reason — and its own test (images-test) pins that it does NOT import the
+// shared client and does NOT read LLM_MODEL, so a "tidy-up" onto llmClient() fails there first.
+const ALLOWED = [
+  "src/lib/llm.ts",
+  "src/lib/embeddings.ts",
+  "src/app/api/transcribe/route.ts",
+  "src/lib/images.ts",
+];
 const unexpected = constructs.filter((f) => !ALLOWED.includes(f));
 
 check(
-  "5. only three files construct a client: the shared one, embeddings, transcription",
+  "5. only the known files construct a client: the shared one, embeddings, transcription, vision",
   unexpected.length === 0,
   unexpected.length ? `NEW COPIES IN: ${unexpected.join(", ")}` : constructs.join(", ")
 );

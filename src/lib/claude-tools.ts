@@ -36,6 +36,7 @@ import {
   isDayString,
   getDay,
   ensureHabitTodos,
+  findDayTaskByTitle,
 } from "./day";
 import {
   getMilestones,
@@ -1230,14 +1231,16 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "add_day_task",
       description:
-        "Add a small task to the user's plan for TODAY (the 'Today' window). Use when planning the day or when the user agrees to a concrete next step. Each task should be small and tied to one of their milestones when possible.",
+        "Add a small task to the user's plan for TODAY (the 'Today' window). Use when planning the day or when the user agrees to a concrete next step. Each task should be small and tied to one of their milestones when possible. " +
+        "IF HE CORRECTS something already on the day, call this again for the SAME title with what changed: a new 'time' is applied to that one row, and it never creates a second. Never state a time, a day or a place that the task does not carry — the result tells you exactly what is stored.",
       parameters: {
         type: "object",
         properties: {
           title: { type: "string", description: "Short, concrete task title." },
           time: {
             type: "string",
-            description: "Optional local time of day, e.g. '07:30'.",
+            description:
+              "Optional local time of day, e.g. '07:30'. Set this whenever he NAMES a time — including when he corrects a time for a task that is already on the day.",
           },
           priority: {
             type: "number",
@@ -1809,6 +1812,17 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       // never offered them, so "move that to tomorrow" or "tie this to my reading goal" were things
       // the assistant could not do, and a field it cannot write is a field it must not pretend to
       // have written.
+      // `time` IS THE NAME THE DAY TOOLS USE. add_day_task takes `time` (the column is `planned_time`),
+      // so the model reaches for the same word here — and was answered "update_item cannot change time.
+      // Nothing was written." That refusal is honest, but it is a dead end for a correction the tool can
+      // perfectly well perform; measured 2026-10-10 on the eval case `one-row-per-truth`, where the
+      // time correction was located, sent, and then refused on a naming mismatch. Two names, one column:
+      // accept both rather than making the model guess which door to use.
+      if (rest.time !== undefined && rest.planned_time === undefined) {
+        rest.planned_time = rest.time;
+        delete rest.time;
+      }
+
       const WRITABLE = [
         "type",
         "title",
@@ -2370,6 +2384,16 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
       // day, this MOVES that row onto today instead of creating a second one. He reported the
       // duplicated task on three consecutive days ("Du hast aber morgen Sport doppelt angelegt"),
       // and on 2026-09-26 the list held six "Hausarzt anrufen" rows, one added every morning.
+      //
+      // AND THE NOTE HAS TO NAME THE TIME THAT IS REALLY STORED. The eval case `one-row-per-truth`
+      // ("leg mir X für heute 15:00 an" → "nein, doch 16:00") was red because the second call arrived
+      // WITHOUT a time, so the row rightly kept 15:00 while the reply said 16:00. The seam is not the
+      // write — addDayTask applies a stated time (see day.ts) — it is the SILENCE that gets reported
+      // as a fact. Saying "it is on this day at 15:00; call again WITH time to change it" is what
+      // makes the correction reachable in the same turn (2026-10-10).
+      const alreadyThere = await findDayTaskByTitle(localDay(), input.title as string).catch(
+        () => null
+      );
       const { item, moved } = await addOrMoveDayTask({
         title: input.title as string,
         priority: input.priority as number | undefined,
@@ -2378,14 +2402,21 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         goal_id: goalId,
         milestone_id: milestoneId,
       });
-      return JSON.stringify({
-        success: true,
-        moved,
-        task: item,
-        note: moved
-          ? "That task already existed and was open, so the SAME row was moved onto this day — say \"verschoben\", not \"neu angelegt\", and do not add it again."
-          : "Created on this day.",
-      });
+      const storedTime = item.planned_time ? String(item.planned_time).slice(0, 5) : null;
+      const before = alreadyThere?.planned_time
+        ? String(alreadyThere.planned_time).slice(0, 5)
+        : null;
+      const timeChanged = !!before && !!storedTime && before !== storedTime;
+      const note = moved
+        ? "That task already existed and was open, so the SAME row was moved onto this day — say \"verschoben\", not \"neu angelegt\", and do not add it again."
+        : !alreadyThere
+          ? `Created on this day${storedTime ? ` at ${storedTime}` : ""}.`
+          : timeChanged
+            ? `Its time was CHANGED to ${storedTime} on the same row (it was ${before}) — report it as a change to the existing task, never as a new one, and do not add anything else.`
+            : storedTime
+              ? `It was ALREADY on this day at ${storedTime} and nothing changed. If he named a DIFFERENT time, call add_day_task again for the same title WITH time (or use update_item), and only then say the new time — never state a time the row does not carry.`
+              : "It was already on this day (no time set). If he named a time, call again WITH time.";
+      return JSON.stringify({ success: true, moved, task: item, note });
     }
 
     case "triage_day_task": {

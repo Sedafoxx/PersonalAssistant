@@ -698,7 +698,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           }`}
         >
           {(voiceError ?? fileError) ??
-            "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file"}
+            "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster"}
         </p>
       </div>
     </div>

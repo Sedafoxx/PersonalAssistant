@@ -40,6 +40,7 @@ const TESTS = [
   { file: "brief-day-test.ts", tier: "cheap", what: "the daily brief after the New-chat button: once per day, never twice, still shows" },
   { file: "chat-days-test.ts", tier: "cheap", what: "the chat's date separators: once per day change, never mid-session, 04:00 boundary" },
   { file: "options-test.ts", tier: "cheap", what: "event options are POSSIBILITIES, not tasks: one row per poster, offered by day" },
+  { file: "images-test.ts", tier: "cheap", what: "a poster becomes text: images are recognised, and vision stays on OPENAI_API_KEY (not the swappable chat client)" },
   { file: "register-identity-test.ts", tier: "cheap", what: "one register, one identity: Kühlschrank and kuehlschrank are the same name" },
   { file: "goal-kind-test.ts", tier: "cheap", what: "one goal, both natures: 'both' keeps a streak AND owns its number through a tree" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },

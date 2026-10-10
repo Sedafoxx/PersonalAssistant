@@ -254,14 +254,29 @@ export const CASES: EvalCase[] = [
       const db = createServiceClient();
       await db.from("items").delete().like("title", `%${marker}%`);
     } }),
-    expect: async ({ dayTitles, marker }) => {
+    expect: async ({ dayTitles, marker, calls }) => {
       const rows = (await dayTitles(localDay())).filter((r) => r.title.includes(marker));
+      // The calls are printed, like the plan case does: without them a red run says only "15:00" and
+      // leaves the seam (which tool was used for the correction) to be guessed at.
+      // The ARGUMENTS matter here, not just the names: a correction that arrives without a time looks
+      // identical to one that arrives with it if only the tool name is printed.
+      const used =
+        calls
+          .map((c) => {
+            const raw = c as unknown as Record<string, unknown>;
+            const args = raw.args ?? raw.arguments ?? raw.input ?? {};
+            return `${c.name}(${JSON.stringify(args).slice(0, 160)})`;
+          })
+          .join(" | ") || "none";
       return [
         {
           ok: rows.length === 1,
-          detail: `${rows.length} row(s) with the marker: ${JSON.stringify(rows)}`,
+          detail: `${rows.length} row(s) with the marker: ${JSON.stringify(rows)} | calls: ${used}`,
         },
-        { ok: rows[0]?.time === "16:00", detail: `time is ${rows[0]?.time ?? "(none)"} — the correction must be applied, not added` },
+        {
+          ok: rows[0]?.time === "16:00",
+          detail: `time is ${rows[0]?.time ?? "(none)"} — the correction must be applied, not added | calls: ${used}`,
+        },
       ];
     },
   },

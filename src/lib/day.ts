@@ -374,7 +374,23 @@ export async function addDayTask(input: AddDayTaskInput): Promise<Item> {
   // Never a second copy of the same task on the same day: the existing row is
   // returned instead, so a re-plan is idempotent rather than duplicating work.
   const existing = await findDayTaskByTitle(day, input.title);
-  if (existing) return existing;
+  if (existing) {
+    // A SECOND STATEMENT ABOUT THE SAME TASK IS A CORRECTION, NOT A COPY — and until now the
+    // correction was thrown away together with the duplicate it prevented. The row came back exactly
+    // as it was, so "leg mir X für heute 15:00 an" → "nein, doch 16:00" left 15:00 on his day, and
+    // the eval case `one-row-per-truth` had been red for precisely this (2026-10-10). Prevent-or-
+    // ignore is not the same as prevent-or-apply: the second sentence is the one he means.
+    //
+    // Only a STATED time is applied. Silence must not wipe a time that is already on the row — the
+    // same rule the event options use for a poster sent twice.
+    if (input.planned_time && input.planned_time !== existing.planned_time) {
+      const corrected = await updateDayTask(existing.id, {
+        planned_time: input.planned_time,
+      }).catch(() => null);
+      if (corrected) return corrected;
+    }
+    return existing;
+  }
 
   // ... and never a second copy CARRIED OVER from an earlier day.
   //

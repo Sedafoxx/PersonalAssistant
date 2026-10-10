@@ -145,9 +145,10 @@ rows.sort((x, y) => badness(y) - badness(x) || y.mb - x.mb);
 
 let broken = 0;
 for (const r of rows) {
-  const bad = r.unpaired + r.misplaced + r.orphans > 0;
+  // Duplicates 400 just as hard as the rest, so they count as broken too.
+  const bad = r.unpaired + r.misplaced + r.orphans + r.dupes > 0;
   if (bad) broken++;
-  const flag = bad ? "*** BROKEN" : r.dupes > 0 ? "  dupes  " : "    ok   ";
+  const flag = bad ? (r.unpaired + r.misplaced + r.orphans > 0 ? "*** BROKEN" : "  dupes  ") : "    ok   ";
   const age =
     r.ageMin !== undefined
       ? `  written ${r.ageMin < 60 ? `${Math.round(r.ageMin)}min` : `${(r.ageMin / 60).toFixed(1)}h`} ago`

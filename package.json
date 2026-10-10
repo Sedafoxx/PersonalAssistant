@@ -26,6 +26,7 @@
     "habits:test": "node --env-file=.env.local --import tsx scripts/habits-test.ts",
     "options:test": "node --env-file=.env.local --import tsx scripts/options-test.ts",
     "goal:habit": "node --env-file=.env.local --import tsx scripts/make-habit.ts",
+    "images:test": "node --env-file=.env.local --import tsx scripts/images-test.ts",
     "habits:classify": "node --env-file=.env.local --import tsx scripts/classify-habits.ts",
     "memory:retire": "node --env-file=.env.local --import tsx scripts/retire-facts.ts",
     "memory:fact": "node --env-file=.env.local --import tsx scripts/remember-fact.ts",

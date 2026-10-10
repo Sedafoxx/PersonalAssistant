@@ -197,6 +197,25 @@ async function main(): Promise<void> {
     `${weeklyTodos.length} todo(s) for the weekly streak`
   );
 
+  // --- 8. a corrected time is APPLIED, not swallowed -------------------------
+  //
+  // The eval case `one-row-per-truth` ("leg mir X für heute 15:00 an" → "nein, doch 16:00") was red
+  // because addDayTask returned the existing row UNTOUCHED — and preventing the duplicate without
+  // applying the correction is not the same as getting it right; the second sentence is the one he
+  // means. Pinned here cheaply, so the model-based eval is not the only thing guarding it.
+  const correction = `${marker} correction`;
+  const at15 = await addOrMoveDayTask({ title: correction, planned_for: today, planned_time: "15:00" });
+  created.push(at15.item.id);
+  const at16 = await addOrMoveDayTask({ title: correction, planned_for: today, planned_time: "16:00" });
+  const correctionRows = await rowsNamed(correction);
+  check(
+    "8. a later time for the same task lands on the ONE row (no twin, no ignored correction)",
+    at16.item.id === at15.item.id &&
+      correctionRows.length === 1 &&
+      at16.item.planned_time === "16:00",
+    `${correctionRows.length} row(s), time ${at16.item.planned_time ?? "(none)"}`
+  );
+
   // --- cleanup ---------------------------------------------------------------
   for (const id of created) await deleteItem(id).catch(() => undefined);
   // The sweep's own rows carry the marker in their title (they are named after the goal).

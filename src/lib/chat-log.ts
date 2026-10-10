@@ -1,4 +1,5 @@
 import { createServiceClient } from "./supabase";
+import { logicalDay } from "./dates";
 
 // Persist chat turns so the suggestion engine can learn from how the user
 // actually talks to the assistant (where it fails, what they repeat, what they
@@ -113,8 +114,47 @@ export async function getConversationTurns(
   return orderTurns((data ?? []) as ChatMessageRow[]);
 }
 
-// What the UI renders: a wider window than the model gets (200 vs 40), because the screen
-// should show the whole conversation even though the model only reads the tail of it.
+/**
+ * Where a day-bounded window STARTS, in ISO: the app's day, at its 04:00 boundary.
+ *
+ * The chat is now divided by day (lib/chat-days.ts), so the history should be bounded by the same unit
+ * rather than by a raw turn count. A day starts at 04:00 local — the boundary logicalDay() already uses
+ * for todos and reflections — so a 01:30 message belongs to the day that is ending.
+ */
+function dayWindowStart(days: number, now = new Date()): string {
+  const [y, m, d] = logicalDay(now).split("-").map(Number);
+  return new Date(y, m - 1, d - (days - 1), 4, 0, 0).toISOString();
+}
+
+/**
+ * The last `days` app-days of ONE conversation, newest `maxTurns` turns at most.
+ *
+ * WHY DAYS AND NOT A TURN COUNT (2026-10-09, his ask): "i believe right now you fetched all messages
+ * instead of just the 2 days." A fixed 40 turns means "the whole week" when he writes little and "two
+ * hours" when he writes a lot; the day is the unit both he and the UI think in, so the model and the
+ * screen read the same two days. `maxTurns` stays as a HARD CEILING so one very long day cannot grow the
+ * context without limit — days decide the floor, the cap decides the ceiling.
+ */
+export async function getConversationWindow(
+  conversationId: string,
+  opts: { days?: number; maxTurns?: number } = {}
+): Promise<ChatMessageRow[]> {
+  const days = opts.days ?? 2;
+  const maxTurns = opts.maxTurns ?? 200;
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("chat_messages")
+    .select("role,content,created_at")
+    .eq("conversation_id", conversationId)
+    .gte("created_at", dayWindowStart(days))
+    .order("created_at", { ascending: false })
+    .limit(maxTurns);
+  if (error) throw new Error(error.message);
+  return orderTurns((data ?? []) as ChatMessageRow[]);
+}
+
+// What the UI renders: the same day window as the model, only with a higher turn ceiling — the screen
+// shows what the day contains even though the model reads at most a few dozen of those turns.
 export async function getThreadTurns(
   conversationId: string,
   limit = 200

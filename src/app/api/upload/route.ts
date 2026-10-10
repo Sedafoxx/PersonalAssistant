@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import { describeImage, isImageName } from "@/lib/images";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // pdf/docx parsing can be slow on big files
+export const maxDuration = 60; // pdf/docx parsing and a vision call can be slow on big files
 
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 const MAX_CHARS = 50000; // keep the prompt sane for huge files
 
 // Extract readable text from an uploaded file so it can be fed to the assistant.
-// Supports PDF (pdf-parse), DOCX (mammoth), and any plain-text file (txt, md,
-// csv, json, code…). Returns { name, text }.
+// Supports PDF (pdf-parse), DOCX (mammoth), IMAGES (OpenAI vision — see lib/images.ts),
+// and any plain-text file (txt, md, csv, json, code…). Returns { name, text }.
+//
+// IMAGES USED TO FALL THROUGH TO `file.text()`, which handed the model a screenful of binary mojibake.
+// That is the difference his note of 2026-10-10 needed ("Ich sehe ein cooles Poster … schicke es dem
+// Assistenten. Der Assistent analysiert die Inhalte"): a picture is turned into text HERE, so the
+// conversation — and the add_event_option call that follows — needs no special case.
 export async function POST(req: NextRequest) {
   try {
     const form = await req.formData();
@@ -34,6 +40,10 @@ export async function POST(req: NextRequest) {
       const buf = Buffer.from(await file.arrayBuffer());
       const result = await mammoth.extractRawText({ buffer: buf });
       text = result.value ?? "";
+    } else if (isImageName(name)) {
+      // The poster case. OPENAI-only by design (DeepSeek cannot see) — lib/images.ts explains why.
+      const buf = Buffer.from(await file.arrayBuffer());
+      text = await describeImage(buf, file.name);
     } else {
       text = await file.text();
     }

@@ -114,16 +114,24 @@ async function runCase(c: EvalCase): Promise<CaseResult> {
       console.log(`    fixture: ${fixture.note}`);
     }
 
-    // The context she would really have. A failure to build it must not break the case: an eval that
-    // cannot run is a result too, and it is reported as one.
-    let context = "";
-    try {
-      context = await buildAssistantContext({ intent: messages[0] ?? "" });
-    } catch (err) {
-      console.log(`    context could not be built: ${(err as Error).message}`);
-    }
-
     for (const m of messages) {
+      // THE CONTEXT IS REBUILT FOR EVERY TURN — it used to be built once, before the loop, and passed
+      // unchanged to every message. So a second turn was answered against the day as it looked BEFORE
+      // the first turn wrote anything: the thing it had just created was missing from its own view of
+      // the day. Measured on 2026-10-10 with the case `one-row-per-truth` — "nein, doch 16:00." landed
+      // on an unrelated item ("Demo mit Resi") in five consecutive runs, and the case had been red for
+      // months because of it. A turn must see the world its previous turn left behind, or the case
+      // measures a fiction.
+      //
+      // A failure to build the context must not break the case: an eval that cannot run is a result
+      // too, and it is reported as one.
+      let context = "";
+      try {
+        context = await buildAssistantContext({ intent: m });
+      } catch (err) {
+        console.log(`    context could not be built: ${(err as Error).message}`);
+      }
+
       const reply = await runAssistant([{ role: "user", content: m }], {
         userContext: context,
         conversationId,

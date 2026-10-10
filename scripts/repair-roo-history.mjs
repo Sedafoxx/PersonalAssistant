@@ -2,28 +2,25 @@
 // repair-roo-history.mjs — repair or condense a Zoo/Roo-Code task history.
 //
 //   node repair-roo-history.mjs <history.json>                       # dry run: report problems
-//   node repair-roo-history.mjs <history.json> --heal                # normalise + dedupe + insert missing
-//   node repair-roo-history.mjs <history.json> --normalize           # normalise pairing only
-//   node repair-roo-history.mjs <history.json> --fix                 # insert missing results only
-//   node repair-roo-history.mjs <history.json> --truncate [id]       # drop from the first unpaired call onward
+//   node repair-roo-history.mjs <history.json> --heal                # reseat + merge + dedupe + fill gaps
+//   node repair-roo-history.mjs <history.json> --fix                 # fill truly-missing results only
+//   node repair-roo-history.mjs <history.json> --truncate [id]       # drop from the first bad call onward
 //   node repair-roo-history.mjs <history.json> --drop 3044,3045      # drop specific message indices
 //   node repair-roo-history.mjs <history.json> --prune [--keep=N] [--summary=f.md]
 //        Replace everything before the last N messages with one summary message, so the whole
 //        history fits the context window and the extension never has to trim it.
 //
-// DeepSeek enforces a STRICT, POSITIONAL tool protocol. For every assistant message carrying
-// tool_calls, the immediately following message must be a tool-result message answering each
-// of those ids. Three failures look different but all 400:
-//   unpaired   — a call with no result anywhere ("did not have response messages: <id>")
-//   duplicated — a result id appearing twice
-//   misplaced  — results present but not IMMEDIATELY after their call, e.g. two consecutive
-//                assistant messages whose results were merged into one later message
-//                ("insufficient tool messages following tool_calls message")
-//   orphan     — a result whose call is absent
-// Counting results is not enough; only adjacency is. Everything below checks adjacency.
+// DeepSeek enforces a STRICT, POSITIONAL tool protocol: for every assistant message carrying
+// tool_calls, the message IMMEDIATELY after it must be a user message answering each of those
+// ids. Four faults all 400, and only the first is visible by counting:
+//   unpaired   a call with no result anywhere
+//   misplaced  results exist but are not adjacent to their call
+//   orphan     a result whose call is absent
+//   duplicated a result id appearing twice
+// Repair order matters: re-seat displaced results BEFORE filling gaps, or the fill creates
+// duplicates of results that already existed somewhere else.
 //
-// The file must NOT be the extension's active task while you edit it, or the next
-// message will overwrite your change.
+// The file must NOT be the extension's active task while you edit it.
 import fs from "node:fs";
 
 const args = process.argv.slice(2);
@@ -37,7 +34,7 @@ const opt = (name, def) => {
 };
 
 if (!file) {
-  console.error("usage: node repair-roo-history.mjs <api_conversation_history.json> [--heal|--normalize|--fix|--truncate|--drop|--prune]");
+  console.error("usage: node repair-roo-history.mjs <api_conversation_history.json> [--heal|--fix|--truncate|--drop|--prune]");
   process.exit(1);
 }
 
@@ -50,11 +47,11 @@ if (!Array.isArray(history)) {
 const contentOf = (m) => (Array.isArray(m?.content) ? m.content : []);
 const blocksOf = (m) =>
   Array.isArray(m?.content) ? m.content : [{ type: "<string>", text: String(m?.content ?? "") }];
-const resultIds = (m) =>
+const resultIdsOf = (m) =>
   contentOf(m)
     .filter((b) => b?.type === "tool_result" && b.tool_use_id)
     .map((b) => b.tool_use_id);
-const useIds = (m) =>
+const useIdsOf = (m) =>
   contentOf(m)
     .filter((b) => b?.type === "tool_use" && b.id)
     .map((b) => b.id);
@@ -68,28 +65,22 @@ function analyze(h) {
     }
   });
   const counts = new Map();
-  for (const m of h) {
-    for (const b of contentOf(m)) {
-      if (b?.type === "tool_result" && b.tool_use_id)
-        counts.set(b.tool_use_id, (counts.get(b.tool_use_id) ?? 0) + 1);
-    }
-  }
+  for (const m of h) for (const id of resultIdsOf(m)) counts.set(id, (counts.get(id) ?? 0) + 1);
   const allUses = new Set(uses.map((u) => u.id));
 
-  // POSITIONAL checks
   const misplaced = [];
   h.forEach((m, i) => {
     if (m?.role !== "assistant") return;
-    const ids = useIds(m);
+    const ids = useIdsOf(m);
     if (!ids.length) return;
-    const next = h[i + 1];
-    const answered = new Set(resultIds(next));
+    const answered = new Set(resultIdsOf(h[i + 1]));
     const missing = ids.filter((id) => !answered.has(id));
     if (missing.length) misplaced.push({ msg: i, missing });
   });
+
   const orphans = [];
   h.forEach((m, i) => {
-    for (const id of resultIds(m)) if (!allUses.has(id)) orphans.push({ msg: i, id });
+    for (const id of resultIdsOf(m)) if (!allUses.has(id)) orphans.push({ msg: i, id });
   });
 
   return {
@@ -127,15 +118,19 @@ function report(h) {
   return a;
 }
 
+function isClean(h) {
+  const a = analyze(h);
+  return !a.dupes.length && !a.unpaired.length && !a.misplaced.length && !a.orphans.length;
+}
+
 function backup() {
   const bak = `${file}.bak`;
-  if (!fs.existsSync(bak)) fs.copyFileSync(file, bak); // keep the FIRST (original) backup
+  if (!fs.existsSync(bak)) fs.copyFileSync(file, bak);
   return bak;
 }
 
 function write(h, note) {
-  const a = analyze(h);
-  if (a.unpaired.length || a.misplaced.length || a.orphans.length || a.dupes.length) {
+  if (!isClean(h)) {
     console.error("aborting: history is still not positional-clean:");
     report(h);
     process.exit(1);
@@ -145,51 +140,71 @@ function write(h, note) {
   console.log(`\n${note} Now ${h.length} messages. Backup: ${bak}`);
 }
 
-/** Make every assistant tool_calls turn immediately answered by its results. */
-function normalize(h) {
-  let mergedAssistants = 0;
-  let mergedUsers = 0;
-  let movedResults = 0;
-
-  // (A) two assistant messages in a row (one turn split across messages) -> merge them,
-  //     so the single following results message answers the combined call set.
+/** Two assistant messages in a row: one turn split across messages. Merge their calls. */
+function mergeAssistantRuns(h) {
+  let merged = 0;
   for (let i = 0; i + 1 < h.length; ) {
     if (h[i]?.role === "assistant" && h[i + 1]?.role === "assistant") {
       h[i].content = [...contentOf(h[i]), ...contentOf(h[i + 1])];
       h.splice(i + 1, 1);
-      mergedAssistants++;
+      merged++;
       continue;
     }
     i++;
   }
+  return merged;
+}
 
-  // (B) a user message with no results followed by one WITH results (e.g. an env-only message
-  //     sitting between a call and its answer) -> merge, results first.
-  for (let i = 0; i + 1 < h.length; ) {
-    const a = h[i];
-    const b = h[i + 1];
-    if (a?.role === "user" && b?.role === "user") {
-      const aRes = contentOf(a).some((x) => x?.type === "tool_result");
-      const bRes = contentOf(b).filter((x) => x?.type === "tool_result");
-      if (!aRes && bRes.length) {
-        h[i].content = [...bRes, ...contentOf(a), ...contentOf(b).filter((x) => x?.type !== "tool_result")];
-        h.splice(i + 1, 1);
-        mergedUsers++;
-        continue;
+/** Move every result so it directly follows the assistant message that asked for it. */
+function reseatResults(h) {
+  let moved = 0;
+  for (let i = 0; i < h.length; i++) {
+    if (h[i]?.role !== "assistant") continue;
+    const ids = useIdsOf(h[i]);
+    if (!ids.length) continue;
+
+    const found = [];
+    for (let j = i + 1; j < h.length; j++) {
+      const blocks = contentOf(h[j]);
+      if (!blocks.length) continue;
+      const keep = [];
+      for (const b of blocks) {
+        if (b?.type === "tool_result" && ids.includes(b.tool_use_id)) found.push(b);
+        else keep.push(b);
+      }
+      if (keep.length !== blocks.length) {
+        moved += blocks.length - keep.length;
+        if (keep.length === 0) {
+          h.splice(j, 1);
+          j--;
+        } else {
+          h[j].content = keep;
+        }
       }
     }
-    i++;
-  }
+    if (!found.length) continue;
 
-  // (C) drop results that answer nothing.
+    let next = h[i + 1];
+    if (!(next && next.role === "user")) {
+      h.splice(i + 1, 0, { role: "user", content: [] });
+      next = h[i + 1];
+    }
+    next.content = [...found, ...contentOf(next)];
+  }
+  return moved;
+}
+
+/** Drop results whose call does not exist. */
+function dropOrphans(h) {
   const allUses = new Set();
-  for (const m of h) if (m?.role === "assistant") for (const id of useIds(m)) allUses.add(id);
+  for (const m of h) if (m?.role === "assistant") for (const id of useIdsOf(m)) allUses.add(id);
+  let dropped = 0;
   for (let i = 0; i < h.length; i++) {
     const blocks = contentOf(h[i]);
     if (!blocks.length) continue;
     const keep = blocks.filter((b) => !(b?.type === "tool_result" && !allUses.has(b.tool_use_id)));
     if (keep.length !== blocks.length) {
-      movedResults += blocks.length - keep.length;
+      dropped += blocks.length - keep.length;
       if (keep.length === 0) {
         h.splice(i, 1);
         i--;
@@ -198,10 +213,10 @@ function normalize(h) {
       }
     }
   }
-
-  return { mergedAssistants, mergedUsers, movedResults };
+  return dropped;
 }
 
+/** Keep the first occurrence of each result id. */
 function dedupeResults(h) {
   const seen = new Set();
   let removed = 0;
@@ -231,56 +246,80 @@ function dedupeResults(h) {
   return removed;
 }
 
-/** Give every call a result, placing it so it directly follows its assistant message. */
+/** Fill genuinely absent results — only ids with no result ANYWHERE, so nothing is duplicated. */
 function insertMissing(h) {
+  const present = new Set();
+  for (const m of h) for (const id of resultIdsOf(m)) present.add(id);
   let inserted = 0;
   for (let i = 0; i < h.length; i++) {
     if (h[i]?.role !== "assistant") continue;
-    const ids = useIds(h[i]);
-    if (!ids.length) continue;
-    const next = h[i + 1];
-    const answered = new Set(next?.role === "user" ? resultIds(next) : []);
-    const missing = ids.filter((id) => !answered.has(id));
+    const missing = useIdsOf(h[i]).filter((id) => !present.has(id));
     if (!missing.length) continue;
     const blocks = missing.map((id) => ({
       type: "tool_result",
       tool_use_id: id,
       content: "Tool call was interrupted before it completed; no result was recorded.",
     }));
-    if (next?.role === "user" && contentOf(next).some((b) => b?.type === "tool_result")) {
-      next.content = [...blocks, ...contentOf(next)];
-    } else {
-      h.splice(i + 1, 0, { role: "user", content: blocks });
-      i++;
+    let next = h[i + 1];
+    if (!(next && next.role === "user")) {
+      h.splice(i + 1, 0, { role: "user", content: [] });
+      next = h[i + 1];
     }
+    next.content = [...blocks, ...contentOf(next)];
+    for (const id of missing) present.add(id);
     inserted += blocks.length;
   }
   return inserted;
 }
 
 function clean(h) {
-  const n = normalize(h);
-  const removed = dedupeResults(h);
-  const inserted = insertMissing(h);
-  return `Normalised (merged ${n.mergedAssistants} assistant pair(s), ${n.mergedUsers} user pair(s), dropped ${n.movedResults} orphan result(s)), removed ${removed} duplicate(s), inserted ${inserted} missing result(s).`;
+  const merged = mergeAssistantRuns(h);
+  const reseated = reseatResults(h);
+  const orphans = dropOrphans(h);
+  const dupes = dedupeResults(h);
+  const filled = insertMissing(h);
+  return (
+    `Repaired: merged ${merged} split assistant run(s), re-seated ${reseated} displaced result(s), ` +
+    `dropped ${orphans} orphan(s), removed ${dupes} duplicate(s), filled ${filled} gap(s).`
+  );
+}
+
+// Machine-readable verdict, for watchers: { clean, lastPending, ... }.
+// lastPending is the in-flight signature — an unanswered tool call in the LAST message
+// means a request is still running (the extension writes the assistant message before its
+// results). Damage anywhere else is retry fallout and is always safe to repair.
+if (args.includes("--json")) {
+  const j = analyze(history);
+  const last = history[history.length - 1];
+  console.log(
+    JSON.stringify({
+      messages: history.length,
+      clean: !j.unpaired.length && !j.misplaced.length && !j.orphans.length && !j.dupes.length,
+      lastPending: !!last && last.role === "assistant" && useIdsOf(last).length > 0,
+      unpaired: j.unpaired.map((u) => u.id),
+      misplaced: j.misplaced.map((m) => ({ msg: m.msg, missing: m.missing })),
+      orphans: j.orphans.map((o) => o.id),
+      dupes: j.dupes.map(([id, n]) => ({ id, n })),
+    })
+  );
+  process.exit(0);
 }
 
 let a = report(history);
 
 if (flag === "--heal") {
   write(history, clean(history));
-} else if (flag === "--normalize") {
-  write(history, `Normalised: ${JSON.stringify(normalize(history))}`);
 } else if (flag === "--fix") {
-  const inserted = insertMissing(history);
-  write(history, `Patched ${inserted} call(s).`);
+  const filled = insertMissing(history);
+  write(history, `Patched ${filled} call(s).`);
 } else if (flag === "--truncate") {
   const hit = arg ? a.uses.find((u) => u.id === arg) : a.unpaired[0] ?? a.misplaced[0];
   if (!hit) {
     console.error(`no tool_use matching ${arg}`);
     process.exit(1);
   }
-  write(history.slice(0, hit.msg ?? hit), `Truncated at msg #${hit.msg}.`);
+  const at = a.unpaired.find((u) => u.id === arg)?.msg ?? a.misplaced.find((m) => m.missing.includes(arg))?.msg ?? a.misplaced[0]?.msg ?? 0;
+  write(history.slice(0, at), `Truncated at msg #${at}.`);
 } else if (flag === "--drop") {
   const idx = (arg ?? "")
     .split(",")
@@ -313,10 +352,24 @@ if (flag === "--heal") {
   );
 } else if (flag === "--prune") {
   const keep = Number(opt("keep", 150));
+  const keepTokens = Number(opt("keep-tokens", 0));
   const summaryPath = opt("summary", "");
   const before = history.length;
 
-  const cut = Math.max(0, before - keep);
+  // Cut position: by message count, or — better — by a TOKEN budget. Message size varies wildly
+  // (one file dump can outweigh twenty turns) and it is tokens that decide whether the extension
+  // trims to fit. The budget walk starts at the end and stops once the tail is worth keep-tokens.
+  let cut;
+  if (keepTokens > 0) {
+    let budget = 0;
+    cut = before;
+    while (cut > 0 && budget < keepTokens) {
+      cut--;
+      budget += Math.ceil(JSON.stringify(history[cut]).length / 4);
+    }
+  } else {
+    cut = Math.max(0, before - keep);
+  }
   let start = -1;
   for (let i = cut; i < history.length; i++) {
     const m = history[i];
@@ -326,8 +379,10 @@ if (flag === "--heal") {
     break;
   }
   if (start < 0) {
-    console.error("no clean user boundary found; try a smaller --keep");
-    process.exit(1);
+    // No plain user turn inside the window (a long run of tool results). Cut anywhere and let
+    // clean() dispose of the partial pair at the head — orphan results are dropped, unanswered
+    // calls are filled, and the array still starts with the summary user message.
+    start = cut;
   }
 
   const kept = history.slice(start);
@@ -351,5 +406,5 @@ if (flag === "--heal") {
   const note = clean(rebuilt);
   write(rebuilt, `Condensed ${before} -> ${rebuilt.length} messages (kept from #${start}). ${note}`);
 } else {
-  console.log("\n(dry run — pass --heal, --normalize, --fix, --truncate, --drop or --prune to write)");
+  console.log("\n(dry run — pass --heal, --fix, --truncate, --drop or --prune to write)");
 }
