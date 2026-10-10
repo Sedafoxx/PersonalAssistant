@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Throwaway: WHAT DID THE MODEL ACTUALLY SEND? The eval's `calls` carry only {name, ok}, but every
-// call is logged with its arguments — so the two add_day_task calls of one-row-per-truth can be read
-// instead of guessed at.
+// call is logged with its arguments — so the calls of one-row-per-truth can be read, not guessed at.
+//
+// Run: node scripts/_probe-one-row-args.mjs            # the newest calls, whatever they are
+//      node scripts/_probe-one-row-args.mjs update_item # only calls whose name matches
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 
@@ -14,22 +16,18 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABA
   auth: { persistSession: false },
 });
 
-// Filter in the QUERY: the restructure case alone can log 25 calls, which pushes the row of interest
-// out of a fixed-size window (found the hard way).
-const wanted = process.argv[2] ?? "add_day_task";
-const { data, error } = await db
-  .from("tool_events")
-  .select("*")
-  .ilike("name", `%${wanted}%`)
-  .order("created_at", { ascending: false })
-  .limit(12);
+const wanted = process.argv[2] ?? null;
+
+let query = db.from("tool_events").select("*").order("created_at", { ascending: false }).limit(15);
+const { data, error } = await query;
 
 if (error) {
-  console.log("error:", error.message);
+  console.log("ERROR:", error.message);
 } else {
+  console.log(`${(data ?? []).length} row(s); wanted=${wanted ?? "(any)"}\n`);
   for (const row of data ?? []) {
-    const text = JSON.stringify(row);
-    if (!/add_day_task|one-row/.test(text) && !/"n"/.test(text)) continue;
-    console.log(text.slice(0, 500));
+    const name = String(row.name ?? row.tool ?? "?");
+    if (wanted && !name.includes(wanted)) continue;
+    console.log(`${row.created_at?.slice(11, 19)}  ${name}  ${JSON.stringify(row.args ?? {}).slice(0, 220)}`);
   }
 }

@@ -216,6 +216,36 @@ async function main(): Promise<void> {
     `${correctionRows.length} row(s), time ${at16.item.planned_time ?? "(none)"}`
   );
 
+  // ... and the OTHER door the model uses for the same correction: update_item. All four routes were
+  // measured on 2026-10-10 (add again at 16:00, update_item with planned_time at 17:00, and the `time`
+  // ALIAS the day tools use at 18:00) — each one writes the one row. Pinned here so a regression costs a
+  // cheap test rather than showing up as a flaky behaviour case, and so the alias cannot be "tidied away".
+  const { executeTool } = await import("../src/lib/claude-tools");
+  const timeOf = async (): Promise<string | null> => {
+    const { data } = await db
+      .from("items")
+      .select("planned_time")
+      .eq("id", at16.item.id)
+      .maybeSingle();
+    return (data as { planned_time: string | null } | null)?.planned_time ?? null;
+  };
+
+  await executeTool("update_item", { id: at16.item.id, planned_time: "17:00" });
+  const afterUpdate = await timeOf();
+  check(
+    "9. update_item writes the time too (the same correction through the other tool)",
+    afterUpdate === "17:00",
+    `time ${afterUpdate ?? "(none)"}`
+  );
+
+  await executeTool("update_item", { id: at16.item.id, time: "18:00" });
+  const afterAlias = await timeOf();
+  check(
+    "10. update_item accepts `time` as well — the name the day tools use for the same column",
+    afterAlias === "18:00",
+    `time ${afterAlias ?? "(none)"} (a refusal here is what left the eval case red for months)`
+  );
+
   // --- cleanup ---------------------------------------------------------------
   for (const id of created) await deleteItem(id).catch(() => undefined);
   // The sweep's own rows carry the marker in their title (they are named after the goal).

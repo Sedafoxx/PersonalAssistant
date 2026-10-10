@@ -3073,6 +3073,14 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
 
     case "compact_memory": {
       const summary = await compactMemory("tool");
+      // A READY-MADE LINE WITH THE NUMBERS, because the counts alone were not enough: the eval case
+      // `restructure-her-own-memory` flickered between "the report contains numbers" and "the report has
+      // no numbers — what changed is not checkable" (2026-10-10), with the measured outcome sitting
+      // right there in the result the whole time. A fact the model must assemble is a fact it can drop;
+      // a sentence it can repeat is not. Same lesson as the day-task correction.
+      const line =
+        `read ${summary.read}, kept ${summary.kept}, merged ${summary.merged}, ` +
+        `retired ${summary.retired}, left alone ${summary.skipped}`;
       return JSON.stringify({
         success: true,
         verified: true,
@@ -3082,9 +3090,10 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
         retired: summary.retired,
         left_alone: summary.skipped,
         run: summary.runId,
+        summary_line: line,
         note:
-          "Nothing was deleted: merged and retired rows keep their reason. Say what changed in two " +
-          "lines — he can read the run himself.",
+          `Say what changed in one or two lines and QUOTE THIS LINE — it is the measured outcome of ` +
+          `this run: "${line}". Nothing was deleted: merged and retired rows keep their reason.`,
       });
     }
 

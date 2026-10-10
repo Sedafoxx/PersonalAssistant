@@ -114,6 +114,15 @@ async function runCase(c: EvalCase): Promise<CaseResult> {
       console.log(`    fixture: ${fixture.note}`);
     }
 
+    // THE THREAD IS ACCUMULATED AND PASSED WHOLE — a turn must see what came before it, exactly as the
+    // app does (the route loads the conversation and appends). Until 2026-10-10 every turn was sent as
+    // `[{ role: "user", content: m }]`, and `runAssistant` uses `conversationId` only to LOG tool
+    // events, never to load history: so the second turn of a multi-turn case was answered by a model
+    // with amnesia. That is why `one-row-per-truth` had been red for months — given a bare
+    // "nein, doch 16:00." it had nothing to correct, and guessed the same wrong day item in every
+    // single run (measured 6/6), while no amount of prompt wording could change it.
+    const thread: { role: "user" | "assistant"; content: string }[] = [];
+
     for (const m of messages) {
       // THE CONTEXT IS REBUILT FOR EVERY TURN — it used to be built once, before the loop, and passed
       // unchanged to every message. So a second turn was answered against the day as it looked BEFORE
@@ -132,10 +141,12 @@ async function runCase(c: EvalCase): Promise<CaseResult> {
         console.log(`    context could not be built: ${(err as Error).message}`);
       }
 
-      const reply = await runAssistant([{ role: "user", content: m }], {
+      thread.push({ role: "user", content: m });
+      const reply = await runAssistant(thread, {
         userContext: context,
         conversationId,
       });
+      thread.push({ role: "assistant", content: reply });
       replies.push(reply);
       console.log(`    he: ${m}`);
       console.log(`    she: ${reply.replace(/\s+/g, " ").slice(0, 220)}`);
