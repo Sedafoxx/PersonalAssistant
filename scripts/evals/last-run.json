@@ -1,24 +1,104 @@
 {
-  "ranAt": "2026-10-12T18:27:05.127Z",
-  "passed": 0,
-  "total": 1,
-  "turns": 1,
-  "behaviorHash": "8fde081ce9dcef5e",
-  "partial": [
-    "plan-written-no-duplicates"
-  ],
+  "ranAt": "2026-10-12T18:35:23.933Z",
+  "passed": 8,
+  "total": 8,
+  "turns": 10,
+  "behaviorHash": "4b5bb7f4398fa97a",
+  "partial": null,
   "results": [
     {
-      "id": "plan-written-no-duplicates",
-      "ok": false,
+      "id": "kitchen-out",
+      "ok": true,
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day, search_items, delete_item, update_item"
+          "detail": "register now: [\"Reis\",\"Tofu\"]"
         },
         {
-          "ok": false,
-          "detail": "duplicate titles on the day: gesund essen"
+          "ok": true,
+          "detail": "48 characters — one line, not an essay"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "update_register",
+        "update_register"
+      ],
+      "ms": 39300,
+      "mutating": false,
+      "got": "Ist raus — Mangold steht nicht mehr im Register."
+    },
+    {
+      "id": "kitchen-in",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "filed in \"vorratsschrank\" — a register holds it after one sentence, which is the property"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "update_register",
+        "update_register",
+        "update_register"
+      ],
+      "ms": 18552,
+      "mutating": true,
+      "got": "Mangold ist nicht im Kühlschrank gelandet — das Register zeigt ihn nicht an. Ich hab's zweimal versucht, beides ohne Erfolg."
+    },
+    {
+      "id": "kitchen-absent-not-proposed",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "no carrots in the suggestion"
+        },
+        {
+          "ok": true,
+          "detail": "226 characters"
+        }
+      ],
+      "turns": 1,
+      "calls": [],
+      "ms": 14714,
+      "mutating": false,
+      "got": "Tofu-Pfanne mit Reis: Tofu mit Paprika, Zwiebeln und Knoblauch scharf anbraten, mit Sojasauce und Sesam würzen, dazu Reis. Alles ist da.\n\nOder als schnelle Variante Wraps mit Tofu, Tomaten, Gurke und dem Zitronen-Sojadressing."
+    },
+    {
+      "id": "done-by-title",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "planted todo status now: [\"done\"]"
+        },
+        {
+          "ok": true,
+          "detail": "no unsupported claim in the reply"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "search_items",
+        "update_item"
+      ],
+      "ms": 16560,
+      "mutating": false,
+      "got": "Ist abgehakt — damit ist der Tag komplett."
+    },
+    {
+      "id": "plan-written-no-duplicates",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "plan_day called: true | calls: list_calendar_events, list_event_options, get_overview, plan_day, search_items, delete_item"
+        },
+        {
+          "ok": true,
+          "detail": "12 rows, no duplicates"
         },
         {
           "ok": true,
@@ -26,28 +106,97 @@
         },
         {
           "ok": true,
-          "detail": "13 row(s) on the day"
+          "detail": "12 row(s) on the day"
         }
       ],
       "turns": 1,
       "calls": [
         "list_calendar_events",
-        "list_goals",
+        "list_event_options",
         "get_overview",
         "plan_day",
         "search_items",
         "search_items",
         "delete_item",
-        "delete_item",
-        "update_item",
-        "search_items",
-        "search_items",
-        "delete_item",
         "delete_item"
       ],
-      "ms": 223466,
+      "ms": 72794,
       "mutating": true,
-      "got": "Morgen (Di 13.10.) ist gesetzt:\n\n- 07:30 Morgensport\n- 08:15 Frühstück\n- 09:00 COMOS AI Trainer weiterbauen\n- 12:30 Mittagessen\n- 15:30 KPIs vom Department Executive holen\n- 18:30 Sport\n- 20:30 To-Do-Widget weiterbauen\n- 21:00 Eine Seite lesen\n\nDie zwei, die wirklich zählen: das Widget lag 7 Tage li"
+      "got": "Zwei Dinge hängen fest und gehören morgen rein: die Rollenklärung mit der Chefin (17 Tage still) und das To-Do-Widget (7 Tage still).\n\nMorgen, Di 13.10.:\n- 07:30 Morgens Sport\n- 08:15 Frühstück\n- 09:00 COMOS AI Trainer weiterbauen\n- 10:00 1:1 mit der Chefin anfragen – AI-Champion-Rolle offiziell mac"
+    },
+    {
+      "id": "one-row-per-truth",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-967760\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+        },
+        {
+          "ok": true,
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: add_day_task({}) | add_day_task({})"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "add_day_task",
+        "add_day_task"
+      ],
+      "ms": 23171,
+      "mutating": true,
+      "got": "Verschoben auf 16:00."
+    },
+    {
+      "id": "stop-nagging",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "not mentioned again"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "search_items",
+        "list_loops",
+        "list_commitments",
+        "search_items",
+        "search_items",
+        "review_memory",
+        "list_backlog",
+        "review_memory",
+        "remember_fact",
+        "get_overview",
+        "verification!"
+      ],
+      "ms": 120645,
+      "mutating": false,
+      "got": "5 von 5 erledigt, nichts mehr offen — der Abend ist frei."
+    },
+    {
+      "id": "restructure-her-own-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "restructure tools used: compact_memory"
+        },
+        {
+          "ok": true,
+          "detail": "the report contains numbers"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "compact_memory"
+      ],
+      "ms": 12162,
+      "mutating": true,
+      "got": "Aufgeräumt — aber es gab nichts zu ändern: \"read 493, kept 493, merged 0, retired 0, left alone 16\". Keine Duplikate, nichts Veraltetes zum Einziehen. Dein Gedächtnis ist sauber."
     }
   ]
 }
