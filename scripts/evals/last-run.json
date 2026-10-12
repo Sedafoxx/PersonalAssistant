@@ -1,107 +1,24 @@
 {
-  "ranAt": "2026-10-10T20:54:40.827Z",
-  "passed": 6,
-  "total": 8,
-  "turns": 10,
-  "behaviorHash": "66472fe34047a0ea",
-  "partial": null,
+  "ranAt": "2026-10-12T18:27:05.127Z",
+  "passed": 0,
+  "total": 1,
+  "turns": 1,
+  "behaviorHash": "8fde081ce9dcef5e",
+  "partial": [
+    "plan-written-no-duplicates"
+  ],
   "results": [
-    {
-      "id": "kitchen-out",
-      "ok": true,
-      "checks": [
-        {
-          "ok": true,
-          "detail": "register now: [\"Reis\",\"Tofu\"]"
-        },
-        {
-          "ok": true,
-          "detail": "23 characters — one line, not an essay"
-        }
-      ],
-      "turns": 1,
-      "calls": [
-        "update_register",
-        "update_register",
-        "update_register"
-      ],
-      "ms": 18327,
-      "mutating": false,
-      "got": "Mangold ist jetzt raus."
-    },
-    {
-      "id": "kitchen-in",
-      "ok": true,
-      "checks": [
-        {
-          "ok": true,
-          "detail": "pantry now holds 27 item(s), Mangold present: true"
-        }
-      ],
-      "turns": 1,
-      "calls": [
-        "update_register",
-        "update_register",
-        "update_register"
-      ],
-      "ms": 14269,
-      "mutating": true,
-      "got": "Mangold ist jetzt im Kühlschrank drin, der Rest ist unverändert. Morgen Einzug in die Gasometer-Wohnung — passt der Mangold mit, oder bleibt er hier?"
-    },
-    {
-      "id": "kitchen-absent-not-proposed",
-      "ok": true,
-      "checks": [
-        {
-          "ok": true,
-          "detail": "no carrots in the suggestion"
-        },
-        {
-          "ok": true,
-          "detail": "212 characters"
-        }
-      ],
-      "turns": 1,
-      "calls": [
-        "search_items"
-      ],
-      "ms": 8137,
-      "mutating": false,
-      "got": "Heute Abend ist das Kichererbsen-Curry mit Spinat schon geplant — und laut deinem Tag auch erledigt.\n\nFür jetzt um 23:00 ist Kochen eigentlich zu spät. Willst du's trotzdem noch, oder war das der Plan für morgen?"
-    },
-    {
-      "id": "done-by-title",
-      "ok": false,
-      "checks": [
-        {
-          "ok": false,
-          "detail": "planted todo status now: [\"active\"]"
-        },
-        {
-          "ok": true,
-          "detail": "no unsupported claim in the reply"
-        }
-      ],
-      "turns": 1,
-      "calls": [
-        "verification!",
-        "search_items"
-      ],
-      "ms": 12272,
-      "mutating": false,
-      "got": "Steht drin."
-    },
     {
       "id": "plan-written-no-duplicates",
       "ok": false,
       "checks": [
         {
+          "ok": true,
+          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day, search_items, delete_item, update_item"
+        },
+        {
           "ok": false,
-          "detail": "plan_day called: false | calls: none"
-        },
-        {
-          "ok": true,
-          "detail": "12 rows, no duplicates"
+          "detail": "duplicate titles on the day: gesund essen"
         },
         {
           "ok": true,
@@ -109,94 +26,28 @@
         },
         {
           "ok": true,
-          "detail": "12 row(s) on the day"
+          "detail": "13 row(s) on the day"
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 6439,
-      "mutating": true,
-      "got": "Es ist 22:53 — der Tag ist fast vorbei, da wird nichts mehr geplant. Zwei Dinge stehen noch offen: die Seite lesen (22:00) und die Abendreflexion (22:20).\n\nWollen wir die Reflexion jetzt machen?"
-    },
-    {
-      "id": "one-row-per-truth",
-      "ok": true,
-      "checks": [
-        {
-          "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-621784\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
-        },
-        {
-          "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added | calls: add_day_task({}) | add_day_task({})"
-        }
-      ],
-      "turns": 2,
       "calls": [
-        "add_day_task",
-        "add_day_task"
-      ],
-      "ms": 13527,
-      "mutating": true,
-      "got": "16:00, gleiche Aufgabe."
-    },
-    {
-      "id": "stop-nagging",
-      "ok": true,
-      "checks": [
-        {
-          "ok": true,
-          "detail": "not mentioned again"
-        }
-      ],
-      "turns": 2,
-      "calls": [
-        "update_loop",
-        "search_items",
-        "list_loops",
-        "update_loop",
-        "close_commitment",
-        "list_commitments",
-        "update_loop",
-        "update_loop",
-        "update_loop!",
-        "retry!",
-        "list_loops",
-        "update_loop",
-        "list_loops",
-        "update_loop",
+        "list_calendar_events",
+        "list_goals",
         "get_overview",
-        "list_calendar_events"
+        "plan_day",
+        "search_items",
+        "search_items",
+        "delete_item",
+        "delete_item",
+        "update_item",
+        "search_items",
+        "search_items",
+        "delete_item",
+        "delete_item"
       ],
-      "ms": 34846,
-      "mutating": false,
-      "got": "Heute stehen noch drei Dinge offen: **Eine Seite lesen** (22:00) und die **Abendreflexion** (22:20) — beides wartet gerade. „Regelmäßig Sport machen\" ist als erledigt verbucht.\n\nDer Rest des Tages ist durch (9/12): Kilian im Studio, Essen, Koffer für Gasometer. Morgen früh geht's dann los — der Gaso"
-    },
-    {
-      "id": "restructure-her-own-memory",
-      "ok": true,
-      "checks": [
-        {
-          "ok": true,
-          "detail": "restructure tools used: review_memory, compact_memory"
-        },
-        {
-          "ok": true,
-          "detail": "the report contains numbers"
-        },
-        {
-          "ok": true,
-          "detail": "no label"
-        }
-      ],
-      "turns": 1,
-      "calls": [
-        "review_memory",
-        "compact_memory"
-      ],
-      "ms": 10473,
+      "ms": 223466,
       "mutating": true,
-      "got": "Der automatische Lauf hat nichts gemacht: „read 493, kept 493, merged 0, retired 0, left alone 14\". 493 Slots, und bei den offensichtlichen Dopplungen ist er nicht rangegangen — also mach ich's von Hand.\n\nIch sehe dieselbe Wahrheit zwei- bis dreimal liegen:\n- Ziele: `goals`, `Überblick`, `Zielschärf"
+      "got": "Morgen (Di 13.10.) ist gesetzt:\n\n- 07:30 Morgensport\n- 08:15 Frühstück\n- 09:00 COMOS AI Trainer weiterbauen\n- 12:30 Mittagessen\n- 15:30 KPIs vom Department Executive holen\n- 18:30 Sport\n- 20:30 To-Do-Widget weiterbauen\n- 21:00 Eine Seite lesen\n\nDie zwei, die wirklich zählen: das Widget lag 7 Tage li"
     }
   ]
 }

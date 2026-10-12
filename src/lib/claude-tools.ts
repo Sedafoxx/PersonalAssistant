@@ -628,12 +628,40 @@ const OPTION_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// THE AFFIRMATION TOOL — the writer the block was missing. Without it, "ich will eine neue" could be
+// answered in prose and nowhere else (2026-10-12: she said "steht als Affirmation für heute" and the Today
+// tab kept showing the old line, because nothing could have stored the new one).
+const AFFIRMATION_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "add_affirmation",
+      description:
+        "Add a sentence to his affirmation note, which feeds the block at the top of the Today tab. Use it " +
+        "when he gives you one ('ich höre zu und lasse Leute ausreden') or asks for a new one. The line is " +
+        "APPENDED to what he already keeps and STAYS there until he removes it — it is not 'for today only', " +
+        "it is never a task, and it never goes into the day plan as one.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: {
+            type: "string",
+            description: "The sentence itself, in his words where possible. No quotes, no bullet.",
+          },
+        },
+        required: ["text"],
+      },
+    },
+  },
+];
+
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...COMMITMENT_LOOP_TOOLS,
   ...REGISTER_TOOLS,
   ...MEMORY_STRUCTURE_TOOLS,
   ...PHONE_TOOLS,
   ...OPTION_TOOLS,
+  ...AFFIRMATION_TOOLS,
   {
     type: "function",
     function: {
@@ -2328,6 +2356,24 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
           options.length === 0
             ? "No options stored for that window. Do NOT invent one — offer to add one if he sends a poster."
             : "These are POSSIBILITIES, not appointments. Offer at most ONE, phrased as \"man könnte …\".",
+      });
+    }
+
+    // The affirmation: the ONE thing that writes it, so "steht als Affirmation" is a statement a call can
+    // back. The result carries the note's new count, and the note says not to dress it up.
+    case "add_affirmation": {
+      const { addAffirmation } = await import("./affirmations");
+      const text = String(input.text ?? "").trim();
+      if (!text) return JSON.stringify({ success: false, error: "what is the sentence?" });
+      const result = await addAffirmation(text);
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        ...result,
+        note:
+          `The note "Affirmationen" now holds ${result.count} line(s) and the Today tab shows it. ` +
+          `Say it in one plain line. It STAYS (it is not "for today only") and it is not a task — do not ` +
+          `put it in the day plan as one, and do not ask whether to keep it unless he asked.`,
       });
     }
 

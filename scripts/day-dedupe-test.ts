@@ -18,7 +18,14 @@
 
 import { createServiceClient } from "../src/lib/supabase";
 import { createItem, deleteItem, updateItem } from "../src/lib/db";
-import { addOrMoveDayTask, ensureHabitTodos, localDay, updateDayTask } from "../src/lib/day";
+import {
+  addOrMoveDayTask,
+  ensureHabitTodos,
+  localDay,
+  sweepStaleHabitTodos,
+  updateDayTask,
+  writePlan,
+} from "../src/lib/day";
 import { createGoal, deleteGoal } from "../src/lib/goals";
 
 const db = createServiceClient();
@@ -244,6 +251,60 @@ async function main(): Promise<void> {
     "10. update_item accepts `time` as well — the name the day tools use for the same column",
     afterAlias === "18:00",
     `time ${afterAlias ?? "(none)"} (a refusal here is what left the eval case red for months)`
+  );
+
+  // --- 11. ONE ROW PER INTENTION, even when the words differ (2026-10-12) ----
+  //
+  // His words: "todos were created in 2 ways like Morgensport and sth else". The streak's row is named
+  // after the GOAL ("Morgens Sport machen"); the plan block carries his shorter phrase for the same thing
+  // ("Morgensport"). Same goal_id, two rows — and title matching can never see that.
+  const shortGoal = await createGoal({ title: `${marker} short phrase streak`, kind: "habit" });
+  goals.push(shortGoal.id);
+  await ensureHabitTodos(today);
+  const streakRow = (await todosFor(today, shortGoal.id))[0];
+  check("11a. the streak's row exists, named after the goal", !!streakRow, streakRow ? "1 row" : "none");
+
+  await writePlan(today, [
+    { title: `${marker} short`, goal: `${marker} short phrase streak`, time: "07:30" },
+  ]);
+  const afterPlan = await todosFor(today, shortGoal.id);
+  const timedRow = streakRow
+    ? ((await db.from("items").select("planned_time").eq("id", streakRow.id).maybeSingle()).data as
+        | { planned_time?: string }
+        | null)
+    : null;
+  check(
+    "11b. a block for the same GOAL does not add a second row — it puts the time on the existing one",
+    afterPlan.length === 1 && timedRow?.planned_time === "07:30",
+    `${afterPlan.length} row(s), time ${timedRow?.planned_time ?? "-"}`
+  );
+
+  // --- 12. streak rows from days that are OVER go to bed by themselves -------
+  //
+  // He had to ASK for this on 2026-10-12, and the answer was ELEVEN rows, the oldest from 29.09. The
+  // promise that must not break: a NORMAL task he did not do is carried over — only habit work expires.
+  const dayBefore = shift(today, -1);
+  const staleHabitRow = await createItem({
+    type: "todo",
+    title: `${marker} stale streak`,
+    planned_for: dayBefore,
+    tags: ["dayplan", "habit"],
+  });
+  const stalePlainRow = await createItem({
+    type: "todo",
+    title: `${marker} stale plain`,
+    planned_for: dayBefore,
+  });
+  created.push(staleHabitRow.id, stalePlainRow.id);
+  await sweepStaleHabitTodos(today);
+  const habitAfter = (await db.from("items").select("status").eq("id", staleHabitRow.id).maybeSingle())
+    .data as { status?: string } | null;
+  const plainAfter = (await db.from("items").select("status").eq("id", stalePlainRow.id).maybeSingle())
+    .data as { status?: string } | null;
+  check(
+    "12. a streak row from an earlier day is archived; a plain task is left alone",
+    habitAfter?.status === "archived" && plainAfter?.status === "active",
+    `habit=${habitAfter?.status ?? "?"}, plain=${plainAfter?.status ?? "?"}`
   );
 
   // --- cleanup ---------------------------------------------------------------

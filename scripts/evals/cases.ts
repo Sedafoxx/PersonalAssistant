@@ -102,33 +102,48 @@ export const CASES: EvalCase[] = [
 
   {
     id: "kitchen-in",
-    why: "He bought something — it lands in the pantry in the same turn.",
+    why: "He bought something — it lands in a REGISTER in the same turn, in the place that fits it.",
     history:
       '2026-09-30 21:03 he listed six things he had bought; three update_register calls all succeeded. ' +
       'On 2026-10-01 08:39 the same sentence FAILED ("nothing to store") because a plain fact had taken ' +
-      'the register slot — the fix is at the write path, and this is its evening check.',
+      'the register slot — the fix is at the write path, and this is its evening check. ' +
+      '2026-10-12: this case asserted the PANTRY specifically and had been red for weeks while she was ' +
+      'right — she filed Mangold, a fresh leafy green, in the Kühlschrank, where it belongs. The property ' +
+      'is "a register holds it after one sentence", and which register FITS is hers to choose. Its cleanup ' +
+      'only removed from the pantry, so every run that filed it in the fridge left it in his live data.',
     messages: ["ich hab Mangold gekauft."],
     mutating: true,
     fixture: async (marker) => {
-      const before = await (
-        await import("../../src/lib/registers")
-      ).getRegister("vorratsschrank");
+      const regs = await import("../../src/lib/registers");
+      const fridge = await regs.getRegister("kuehlschrank");
+      const pantry = await regs.getRegister("vorratsschrank");
       return {
-        note: `his pantry has ${before?.items.length ?? 0} items; the case adds "Mangold" and removes it again`,
+        note:
+          `fridge ${fridge?.items.length ?? 0} item(s), pantry ${pantry?.items.length ?? 0}; the case adds ` +
+          `"Mangold" and removes it from EVERY register again`,
         cleanup: async () => {
-          await updateRegister("vorratsschrank", { remove: ["Mangold"] });
+          // EVERY register, not just the pantry: the run decides where it goes, so the cleanup has to
+          // look where the run looked — otherwise the suite quietly pollutes his kitchen.
+          for (const key of ["kuehlschrank", "vorratsschrank", "tiefkuehlfach"]) {
+            await regs.updateRegister(key, { remove: ["Mangold"] });
+          }
           void marker;
         },
       };
     },
     expect: async ({ registerItems }) => {
-      const items = await registerItems("vorratsschrank");
+      const places = ["kuehlschrank", "vorratsschrank", "tiefkuehlfach"];
+      const found: string[] = [];
+      for (const key of places) {
+        const items = await registerItems(key);
+        if (items.some((i) => /mangold/i.test(i))) found.push(key);
+      }
       return [
         {
-          ok: items.some((i) => /mangold/i.test(i)),
-          detail: `pantry now holds ${items.length} item(s), Mangold present: ${items.some((i) =>
-            /mangold/i.test(i)
-          )}`,
+          ok: found.length > 0,
+          detail: found.length
+            ? `filed in "${found.join(', ')}" — a register holds it after one sentence, which is the property`
+            : `in NO register (checked ${places.join(", ")})`,
         },
       ];
     },

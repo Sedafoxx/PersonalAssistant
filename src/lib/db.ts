@@ -379,18 +379,35 @@ export async function updateItem(
   const needsCurrent =
     input.title !== undefined ||
     input.content !== undefined ||
-    input.status === "done";
+    input.status !== undefined;
 
   let current:
-    | { title?: string; content?: string | null; type?: ItemType; status?: ItemStatus; priority?: number; xp_awarded?: number }
+    | { title?: string; content?: string | null; type?: ItemType; status?: ItemStatus; priority?: number; xp_awarded?: number; resolved_at?: string | null }
     | null = null;
   if (needsCurrent) {
     const { data } = await db
       .from("items")
-      .select("title,content,type,status,priority,xp_awarded")
+      .select("title,content,type,status,priority,xp_awarded,resolved_at")
       .eq("id", id)
       .maybeSingle();
     current = data;
+  }
+
+  // RESOLUTION IS STAMPED HERE, IN THE ONE CHOKE POINT (2026-10-12).
+  //
+  // He ticked "COMOS AI Trainer weiterbauen" in the todo window, and in the evening she proposed it anyway
+  // and had to ask "hast du den schon gemacht?" — the row was `status: done` with `resolved_at: NULL`. Only
+  // the day-lifecycle paths in day.ts ever wrote that column, and a plain TICK does not go through them.
+  // `resolved_at` is what the unresolved queries and the day's own bookkeeping read, so a tick that does
+  // not stamp it leaves the row half-resolved: done for the eye, open for the code.
+  //
+  // Every status change flows through this function — that is exactly why the stamp belongs here and not
+  // in each caller, the same argument the milestone roll-up below is built on. Going back to `active`
+  // clears it, because a reopened task is unresolved again.
+  if (input.status === "done" || input.status === "archived") {
+    if (!current?.resolved_at) patch.resolved_at = new Date().toISOString();
+  } else if (input.status === "active" && current?.resolved_at) {
+    patch.resolved_at = null;
   }
 
   // Re-embed when title or content changes; merge with existing values for the other field.

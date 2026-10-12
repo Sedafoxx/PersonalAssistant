@@ -12,7 +12,11 @@
 // Run: npm run affirmations:test
 
 import { AFFIRMATION_NOTE, affirmationForDay, affirmationOfDay, getAffirmations, parseAffirmations } from "../src/lib/affirmations";
+import { executeTool } from "../src/lib/claude-tools";
 import { logicalDay } from "../src/lib/dates";
+import { createServiceClient } from "../src/lib/supabase";
+
+const db = createServiceClient();
 
 let pass = 0;
 let fail = 0;
@@ -75,6 +79,52 @@ async function main(): Promise<void> {
   check(
     "10. a missing note is a quiet nothing, not a fake sentence",
     Array.isArray(lines) && (lines.length > 0 || today.text === null)
+  );
+
+  // --- 4. the writer (the half that was missing on 2026-10-12) ----------------
+  //
+  // Driven through the REAL tool, because the failure was a claim with no call behind it: "steht als
+  // Affirmation für heute" and nothing that could have stored it. His note is RESTORED verbatim at the
+  // end — a test may add a line to test the writer, but it may not leave anything of its own in his data.
+  const original = await db
+    .from("items")
+    .select("id,content")
+    .eq("type", "note")
+    .ilike("title", `%${AFFIRMATION_NOTE}%`)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const noteId = (original.data as { id: string } | null)?.id;
+  const originalContent = (original.data as { content: string | null } | null)?.content ?? null;
+
+  const probeLine = `Testsatz ${Date.now().toString().slice(-6)} — ich pruefe den Schreiber`;
+  const call = await executeTool("add_affirmation", { text: probeLine });
+  const afterAdd = await getAffirmations();
+  const stored = afterAdd.some((l) => l.includes("Testsatz") && l.includes("Schreiber"));
+  check(
+    "11. the TOOL writes the line into the note (the call a claim can point at)",
+    call.includes('"success":true') && stored,
+    `${afterAdd.length} line(s) now; call says: ${call.slice(0, 90)}`
+  );
+
+  if (noteId) {
+    await db
+      .from("items")
+      .update({ content: originalContent, updated_at: new Date().toISOString() })
+      .eq("id", noteId);
+  }
+  const restored = await getAffirmations();
+  check(
+    "12. his note is left EXACTLY as it was (the test owns nothing in his data)",
+    restored.length === lines.length && !restored.some((l) => l.includes("Testsatz")),
+    `${restored.length} line(s) before and after`
+  );
+
+  const twice = await executeTool("add_affirmation", { text: "   " });
+  check(
+    "13. an empty sentence is refused instead of writing a blank line",
+    twice.includes('"success":false') || twice.includes("needs words"),
+    twice.slice(0, 80)
   );
 
   console.log(`\n${pass} passed, ${fail} failed`);

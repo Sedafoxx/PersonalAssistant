@@ -340,6 +340,34 @@ export async function findDayTaskByTitle(
 }
 
 /**
+ * The row on this day that already REPRESENTS this goal, if there is one.
+ *
+ * WHY THIS EXISTS (2026-10-12, in his words: "todos were created in 2 ways like Morgensport and sth
+ * else"): the streak's todo is named after the GOAL ("Morgens Sport machen"), while the plan block carries
+ * his shorter phrase for the same thing ("Morgensport"). Both carry the same `goal_id`, and title
+ * matching can never see that — so one intention became two rows on his day, and the streak row sat there
+ * with no time while the block sat beside it with one.
+ */
+export async function findDayTaskByGoal(day: string, goalId: string): Promise<Item | null> {
+  const db = createServiceClient();
+  try {
+    const { data, error } = await db
+      .from("items")
+      .select(TODO_COLS)
+      .eq("type", "todo")
+      .neq("status", "archived")
+      .eq("planned_for", day)
+      .eq("goal_id", goalId)
+      .order("day_order", { ascending: true, nullsFirst: false })
+      .limit(1);
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Item[])[0] ?? null;
+  } catch {
+    return null; // a failed lookup must never block the plan
+  }
+}
+
+/**
  * An OPEN task with this title from a day BEFORE `beforeDay` — or with no day at all.
  *
  * This is the row that used to be forgotten, and forgetting it is what created a duplicate every
@@ -506,9 +534,11 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
 
   // Goal titles → ids, once, so every block that names a goal is linked to it.
   const goalByTitle = new Map<string, string>();
+  const goalNameById = new Map<string, string>();
   try {
     for (const g of await getGoals("active")) {
       goalByTitle.set(g.title.trim().toLowerCase(), g.id);
+      goalNameById.set(g.id, g.title.trim());
     }
   } catch {
     // No goals readable: the blocks still get written, just unlinked.
@@ -534,6 +564,11 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
   // a day with duplicates), and the eval case `plan-written-no-duplicates` had been red because of it.
   // Writing the streaks first means every block is matched against them by title and UPDATED, never
   // doubled.
+  // ... AND THE ONES FROM DAYS THAT ARE OVER ARE PUT TO BED, before today's are written. Without this,
+  // an unticked streak row lives on for ever and he has to ask for the cleanup by hand (which is exactly
+  // what happened on 2026-10-12).
+  await sweepStaleHabitTodos(target);
+
   try {
     const streaks = await ensureHabitTodos(target);
     for (const t of streaks.titles) created.push(t);
@@ -545,6 +580,31 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
     const title = String(block.title ?? "").trim();
     if (!title) continue;
     try {
+      const goalId = block.goal ? goalByTitle.get(block.goal.trim().toLowerCase()) : undefined;
+
+      // ONE ROW PER INTENTION, even when the words differ (2026-10-12). The streak's todo is named after
+      // the goal; the block carries his shorter phrase. Same goal_id, two rows — the duplicate he saw as
+      // "Morgensport and sth else". The goal is checked FIRST, and when a row already represents it, this
+      // block names THAT row: all it may add is the time.
+      if (goalId) {
+        const sameGoal = await findDayTaskByGoal(target, goalId);
+        // ONLY the streak's OWN row is the row this block is about — the one NAMED after the goal.
+        //
+        // The first version of this matched any row with that goal_id, and today's real day showed why
+        // that is wrong: mornings hold three MEAL blocks that all advance "Gesund essen" (09:00, 12:00,
+        // 18:30). Collapsing them onto one row would merge three meals into one — the opposite of the
+        // fix. A block that shares a goal with others is a separate block; only the habit's own row
+        // ("Gesund essen", no time, named after the goal) is the one a plan block may reuse.
+        const goalName = goalNameById.get(goalId) ?? "";
+        if (sameGoal && goalName && titleKey(sameGoal.title) === titleKey(goalName)) {
+          if (block.time && block.time !== sameGoal.planned_time) {
+            const patched = await updateDayTask(sameGoal.id, { planned_time: block.time }).catch(() => null);
+            if (!patched) failures.push({ title, error: "the time could not be set on the existing row" });
+          }
+          kept.push(sameGoal.title);
+          continue;
+        }
+      }
       // Decide what this block IS before writing it, from the same two lookups addDayTask uses:
       // already on the day (kept), open somewhere earlier (moved), otherwise new (created). The
       // report then describes the actual effect rather than the intent.
@@ -591,6 +651,45 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
   }
 
   return { day: target, created, moved, kept, failures, onDay };
+}
+
+/**
+ * Streak rows from days that are OVER are archived — they are history, not open work.
+ *
+ * WHY (2026-10-12; he had to ask for this by hand): "Kannst du dann mal in den To-Dos schauen … welche
+ * To-Dos du irgendwann mal tagesbezogen angelegt hast, weil die sind wahrscheinlich schon alle quasi
+ * abgelaufen". The answer was ELEVEN still active, from 29.09. to 11.10.: seven "Regelmäßig Sport machen"
+ * and three "Eine Seite lesen". They survived because of a RENAME — the rows carry the old streak name,
+ * so nothing matched them any more — and because nothing ever swept a day that had already passed.
+ *
+ * It only touches rows that are clearly habit work (`goal_id`, or the `habit` tag) and only days BEFORE
+ * the given one: a normal task he did not do is carried over by addDayTask, which is a different promise
+ * and must not be broken by a sweep.
+ */
+export async function sweepStaleHabitTodos(day: string): Promise<{ archived: string[] }> {
+  const archived: string[] = [];
+  try {
+    const db = createServiceClient();
+    const { data } = await db
+      .from("items")
+      .select("id,title,goal_id,tags")
+      .eq("type", "todo")
+      .eq("status", "active")
+      .lt("planned_for", day)
+      .limit(500);
+    for (const row of (data ?? []) as { id: string; title: string; goal_id: string | null; tags: string[] | null }[]) {
+      const isHabit = !!row.goal_id || (row.tags ?? []).includes("habit");
+      if (!isHabit) continue;
+      await updateDayTask(row.id, { status: "archived" }).catch(() => null);
+      archived.push(row.title);
+    }
+    if (archived.length) {
+      console.log(`  [day] ${archived.length} streak row(s) from earlier days archived: ${archived.join(", ")}`);
+    }
+  } catch {
+    // a sweep that cannot read must not cost the day
+  }
+  return { archived };
 }
 
 /**

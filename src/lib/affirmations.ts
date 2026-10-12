@@ -74,6 +74,65 @@ export async function getAffirmations(): Promise<string[]> {
   }
 }
 
+/**
+ * Add a line to the note — THE MISSING HALF, and the one he noticed on 2026-10-12.
+ *
+ * He asked for a new affirmation, she answered *"Steht als Affirmation für heute"*, and the tool log for
+ * that turn contains no call that could have stored it: the block is READ-ONLY, so the Today tab kept
+ * showing the previous sentence. A feature that can be CLAIMED but not written is worse than no feature —
+ * it makes the assistant look like it did something.
+ *
+ * The line is appended, never replaced: what he already keeps stays. An identical line is a no-op rather
+ * than a duplicate, and the write is read back, because a note write nobody verified is a claim.
+ */
+export async function addAffirmation(text: string): Promise<{ added: string; count: number }> {
+  const clean = String(text ?? "")
+    .trim()
+    .replace(/^["“„'`]+/, "")
+    .replace(/["“”'`]+$/, "")
+    .trim();
+  if (!clean) throw new Error("an affirmation needs words");
+
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("items")
+    .select("id,title,content")
+    .eq("type", "note")
+    .neq("status", "archived")
+    .ilike("title", `%${AFFIRMATION_NOTE}%`)
+    .order("updated_at", { ascending: false })
+    .limit(5);
+  if (error) throw new Error(error.message);
+
+  const notes = (data ?? []) as { id: string; title: string; content: string | null }[];
+  const note =
+    notes.find((n) => n.title.trim().toLowerCase() === AFFIRMATION_NOTE.toLowerCase()) ?? notes[0];
+  const lines = parseAffirmations(note?.content);
+
+  if (lines.some((l) => l.toLowerCase() === clean.toLowerCase())) {
+    return { added: clean, count: lines.length };
+  }
+
+  const content = [...lines, clean].join("\n");
+  if (note) {
+    const { error: upErr } = await db
+      .from("items")
+      .update({ content, updated_at: new Date().toISOString() })
+      .eq("id", note.id);
+    if (upErr) throw new Error(upErr.message);
+  } else {
+    const { createItem } = await import("./db");
+    await createItem({ type: "note", title: AFFIRMATION_NOTE, content });
+  }
+
+  // Read back: the note has to actually hold it, or this throws and the assistant cannot claim it.
+  const after = await getAffirmations();
+  if (!after.some((l) => l.toLowerCase() === clean.toLowerCase())) {
+    throw new Error("the affirmation note did not keep the line");
+  }
+  return { added: clean, count: after.length };
+}
+
 export interface AffirmationOfDay {
   text: string | null;
   /** How many lines the note holds — so the block can say "1 von 26" without a second query. */
