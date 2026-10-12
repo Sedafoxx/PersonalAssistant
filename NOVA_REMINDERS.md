@@ -84,15 +84,33 @@ schedule can honestly do here.
 6. **Health line** in the app: last successful sync, how many alarms are armed, whether exact alarms are
    permitted. A reminder system that stopped working silently is worse than none.
 
-## What I still need from Dimi
+## What the app now does (built 2026-10-12, compiles clean)
 
-1. **The repo as a folder in this workspace** (`nova-android/`) so I can write the Kotlin directly — as
-   agreed: the code lives in the sibling repo, and the folder makes it reachable from here.
-2. **`INGEST_TOKEN`** must be set in the deployment (it already is, for the usage uploads) — the app's
-   `Prefs.token` is exactly that value, so no new setup screen is needed.
-3. Confirmation that **notification permission + the battery exemption** are acceptable asks on his phone.
-   There is no way around them; Android gives no silent channel for this, and pretending otherwise would be
-   the dishonest version of "reliable".
+| File (`nova-android/app/src/main/java/at/dimi/nova/`) | What it is |
+|---|---|
+| [`reminder/Reminder.kt`](../nova-android/app/src/main/java/at/dimi/nova/reminder/Reminder.kt) | the row as the server describes it, parsed once; a row without an id or a readable instant is dropped rather than guessed at |
+| [`reminder/ReminderSyncWorker.kt`](../nova-android/app/src/main/java/at/dimi/nova/reminder/ReminderSyncWorker.kt) | the sync (`GET` → arm alarms → `POST` the ack), the same WorkManager + `HttpURLConnection` shape as the usage uploader, plus `schedule()`/`runNow()` |
+| [`reminder/ReminderAlarms.kt`](../nova-android/app/src/main/java/at/dimi/nova/reminder/ReminderAlarms.kt) | the exact alarm per reminder (`requestCode = id.hashCode()`), the notification channel, the receiver that fires, and the **boot receiver** that re-arms everything after a restart |
+| `AndroidManifest.xml` | `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, and the two receivers |
+| `MainActivity.kt` | asks for notifications on first open, and shows a card that names each missing permission in words instead of assuming it |
+| `data/Prefs.kt`, `NovaConfig.kt` | the health fields (last sync, how many, what happened, whether exact was allowed) and the 30-minute interval |
+
+Order of operations inside the sync, on purpose: **arm first, acknowledge second.** An acknowledged reminder
+is one the server will not push, so acking before arming would lose the buzz entirely if the alarm failed.
+
+## What Dimi has to do now
+
+1. **Build and install it once** — Android Studio → Run, or `gradlew.bat installDebug` with the phone
+   attached. (Building from a terminal needs `JAVA_HOME` set to Android Studio's own JDK:
+   `C:\Program Files\Android\Android Studio\jbr`.)
+2. **Grant the two permissions the card asks for**, each with one tap: Benachrichtigungen, and Exakte Alarme.
+   Android gives no silent channel for this — pretending otherwise would be the dishonest version of
+   "reliable".
+3. **Exempt Nova from battery optimisation** (the card names it when it matters). Without it the OEM kills
+   the sync, and a reminder system that stopped silently is worse than none.
+4. **Test it**: ask in the chat for *"erinnere mich in 5 Minuten an den Test"*, wait — the buzz arrives at the
+   minute. Then **reboot the phone** and ask for one 10 minutes out: that is the case the boot receiver
+   exists for, and the one that fails silently when it is missing.
 
 ## Honest limits
 
