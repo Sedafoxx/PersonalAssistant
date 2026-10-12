@@ -376,38 +376,30 @@ export async function updateItem(
     updated_at: new Date().toISOString(),
   };
 
+  // NOT FOR RESOLUTION, AND THAT IS A DECISION, NOT AN OMISSION (learned the hard way, 2026-10-12).
+  //
+  // I tried stamping `resolved_at` here on every terminal status, reasoning that a ticked row showing
+  // `done` with a NULL stamp was "half-resolved" — and the suite refuted it in one run:
+  // `same-checkmark-test` asserts "ticking does NOT resolve it — the day is still running and the
+  // crossed-out row is the record". A TICK is a note-to-self inside a living day; resolution belongs to
+  // the day being over, and that is what the sweep in day.ts does. Two different moments, two different
+  // columns, on purpose. If the evening proposal mentions a task he has ticked, the fix is in what the
+  // model is shown (status!), not in this write.
   const needsCurrent =
     input.title !== undefined ||
     input.content !== undefined ||
-    input.status !== undefined;
+    input.status === "done";
 
   let current:
-    | { title?: string; content?: string | null; type?: ItemType; status?: ItemStatus; priority?: number; xp_awarded?: number; resolved_at?: string | null }
+    | { title?: string; content?: string | null; type?: ItemType; status?: ItemStatus; priority?: number; xp_awarded?: number }
     | null = null;
   if (needsCurrent) {
     const { data } = await db
       .from("items")
-      .select("title,content,type,status,priority,xp_awarded,resolved_at")
+      .select("title,content,type,status,priority,xp_awarded")
       .eq("id", id)
       .maybeSingle();
     current = data;
-  }
-
-  // RESOLUTION IS STAMPED HERE, IN THE ONE CHOKE POINT (2026-10-12).
-  //
-  // He ticked "COMOS AI Trainer weiterbauen" in the todo window, and in the evening she proposed it anyway
-  // and had to ask "hast du den schon gemacht?" — the row was `status: done` with `resolved_at: NULL`. Only
-  // the day-lifecycle paths in day.ts ever wrote that column, and a plain TICK does not go through them.
-  // `resolved_at` is what the unresolved queries and the day's own bookkeeping read, so a tick that does
-  // not stamp it leaves the row half-resolved: done for the eye, open for the code.
-  //
-  // Every status change flows through this function — that is exactly why the stamp belongs here and not
-  // in each caller, the same argument the milestone roll-up below is built on. Going back to `active`
-  // clears it, because a reopened task is unresolved again.
-  if (input.status === "done" || input.status === "archived") {
-    if (!current?.resolved_at) patch.resolved_at = new Date().toISOString();
-  } else if (input.status === "active" && current?.resolved_at) {
-    patch.resolved_at = null;
   }
 
   // Re-embed when title or content changes; merge with existing values for the other field.

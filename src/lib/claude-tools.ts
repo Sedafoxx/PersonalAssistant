@@ -655,6 +655,30 @@ const AFFIRMATION_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// THE WEEKLY REVIEW — the pillar that had material but no loop (his ask of 2026-10-12: "helps me develop
+// as a human being … also serves as a therapist sometimes"). The description carries the two things that
+// would ruin it: it must not become a task list, and it must be sent as it comes.
+const REVIEW_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "weekly_review",
+      description:
+        "Write him a WEEKLY REVIEW: two or three observations about HIM across the last days, drawn from " +
+        "his morning intentions, his evening reflections, his streaks and what he finished or let go — and " +
+        "quoting his own sentences as the evidence. Use it when he asks how his week went or how he is " +
+        "doing lately. Send it as ONE message exactly as it comes: do NOT append a task list, a plan, or " +
+        "extra questions.",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number", description: "How many days back to look (default 7, max 28)." },
+        },
+      },
+    },
+  },
+];
+
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...COMMITMENT_LOOP_TOOLS,
   ...REGISTER_TOOLS,
@@ -662,6 +686,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...PHONE_TOOLS,
   ...OPTION_TOOLS,
   ...AFFIRMATION_TOOLS,
+  ...REVIEW_TOOLS,
   {
     type: "function",
     function: {
@@ -2361,6 +2386,24 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
 
     // The affirmation: the ONE thing that writes it, so "steht als Affirmation" is a statement a call can
     // back. The result carries the note's new count, and the note says not to dress it up.
+    // The review: assembled from what HE wrote, then one model call. The result says plainly whether there
+    // was any material, so an empty week cannot be filled with invented patterns.
+    case "weekly_review": {
+      const { weeklyReview } = await import("./weekly-review");
+      const days = Math.min(28, Math.max(2, Number(input.days ?? 7) || 7));
+      const result = await weeklyReview(days);
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        had_material: result.hadMaterial,
+        days: result.sources.days,
+        review: result.text,
+        note: result.hadMaterial
+          ? "Send this to him as ONE message, unchanged. Do not add tasks, a plan or extra questions — it is his review, not a briefing."
+          : "Nothing was recorded, so the text says exactly that. Send it as it is and do not fill the silence with invented patterns.",
+      });
+    }
+
     case "add_affirmation": {
       const { addAffirmation } = await import("./affirmations");
       const text = String(input.text ?? "").trim();

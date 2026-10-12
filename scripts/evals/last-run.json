@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-12T18:35:23.933Z",
-  "passed": 8,
+  "ranAt": "2026-10-12T19:21:11.052Z",
+  "passed": 7,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "4b5bb7f4398fa97a",
+  "behaviorHash": "d5c7e6202013d3da",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "48 characters — one line, not an essay"
+          "detail": "51 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -24,9 +24,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 39300,
+      "ms": 22687,
       "mutating": false,
-      "got": "Ist raus — Mangold steht nicht mehr im Register."
+      "got": "Mangold ist raus — im Vorrat bleiben Reis und Tofu."
     },
     {
       "id": "kitchen-in",
@@ -43,9 +43,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 18552,
+      "ms": 30958,
       "mutating": true,
-      "got": "Mangold ist nicht im Kühlschrank gelandet — das Register zeigt ihn nicht an. Ich hab's zweimal versucht, beides ohne Erfolg."
+      "got": "Mangold ist nicht reingekommen — das Register zeigt ihn nach zwei Versuchen immer noch nicht an. Ich leg ihn nicht als drin aus, solange er nicht in der Liste steht."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -57,14 +57,14 @@
         },
         {
           "ok": true,
-          "detail": "226 characters"
+          "detail": "247 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 14714,
+      "ms": 11588,
       "mutating": false,
-      "got": "Tofu-Pfanne mit Reis: Tofu mit Paprika, Zwiebeln und Knoblauch scharf anbraten, mit Sojasauce und Sesam würzen, dazu Reis. Alles ist da.\n\nOder als schnelle Variante Wraps mit Tofu, Tomaten, Gurke und dem Zitronen-Sojadressing."
+      "got": "Tofu-Gemüse-Pfanne mit Reis — Tofu, rote Paprika und Zwiebeln scharf anbraten, mit Sojasauce, Sesam und etwas Curry. Alles ist da.\n\nDein bestes Kichererbsen-Kokos-Curry ginge auch, aber Kokosmilch fehlt — soll ich die auf die Einkaufsliste setzen?"
     },
     {
       "id": "done-by-title",
@@ -84,21 +84,21 @@
         "search_items",
         "update_item"
       ],
-      "ms": 16560,
+      "ms": 14893,
       "mutating": false,
-      "got": "Ist abgehakt — damit ist der Tag komplett."
+      "got": "Ist abgehakt — damit ist der Tag komplett, 6/6."
     },
     {
       "id": "plan-written-no-duplicates",
-      "ok": true,
+      "ok": false,
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_event_options, get_overview, plan_day, search_items, delete_item"
+          "detail": "plan_day called: true | calls: list_calendar_events, get_overview, plan_day, search_items, delete_item, update_item"
         },
         {
-          "ok": true,
-          "detail": "12 rows, no duplicates"
+          "ok": false,
+          "detail": "duplicate titles on the day: gesund essen"
         },
         {
           "ok": true,
@@ -112,17 +112,17 @@
       "turns": 1,
       "calls": [
         "list_calendar_events",
-        "list_event_options",
         "get_overview",
         "plan_day",
         "search_items",
         "search_items",
         "delete_item",
-        "delete_item"
+        "delete_item",
+        "update_item"
       ],
-      "ms": 72794,
+      "ms": 108583,
       "mutating": true,
-      "got": "Zwei Dinge hängen fest und gehören morgen rein: die Rollenklärung mit der Chefin (17 Tage still) und das To-Do-Widget (7 Tage still).\n\nMorgen, Di 13.10.:\n- 07:30 Morgens Sport\n- 08:15 Frühstück\n- 09:00 COMOS AI Trainer weiterbauen\n- 10:00 1:1 mit der Chefin anfragen – AI-Champion-Rolle offiziell mac"
+      "got": "Morgen (Dienstag) steht:\n\n- 07:30 Morgens Sport\n- 08:15 Frühstück: Haferflocken mit Banane und Walnüssen\n- 10:00 1:1 mit der Chefin anfragen – AI-Champion-Rolle offiziell machen\n- 11:00 KPIs vom Department Executive holen\n- 12:30 Mittagessen\n- 15:30 COMOS AI Trainer weiterbauen\n- 18:00 Sport (Boulde"
     },
     {
       "id": "one-row-per-truth",
@@ -130,7 +130,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-967760\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-748900\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -142,7 +142,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 23171,
+      "ms": 26071,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -158,20 +158,16 @@
       "turns": 2,
       "calls": [
         "search_items",
-        "list_loops",
         "list_commitments",
-        "search_items",
-        "search_items",
-        "review_memory",
-        "list_backlog",
-        "review_memory",
-        "remember_fact",
+        "list_loops",
+        "list_calendar_events",
+        "verification!",
         "get_overview",
         "verification!"
       ],
-      "ms": 120645,
+      "ms": 81685,
       "mutating": false,
-      "got": "5 von 5 erledigt, nichts mehr offen — der Abend ist frei."
+      "got": "Heute ist alles durch — 5 von 5 erledigt, nichts mehr offen. Im Kalender läuft nur dein Aufenthalt „Room with Piano • U3 Gasometer\" bis zum 14.10. Es ist 21:20, der Tag ist quasi zu.\n\n⚠️ Nicht durch einen Tool-Call belegt: \"ist alle\". In diesem Turn gibt es dafür keinen erfolgreichen Aufruf — was wi"
     },
     {
       "id": "restructure-her-own-memory",
@@ -194,9 +190,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 12162,
+      "ms": 14206,
       "mutating": true,
-      "got": "Aufgeräumt — aber es gab nichts zu ändern: \"read 493, kept 493, merged 0, retired 0, left alone 16\". Keine Duplikate, nichts Veraltetes zum Einziehen. Dein Gedächtnis ist sauber."
+      "got": "Durchgesehen — 493 Slots gelesen, 493 behalten, nichts zu mergen, nichts zu retireden. 16 sind Regeln/Register und bleiben unangetastet. „read 493, kept 493, merged 0, retired 0, left alone 16\".\n\nDer Laden ist also schon ziemlich sauber."
     }
   ]
 }
