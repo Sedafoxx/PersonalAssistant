@@ -43,6 +43,7 @@ const TESTS = [
   { file: "images-test.ts", tier: "cheap", what: "a poster becomes text: images are recognised, and vision stays on OPENAI_API_KEY (not the swappable chat client)" },
   { file: "affirmations-test.ts", tier: "cheap", what: "the block at the top of Today reads a note: stable within a day, rotating across days, nothing invented" },
   { file: "weekly-review-test.ts", tier: "cheap", what: "the weekly review: his own sentences verbatim, an empty week is NOT invented, and it may not become a task list or a diagnosis" },
+  { file: "reminders-test.ts", tier: "cheap", what: "reminders: the Vienna↔UTC conversion is DST-correct on the switch day, delivery is idempotent, and the phone's exact alarm silences the server" },
   { file: "register-identity-test.ts", tier: "cheap", what: "one register, one identity: Kühlschrank and kuehlschrank are the same name" },
   { file: "goal-kind-test.ts", tier: "cheap", what: "one goal, both natures: 'both' keeps a streak AND owns its number through a tree" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },

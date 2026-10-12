@@ -66,12 +66,17 @@ function analyze(h) {
     for (const id of resultIdsOf(m)) if (!allUses.has(id)) orphans.push({ msg: i, id });
   });
 
+  // Duplicate CALL ids: the provider rejects these ("Duplicate value for 'tool_call_id'").
+  const useCounts = new Map();
+  for (const u of uses) useCounts.set(u.id, (useCounts.get(u.id) ?? 0) + 1);
+
   return {
     uses,
     misplaced,
     orphans,
     unpaired: uses.filter((u) => !counts.has(u.id)),
     dupes: [...counts.entries()].filter(([, n]) => n > 1),
+    dupeUses: [...useCounts.entries()].filter(([, n]) => n > 1),
   };
 }
 
@@ -122,8 +127,13 @@ for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
       misplaced: a.misplaced.length,
       orphans: a.orphans.length,
       dupes: a.dupes.length,
+      dupeUses: a.dupeUses.length,
       first: firstText(h),
-      sample: [...a.unpaired.map((u) => `unpaired #${u.msg} ${u.id}`), ...a.misplaced.slice(0, 2).map((m) => `misplaced #${m.msg} missing ${m.missing[0]}`)],
+      sample: [
+        ...a.unpaired.map((u) => `unpaired #${u.msg} ${u.id}`),
+        ...a.misplaced.slice(0, 2).map((m) => `misplaced #${m.msg} missing ${m.missing[0]}`),
+        ...a.dupeUses.slice(0, 2).map(([id, n]) => `duplicate call id ${id} x${n}`),
+      ],
     });
   } catch (e) {
     rows.push({
@@ -140,13 +150,14 @@ for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
   }
 }
 
-const badness = (r) => r.unpaired + r.misplaced + r.orphans + r.dupes;
+const badness = (r) =>
+  r.unpaired + r.misplaced + r.orphans + r.dupes + (r.dupeUses ?? 0);
 rows.sort((x, y) => badness(y) - badness(x) || y.mb - x.mb);
 
 let broken = 0;
 for (const r of rows) {
   // Duplicates 400 just as hard as the rest, so they count as broken too.
-  const bad = r.unpaired + r.misplaced + r.orphans + r.dupes > 0;
+  const bad = r.unpaired + r.misplaced + r.orphans + r.dupes + (r.dupeUses ?? 0) > 0;
   if (bad) broken++;
   const flag = bad ? (r.unpaired + r.misplaced + r.orphans > 0 ? "*** BROKEN" : "  dupes  ") : "    ok   ";
   const age =
@@ -155,7 +166,8 @@ for (const r of rows) {
       : "";
   console.log(
     `${flag}  ${r.id.slice(0, 8)}  ${r.mb.toFixed(1).padStart(7)}MB  ${String(r.msgs).padStart(6)} msgs  ` +
-      `unpaired=${r.unpaired} misplaced=${r.misplaced} orphans=${r.orphans} dupes=${r.dupes}${age}`
+      `unpaired=${r.unpaired} misplaced=${r.misplaced} orphans=${r.orphans} dupes=${r.dupes} ` +
+      `dupeCalls=${r.dupeUses ?? 0}${age}`
   );
   if (r.first) console.log(`            "${r.first}"`);
   for (const s of r.sample ?? []) console.log(`            -> ${s}`);

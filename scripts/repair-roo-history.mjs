@@ -83,6 +83,12 @@ function analyze(h) {
     for (const id of resultIdsOf(m)) if (!allUses.has(id)) orphans.push({ msg: i, id });
   });
 
+  // Duplicate CALL ids. The provider rejects these outright — "Duplicate value for
+  // 'tool_call_id'" — and they are easy to CREATE by merging two assistant messages that both
+  // carry the same call, which is why this check exists. Counting result ids never sees them.
+  const useCounts = new Map();
+  for (const u of uses) useCounts.set(u.id, (useCounts.get(u.id) ?? 0) + 1);
+
   return {
     uses,
     counts,
@@ -90,6 +96,7 @@ function analyze(h) {
     orphans,
     unpaired: uses.filter((u) => !counts.has(u.id)),
     dupes: [...counts.entries()].filter(([, n]) => n > 1),
+    dupeUses: [...useCounts.entries()].filter(([, n]) => n > 1),
   };
 }
 
@@ -100,6 +107,8 @@ function report(h) {
   );
   if (a.dupes.length)
     console.log(`DUPLICATED results: ${a.dupes.map(([id, n]) => `${id} x${n}`).join(", ")}`);
+  if (a.dupeUses.length)
+    console.log(`DUPLICATED call ids: ${a.dupeUses.map(([id, n]) => `${id} x${n}`).join(", ")}`);
   if (a.unpaired.length) {
     console.log(`UNPAIRED calls (${a.unpaired.length}):`);
     for (const u of a.unpaired) console.log(`  msg #${u.msg}  ${u.id}  (${u.name})`);
@@ -112,7 +121,13 @@ function report(h) {
     console.log(`ORPHAN results (${a.orphans.length}):`);
     for (const o of a.orphans) console.log(`  msg #${o.msg}  ${o.id}`);
   }
-  if (!a.dupes.length && !a.unpaired.length && !a.misplaced.length && !a.orphans.length) {
+  if (
+    !a.dupes.length &&
+    !a.dupeUses.length &&
+    !a.unpaired.length &&
+    !a.misplaced.length &&
+    !a.orphans.length
+  ) {
     console.log("OK — pairing is positional-clean.");
   }
   return a;
@@ -120,7 +135,13 @@ function report(h) {
 
 function isClean(h) {
   const a = analyze(h);
-  return !a.dupes.length && !a.unpaired.length && !a.misplaced.length && !a.orphans.length;
+  return (
+    !a.dupes.length &&
+    !a.dupeUses.length &&
+    !a.unpaired.length &&
+    !a.misplaced.length &&
+    !a.orphans.length
+  );
 }
 
 function backup() {
@@ -272,15 +293,47 @@ function insertMissing(h) {
   return inserted;
 }
 
+/** Keep the FIRST occurrence of each call id. Later repeats are the duplicate the provider rejects. */
+function dedupeUses(h) {
+  const seen = new Set();
+  let removed = 0;
+  for (let i = 0; i < h.length; i++) {
+    const blocks = contentOf(h[i]);
+    if (!blocks.length) continue;
+    const kept = [];
+    for (const b of blocks) {
+      if (b?.type === "tool_use" && b.id) {
+        if (seen.has(b.id)) {
+          removed++;
+          continue;
+        }
+        seen.add(b.id);
+      }
+      kept.push(b);
+    }
+    if (kept.length !== blocks.length) {
+      if (kept.length === 0) {
+        h.splice(i, 1);
+        i--;
+      } else {
+        h[i].content = kept;
+      }
+    }
+  }
+  return removed;
+}
+
 function clean(h) {
   const merged = mergeAssistantRuns(h);
+  const dupeUses = dedupeUses(h); // after merging: the merge is what can duplicate a call id
   const reseated = reseatResults(h);
   const orphans = dropOrphans(h);
   const dupes = dedupeResults(h);
   const filled = insertMissing(h);
   return (
-    `Repaired: merged ${merged} split assistant run(s), re-seated ${reseated} displaced result(s), ` +
-    `dropped ${orphans} orphan(s), removed ${dupes} duplicate(s), filled ${filled} gap(s).`
+    `Repaired: merged ${merged} split assistant run(s), removed ${dupeUses} duplicate call id(s), ` +
+    `re-seated ${reseated} displaced result(s), dropped ${orphans} orphan(s), ` +
+    `removed ${dupes} duplicate result(s), filled ${filled} gap(s).`
   );
 }
 
@@ -294,12 +347,18 @@ if (args.includes("--json")) {
   console.log(
     JSON.stringify({
       messages: history.length,
-      clean: !j.unpaired.length && !j.misplaced.length && !j.orphans.length && !j.dupes.length,
+      clean:
+        !j.unpaired.length &&
+        !j.misplaced.length &&
+        !j.orphans.length &&
+        !j.dupes.length &&
+        !j.dupeUses.length,
       lastPending: !!last && last.role === "assistant" && useIdsOf(last).length > 0,
       unpaired: j.unpaired.map((u) => u.id),
       misplaced: j.misplaced.map((m) => ({ msg: m.msg, missing: m.missing })),
       orphans: j.orphans.map((o) => o.id),
       dupes: j.dupes.map(([id, n]) => ({ id, n })),
+      dupeUses: j.dupeUses.map(([id, n]) => ({ id, n })),
     })
   );
   process.exit(0);

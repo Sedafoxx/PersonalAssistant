@@ -655,6 +655,41 @@ const AFFIRMATION_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// REMINDERS — the one promise that is about TIME, and the one he asked for twice (2026-10-12): "remind me
+// then e.g. 15:00 or on the 25.10. that i need to do ... then it should send me a notification on my phone
+// via app and it needs to be reliable".
+//
+// The description carries the two things that decide whether it feels reliable: the model must NOT do clock
+// arithmetic (a model cannot see a clock — that is what `in_minutes` is for), and it must confirm the exact
+// time it stored, because the time is the part he has to be able to check.
+const REMINDER_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "set_reminder",
+      description:
+        "Set a reminder that arrives as a NOTIFICATION on his phone at an exact time. Use it whenever he " +
+        "says 'erinnere mich …', 'sag mir …' or 'denk daran …'. Give a clock time or a date as local Vienna " +
+        "time in `at` (YYYY-MM-DDTHH:MM, e.g. 2026-10-25T09:00); give 'in 20 Minuten' as `in_minutes`, " +
+        "because you cannot see a clock and must not do the arithmetic yourself. Then CONFIRM with the day " +
+        "and time the result reports — the time is the part he must be able to check.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "What the notification should say — his own words, short." },
+          at: { type: "string", description: "Local Vienna time: YYYY-MM-DDTHH:MM." },
+          in_minutes: { type: "number", description: "Relative reminder: minutes from now." },
+          item_id: {
+            type: "string",
+            description: "Put the reminder on a task he already has, instead of creating a new item.",
+          },
+        },
+        required: ["title"],
+      },
+    },
+  },
+];
+
 // THE WEEKLY REVIEW — the pillar that had material but no loop (his ask of 2026-10-12: "helps me develop
 // as a human being … also serves as a therapist sometimes"). The description carries the two things that
 // would ruin it: it must not become a task list, and it must be sent as it comes.
@@ -687,6 +722,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...OPTION_TOOLS,
   ...AFFIRMATION_TOOLS,
   ...REVIEW_TOOLS,
+  ...REMINDER_TOOLS,
   {
     type: "function",
     function: {
@@ -2388,6 +2424,30 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
     // back. The result carries the note's new count, and the note says not to dress it up.
     // The review: assembled from what HE wrote, then one model call. The result says plainly whether there
     // was any material, so an empty week cannot be filled with invented patterns.
+    // The reminder: the write is validated in the lib (a past time is refused with the current time in the
+    // message), and the reply repeats the exact day and time that was STORED — not the one that was asked
+    // for, which is the only version he can check.
+    case "set_reminder": {
+      const { setReminder, speakTime } = await import("./reminders");
+      const result = await setReminder({
+        title: String(input.title ?? ""),
+        at: input.at ? String(input.at) : undefined,
+        in_minutes: typeof input.in_minutes === "number" ? input.in_minutes : undefined,
+        item_id: input.item_id ? String(input.item_id) : input.id ? String(input.id) : undefined,
+      });
+      if (!result.ok) return JSON.stringify({ success: false, error: result.error });
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        reminder: result.reminder,
+        when: result.reminder ? speakTime(result.reminder.at) : "",
+        confirm: result.confirm,
+        delivery:
+          "The Nova app on his phone schedules an exact local alarm for this, and the server also pushes it " +
+          "if the phone has not taken it. Confirm to him with the day and time from `when`.",
+      });
+    }
+
     case "weekly_review": {
       const { weeklyReview } = await import("./weekly-review");
       const days = Math.min(28, Math.max(2, Number(input.days ?? 7) || 7));

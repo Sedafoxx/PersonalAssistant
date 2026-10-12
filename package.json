@@ -29,6 +29,7 @@
     "images:test": "node --env-file=.env.local --import tsx scripts/images-test.ts",
     "affirmations:test": "node --env-file=.env.local --import tsx scripts/affirmations-test.ts",
     "weekly:test": "node --env-file=.env.local --import tsx scripts/weekly-review-test.ts",
+    "reminders:test": "node --env-file=.env.local --import tsx scripts/reminders-test.ts",
     "affirmations:seed": "node --env-file=.env.local --import tsx scripts/seed-affirmations.ts",
     "habits:classify": "node --env-file=.env.local --import tsx scripts/classify-habits.ts",
     "memory:retire": "node --env-file=.env.local --import tsx scripts/retire-facts.ts",

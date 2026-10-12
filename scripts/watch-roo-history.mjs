@@ -48,6 +48,12 @@ const keep = num("keep", 120);
 // tokens, so the prune has to be measured the same way — a message count is a poor proxy, since
 // one large file dump can outweigh a dozen turns.
 const keepTokens = num("keep-tokens", 0) || Math.round(pruneOver / 2);
+// The one number the file-level work cannot change is what the extension actually SENDS. It
+// holds the session's history in memory and grows it without bound, and its own trim — the one
+// that can cut a tool pair and produce the 400 — is driven by that, not by the file on disk.
+// Measured: a failing request carried 643k tokens while the file sat at 0.4 MB. So ask for a
+// reload BEFORE it gets there: a reload re-reads the shortened file and resets the session.
+const warnOver = num("warn-over", 250000);
 
 const repair = path.resolve("scripts/repair-roo-history.mjs");
 const exporter = path.resolve("scripts/export-roo-task.mjs");
@@ -269,6 +275,16 @@ function tick() {
         `Zoo Code is being refused on task ${d.name.slice(0, 8)} (tool-pairing 400). ` +
           `The stored history is clean — the running session is not. ` +
           `Run "Developer: Reload Window", then resume the task.`
+      );
+    }
+
+    const sessionTokens = lastTokensIn(taskDir);
+    if (sessionTokens >= warnOver) {
+      notifyIfActive(
+        taskDir,
+        `Zoo Code's session for task ${d.name.slice(0, 8)} is carrying ~${Math.round(sessionTokens / 1000)}k tokens. ` +
+          `Reload the window (Developer: Reload Window) to reset it from the shortened history, ` +
+          `before it grows into the limit — that limit is what produces the 400s.`
       );
     }
 

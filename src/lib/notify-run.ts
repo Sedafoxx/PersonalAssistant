@@ -1,6 +1,7 @@
 import webPush from "web-push";
 import { createServiceClient } from "./supabase";
-import { getItems, getItemsDueForNotification, updateItem } from "./db";
+import { dueReminders, markNotified } from "./reminders";
+import { getItems, updateItem } from "./db";
 import { hasEntryToday } from "./journal";
 import { hasReflectionToday } from "./reflection";
 import { getGoalReview } from "./coach";
@@ -85,15 +86,28 @@ export async function runNotificationRun(kind: NotifyKind) {
     // non-fatal
   }
 
-  // 1. Item reminders due now.
-  const items = await getItemsDueForNotification();
-  for (const item of items) {
-    sent += await pushAll({
-      title: item.type === "todo" ? "Reminder" : "Note",
-      body: item.title,
+  // 1. Reminders due now — and this is where "no cron can hit an arbitrary minute" is made survivable.
+  //
+  // WHAT WAS WRONG (found 2026-10-12 while building the reminder tool): the loop cleared the reminder with
+  // `updateItem(item.id, { notification_time: undefined })`, and `undefined` in that patch means "leave it
+  // alone" — so the time was never cleared and the same reminder was still due on the NEXT run, and the one
+  // after that. A reminder that buzzes twice is not a reminder he trusts.
+  //
+  // The receipt is now the row's own stamp (`markNotified`), so delivery is idempotent, and a reminder the
+  // PHONE has already taken for its exact alarm is skipped entirely (`dueReminders` excludes it): one
+  // intention, one buzz. This path stays as the SAFETY NET for a reminder the phone never took — no app
+  // installed, phone off for days — which is the only job a fixed schedule can honestly do here.
+  const reminders = await dueReminders();
+  for (const reminder of reminders) {
+    const reached = await pushAll({
+      title: "Erinnerung",
+      body: reminder.title,
       icon: "/icon-192.png",
     });
-    await updateItem(item.id, { notification_time: undefined });
+    // Stamp only what actually reached a device. With no subscription this stays pending and is retried on
+    // the next run rather than being swallowed — a missed reminder he never hears about is the worst of the
+    // failure modes, and it is indistinguishable from silence.
+    if (reached > 0) await markNotified(reminder.id);
   }
 
   let journalNudge = false;
@@ -278,7 +292,7 @@ export async function runNotificationRun(kind: NotifyKind) {
 
   return {
     sent,
-    items: items.length,
+    reminders: reminders.length,
     // How many finished tasks this run put away. Reported rather than assumed, so
     // a run that resolved nothing is distinguishable from one that failed.
     resolvedTodos,
