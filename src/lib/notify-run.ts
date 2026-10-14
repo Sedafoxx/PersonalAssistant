@@ -290,9 +290,28 @@ export async function runNotificationRun(kind: NotifyKind) {
     // ignore — suggestions are best-effort
   }
 
+  // 4. THE FLOOR FOR THE BACKGROUND QUEUE (2026-10-14).
+  //
+  // On this plan no cron may run more than once a day, so the OPEN TAB and his PHONE are the fast pokers and
+  // this is the slow one: a job queued while nothing was open still runs on the next morning or evening run,
+  // and its answer is waiting in the conversation with a push beside it.
+  //
+  // At the END, and imported DYNAMICALLY, for two separate reasons: the run has a 60-second budget and his
+  // morning message matters more than the job — if this overruns, the function dies and the claim's LEASE
+  // puts the job back in line (that is what the lease is for); and a static import would be a cycle, since
+  // job-runners pushes through this very file.
+  let jobRan: string | null = null;
+  try {
+    const { runOneJob } = await import("./job-runners");
+    jobRan = (await runOneJob()).ran;
+  } catch {
+    // Non-fatal, always: a queue problem must never cost him his morning.
+  }
+
   return {
     sent,
     reminders: reminders.length,
+    jobRan,
     // How many finished tasks this run put away. Reported rather than assumed, so
     // a run that resolved nothing is distinguishable from one that failed.
     resolvedTodos,

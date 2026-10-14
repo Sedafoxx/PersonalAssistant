@@ -1848,7 +1848,7 @@ export async function executeTool(
   }
 
   try {
-    const result = await runTool(name, input);
+    const result = await runTool(name, input, ctx);
     const failed = resultFailed(result);
     await recordToolEvent({
       ...ctx,
@@ -1878,7 +1878,13 @@ export async function executeTool(
   }
 }
 
-async function runTool(name: string, input: Record<string, unknown>): Promise<string> {
+// The cases are handed the same context `executeTool` received, because one of them needs it: a job must
+// know WHICH conversation to answer into (see the weekly_review case).
+async function runTool(
+  name: string,
+  input: Record<string, unknown>,
+  ctx: ToolCallContext = {}
+): Promise<string> {
   switch (name) {
     case "create_item": {
       const item = await createItem({
@@ -2449,18 +2455,32 @@ async function runTool(name: string, input: Record<string, unknown>): Promise<st
     }
 
     case "weekly_review": {
-      const { weeklyReview } = await import("./weekly-review");
+      // DELEGATED, NOT DONE INSIDE THE REQUEST (2026-10-14) — his "Nova has an assistant" ask.
+      //
+      // The review takes ~35 seconds of thinking: the longest wait in this app, and the perfect thing to
+      // hand over, because nothing about it needs him watching. So this tool QUEUES the work and returns at
+      // once. The review then arrives in this conversation as its own message when a poker runs the queue
+      // (the open tab pokes every few seconds, his phone on its next sync, and the morning/evening runs are
+      // the floor), and the queue also sends one push.
+      //
+      // Nothing about the review itself changed — only WHO waits.
       const days = Math.min(28, Math.max(2, Number(input.days ?? 7) || 7));
-      const result = await weeklyReview(days);
+      const { enqueueJob } = await import("./jobs");
+      const { job, deduped } = await enqueueJob({
+        kind: "weekly_review",
+        payload: { days },
+        conversationId: ctx.conversationId ?? null,
+        requestedBy: "chat",
+      });
       return JSON.stringify({
         success: true,
         verified: true,
-        had_material: result.hadMaterial,
-        days: result.sources.days,
-        review: result.text,
-        note: result.hadMaterial
-          ? "Send this to him as ONE message, unchanged. Do not add tasks, a plan or extra questions — it is his review, not a briefing."
-          : "Nothing was recorded, so the text says exactly that. Send it as it is and do not fill the silence with invented patterns.",
+        queued: true,
+        job_id: job?.id ?? null,
+        already_running: deduped,
+        note: deduped
+          ? "The review for this conversation is ALREADY in the background. Say so in one sentence and promise no duration."
+          : "The review is now running in the background and will arrive in this conversation as its own message. Say that in ONE sentence, warmly — do not write the review yourself, do not promise a duration, and do not add a task list.",
       });
     }
 

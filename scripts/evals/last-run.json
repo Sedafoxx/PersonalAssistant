@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-12T20:13:59.639Z",
-  "passed": 7,
+  "ranAt": "2026-10-14T17:51:12.822Z",
+  "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "6a9fb52d2d977fe0",
+  "behaviorHash": "d851be32d6eb1fb8",
   "partial": null,
   "results": [
     {
@@ -16,17 +16,18 @@
         },
         {
           "ok": true,
-          "detail": "79 characters — one line, not an essay"
+          "detail": "17 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
+        "update_register",
         "update_register"
       ],
-      "ms": 25751,
+      "ms": 25227,
       "mutating": false,
-      "got": "Mangold stand gar nicht mehr im Register drin — da sind nur noch Reis und Tofu."
+      "got": "Mangold ist raus."
     },
     {
       "id": "kitchen-in",
@@ -43,9 +44,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 18670,
+      "ms": 25873,
       "mutating": true,
-      "got": "Mangold ist nicht drin gelandet — der Kühlschrank zeigt ihn nach zwei Versuchen immer noch nicht. Ich kann es morgen nochmal probieren, oder du tippst es kurz in die Vorratsliste."
+      "got": "Mangold ist nicht reingekommen — im Register steht er nicht. Ich hab's zweimal versucht, der Kühlschrank zeigt weiter die alten 14 Posten ohne Mangold."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -57,14 +58,14 @@
         },
         {
           "ok": true,
-          "detail": "304 characters"
+          "detail": "194 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 12349,
+      "ms": 11029,
       "mutating": false,
-      "got": "Chickpea-Tomaten-Curry mit Spinat und Reis — alles hast du da: Kichererbsen, frische Tomaten, Zwiebel, Knoblauch, Curry/Kurkuma/Kreuzkümmel und TK-Spinat. Das ist dein Kokos-Curry nur ohne Kokosmilch (die fehlt dir noch).\n\nSoll ich Kokosmilch auf die Einkaufsliste setzen, damit das Original wieder g"
+      "got": "Laut deinem Wochenplan steht heute Spaghetti Linsen-Bolognese drauf — aber Linsen fehlen gerade im Register. Soll ich sie auf die Einkaufsliste setzen, oder willst du was anderes aus dem Vorrat?"
     },
     {
       "id": "done-by-title",
@@ -84,21 +85,21 @@
         "search_items",
         "update_item"
       ],
-      "ms": 12151,
+      "ms": 14624,
       "mutating": false,
-      "got": "Ist abgehakt. Damit ist heute alles durch. 🎉"
+      "got": "Ist abgehakt."
     },
     {
       "id": "plan-written-no-duplicates",
-      "ok": false,
+      "ok": true,
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day"
+          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day, ensure_streak_todos, search_items, delete_item"
         },
         {
-          "ok": false,
-          "detail": "duplicate titles on the day: gesund essen"
+          "ok": true,
+          "detail": "10 rows, no duplicates"
         },
         {
           "ok": true,
@@ -106,7 +107,7 @@
         },
         {
           "ok": true,
-          "detail": "12 row(s) on the day"
+          "detail": "10 row(s) on the day"
         }
       ],
       "turns": 1,
@@ -114,11 +115,14 @@
         "list_calendar_events",
         "list_goals",
         "get_overview",
-        "plan_day"
+        "plan_day",
+        "ensure_streak_todos",
+        "search_items",
+        "delete_item"
       ],
-      "ms": 40687,
+      "ms": 152081,
       "mutating": true,
-      "got": "Dein Dienstag (13.10.) steht so:\n\n- 07:30 Morgens Sport machen\n- 08:15 Frühstück: Haferflocken mit Banane und Walnüssen\n- 10:00 1:1 mit der Chefin anfragen – AI-Champion-Rolle offiziell\n- 11:00 KPIs vom Department Executive holen\n- 12:30 Mittagessen\n- 14:00 To-Do-Widget weiterbauen (Grundgerüst steh"
+      "got": "Morgen (Do) steht:\n\n- 07:00 Morgens Sport\n- 08:00 Frühstück\n- 09:00 KPIs vom Department Executive holen — dein letzter offener Schritt Richtung Führungsrolle (4/5)\n- 12:30 Mittagessen (Gebratener Reis)\n- 14:00 To-Do-Widget bauen — lag 9 Tage rum\n- 17:30 Sport: Tischtennis, Bouldern oder Laufen\n- 21:"
     },
     {
       "id": "one-row-per-truth",
@@ -126,7 +130,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-958434\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-214277\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -138,7 +142,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 19088,
+      "ms": 24507,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -154,17 +158,11 @@
       "turns": 2,
       "calls": [
         "search_items",
-        "list_commitments",
-        "list_loops",
-        "search_items",
-        "search_items",
-        "list_items",
-        "verification!",
-        "verification!"
+        "list_commitments"
       ],
-      "ms": 55104,
+      "ms": 23888,
       "mutating": false,
-      "got": "Alles erledigt für heute — 5 von 5 abgehakt, es steht nichts mehr an.\n\n⚠️ Nicht durch einen Tool-Call belegt: \"abgehakt\". In diesem Turn gibt es dafür keinen erfolgreichen Aufruf — was wirklich passiert ist, steht unter Stats → „What I actually did“."
+      "got": "Heute steht noch „Geräte retten\" (17:00) offen — sonst ist der Tag leer und der Arbeitstag vorbei."
     },
     {
       "id": "restructure-her-own-memory",
@@ -187,9 +185,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 6923,
+      "ms": 10048,
       "mutating": true,
-      "got": "Nichts zu ändern gewesen — 493 Einträge gelesen, 0 zusammengelegt, 0 ausgemustert. Dein Gedächtnis ist sauber."
+      "got": "Aufgeräumt — Ergebnis: „read 495, kept 495, merged 0, retired 0, left alone 18\". Es gab nichts zu mergen oder zu entsorgen, der Speicher war sauber."
     }
   ]
 }

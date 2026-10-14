@@ -215,12 +215,17 @@ export async function weeklyReview(days = 7, end = logicalDay()): Promise<Weekly
 
   const res = await llmClient().chat.completions.create({
     model: LLM_MODEL,
-    // 8000, and the reason is a MEASURED one: on this thinking tier the reasoning tokens come out of the
-    // SAME budget. At 700 the call returned nothing; at 3000 it still returned nothing —
-    // `finish_reason: length`, `reasoning_tokens: 3000`, 10.5k characters of deliberation and an EMPTY
-    // content (measured 2026-10-12). The review itself is 250 words; everything above it is room for the
-    // model to think before it speaks, and a thinking model needs a lot of it.
-    max_tokens: 8000,
+    // 6000, and every number here was MEASURED on this thinking tier, because the reasoning tokens come out
+    // of the SAME budget as the answer:
+    //   · 700 → nothing at all. 3000 → nothing: `finish_reason: length`, 3000 reasoning tokens, EMPTY
+    //     content (2026-10-12).
+    //   · 8000 → a complete review in **64 seconds** (2026-10-14) — longer than a Hobby route's 60-second
+    //     ceiling, so the job would be killed and only the queue's lease would save it.
+    //   · 6000 → the same review in **45 seconds**: 4979 completion tokens, 4577 of them reasoning, 222 words
+    //     of answer, `finish_reason: stop`.
+    // The cap is therefore a PLATFORM constraint as much as a model one, and 6000 is the largest budget that
+    // reliably finishes inside it.
+    max_tokens: 6000,
     messages: [
       { role: "system", content: REVIEW_SYSTEM },
       { role: "user", content: weekPrompt(sources) },

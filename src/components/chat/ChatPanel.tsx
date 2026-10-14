@@ -87,6 +87,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // The status the server streams while the turn runs ("Nova arbeitet…"). A STATE, not a message: it is
   // shown under the composer and disappears the moment the real answer starts arriving.
   const [workStatus, setWorkStatus] = useState<string | null>(null);
+  // True while something of his is still owed in the background — the panel pokes the queue and keeps the
+  // status line honest until the answer lands (see the effect below).
+  const [jobWatch, setJobWatch] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -342,6 +345,45 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
 
   // Reads a file into text: plain-text types client-side, everything else
   // (PDF/DOCX/…) via the server parser at /api/upload.
+  // ---- THE BACKGROUND WATCH (2026-10-14) ----
+  //
+  // A turn can now hand work to the queue ("Nova has an assistant"): the tool returns at once and the answer
+  // arrives later as its own message. Something has to POKE that queue, and on this plan no cron may run more
+  // than once a day — so while this tab is open, it pokes. Every poke also reports how much is still owed;
+  // when nothing is, the watch stops and the thread reloads, which is how the finished answer appears.
+  useEffect(() => {
+    if (!jobWatch || !conversationId) return;
+    let cancelled = false;
+
+    const tick = async () => {
+      try {
+        const res = await fetch("/api/jobs/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversation_id: conversationId }),
+        });
+        const data = (await res.json()) as { pending?: number; finished?: { id: string }[] };
+        if (cancelled) return;
+        if ((data.pending ?? 0) === 0) {
+          setJobWatch(false);
+          if ((data.finished?.length ?? 0) > 0) {
+            await openConversation(conversationId, { allowBrief: false });
+          }
+        }
+      } catch {
+        // A failed poke is not something he needs to see: the next tick tries again, and the phone or the
+        // morning run would pick the job up anyway.
+      }
+    };
+
+    void tick();
+    const id = setInterval(tick, 8000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [jobWatch, conversationId, openConversation]);
+
   async function handleFile(file: File) {
     setFileError(null);
     try {
@@ -465,6 +507,10 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       }
 
       onItemsChange();
+      // The turn is over, but something may have been handed to the background (a delegated review, for
+      // instance). Watching costs one cheap request when nothing is pending, and it is what makes the answer
+      // appear on its own.
+      setJobWatch(true);
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -719,7 +765,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           {(voiceError ?? fileError) ??
             (loading && workStatus
               ? workStatus
-              : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
+              : jobWatch
+                ? "Nova arbeitet im Hintergrund — die Antwort erscheint hier, sobald sie fertig ist"
+                : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
         </p>
       </div>
     </div>
