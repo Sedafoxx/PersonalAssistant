@@ -2,6 +2,16 @@
 
 Personal AI assistant project.
 
+## Working on this repo (agents)
+
+Read **`AGENT_STYLE.md`** before your first edit — a review of one long session with the rules that follow
+from it, and the two tools that do most of the work:
+
+- `npm run patch plans/patch.json [--apply]` — an all-or-nothing patch: if one block does not match, **nothing**
+  is written, and it prints the closest lines in the file instead of making you guess.
+- `npm run ship [-- --deploy]` — `tsc`, the cheap tier, the eval (only if the behaviour hash moved), the guard,
+  and optionally the deploy, with one summary at the end.
+
 ## Alexa (Echo Dot) voice control
 
 An Alexa skill backend lives in this repo so an Echo Dot can talk to the same
