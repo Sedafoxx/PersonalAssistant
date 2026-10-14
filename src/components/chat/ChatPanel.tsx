@@ -84,6 +84,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   const [loading, setLoading] = useState(false);
   const [attachedFile, setAttachedFile] = useState<{ name: string; text: string } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  // The status the server streams while the turn runs ("Nova arbeitet…"). A STATE, not a message: it is
+  // shown under the composer and disappears the moment the real answer starts arriving.
+  const [workStatus, setWorkStatus] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -432,6 +435,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let assistantText = "";
+      // The marker the server puts in front of its progress line (see /api/chat). Parsed here, never shown
+      // as text, and never stored: the database keeps the answer alone.
+      const WORK_MARKER = "\u200b[[WORK]] ";
 
       setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
 
@@ -440,9 +446,21 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         if (done) break;
         assistantText += decoder.decode(value, { stream: true });
         const { text: visible, choices } = splitChoices(assistantText);
+
+        // Split the stream into the STATUS (a line while she works) and the ANSWER, so the status can be
+        // rendered as a state instead of as words in her mouth.
+        const statusAt = visible.indexOf(WORK_MARKER);
+        let content = visible;
+        if (statusAt !== -1) {
+          const after = visible.slice(statusAt + WORK_MARKER.length);
+          const newline = after.indexOf("\n");
+          setWorkStatus((newline === -1 ? after : after.slice(0, newline)).trim() || null);
+          content = visible.slice(0, statusAt) + (newline === -1 ? "" : after.slice(newline + 1));
+        }
+
         setMessages((prev) => [
           ...prev.slice(0, -1),
-          { role: "assistant", content: visible, choices },
+          { role: "assistant", content, choices },
         ]);
       }
 
@@ -454,6 +472,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       ]);
     } finally {
       setLoading(false);
+      setWorkStatus(null);
     }
   }
 
@@ -698,7 +717,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           }`}
         >
           {(voiceError ?? fileError) ??
-            "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster"}
+            (loading && workStatus
+              ? workStatus
+              : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
         </p>
       </div>
     </div>

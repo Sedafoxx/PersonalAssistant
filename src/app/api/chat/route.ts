@@ -1,7 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runAssistant } from "@/lib/chat";
+
+// THE PLATFORM TIMEOUT IS A REAL FAILURE MODE, AND IT WAS THE DEFAULT ONE (2026-10-14).
+//
+// His report: "sometimes i get an error message and sometimes i need to wait as a user". Both are the same
+// bug. The route below runs the ENTIRE turn — the agent loop, every tool call, the thinking model's
+// reasoning — inside one streaming response, and it declared no `maxDuration`, so the platform default
+// applied (a few seconds). A turn that takes 30+ seconds was therefore killed mid-flight, and what reached
+// him was a truncated stream or an error, not an answer.
+//
+// 60 seconds is what this plan allows and what the other slow routes here already declare (`/api/upload`,
+// `/api/transcribe`, `/api/suggestions/generate`, `/api/notifications/send*` all set exactly this), so the
+// chat is brought in line with the codebase rather than given a special number.
+export const maxDuration = 60;
 import { buildAssistantContext, extractMemories } from "@/lib/coach";
-import { logChatMessages, getThread, getConversationTurns, getConversationWindow } from "@/lib/chat-log";
+import { logChatMessages, getThread, getConversationWindow } from "@/lib/chat-log";
 import { createConversation, getConversation as getConversationMeta, setActiveConversation, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
 
 // Chat contract: POST { message: string, conversation_id?: string, client_id?: string }.
@@ -81,6 +94,19 @@ export async function POST(req: NextRequest) {
         } catch {
           userContext = undefined; // coach tables may not exist yet
         }
+
+        // SAY THAT SHE IS WORKING, BEFORE THE WORK (2026-10-14).
+        //
+        // The turn below runs to completion before a single byte of the real answer is enqueued, so the
+        // bubble stayed empty for 30-45 seconds and the app looked frozen — his second complaint in the
+        // same sentence as the error. This one line is not the answer and is never stored (the log below
+        // writes only `text`): it is a STATUS, marked so the client can render it as a state under the
+        // composer instead of as something the assistant said.
+        //
+        // The marker survives a reload as nothing at all, which is the correct behaviour for a progress
+        // signal. Per-step progress ("lese deinen Tag…", "lege die Aufgabe an…") needs a callback from the
+        // agent loop; this is the first honest version, not the whole of it.
+        controller.enqueue(encoder.encode(`\u200b[[WORK]] Nova arbeitet…\n`));
 
         const text = await runAssistant(context, {
           userContext,
