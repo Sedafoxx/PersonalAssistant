@@ -80,6 +80,21 @@ function blockClass(slot: Slot): string {
   }
 }
 
+/** One gesture in flight. The `from*` and `*Min` fields are the ORIGIN, so every move is computed absolutely
+ *  and a dropped frame cannot accumulate drift. */
+interface DragState {
+  slot: Slot;
+  mode: "move" | "resize";
+  fromX: number;
+  fromY: number;
+  startMin: number;
+  endMin: number;
+  dayIndex: number;
+  day: string;
+  start: number;
+  end: number;
+}
+
 interface DialogState {
   mode: "new" | "edit";
   kind: SlotKind;
@@ -126,18 +141,46 @@ export function WeekView({
   const gridRef = useRef<HTMLDivElement | null>(null);
   const movedRef = useRef(false);
   const suppressClickRef = useRef(false);
-  const [drag, setDrag] = useState<{
-    slot: Slot;
-    mode: "move" | "resize";
-    fromX: number;
-    fromY: number;
-    startMin: number;
-    endMin: number;
-    dayIndex: number;
-    day: string;
-    start: number;
-    end: number;
-  } | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  // WHY THE DRAGGED BLOCK IS NEVER REMOVED FROM THE TREE (2026-10-14, the second attempt):
+  //
+  // The first version filtered the dragged block out of the list so the preview could stand in its place —
+  // and that unmounted the very element holding the pointer capture. The browser releases a capture when its
+  // element leaves the DOM, so the FIRST pointermove killed the gesture: the block jumped once and then
+  // followed nothing. On a phone that reads as "I cannot drag at all", which is exactly what he reported.
+  //
+  // Two rules now: take the capture on `currentTarget` (the block or the grip, never the inner <span> the
+  // finger happened to land on), and keep the dragged block MOUNTED — faded, with the preview drawn on top
+  // of it. A capture that survives the re-render is the whole trick.
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragging = drag !== null;
+
+  // The live gesture, readable from anywhere. A window listener is captured ONCE at drag start, so a closure
+  // reading `drag` from state would be a frame behind — and a frame behind is a block that lags the finger.
+  useEffect(() => {
+    dragRef.current = drag;
+  }, [drag]);
+
+  // THE LISTENERS LIVE ON THE WINDOW, not on the block (2026-10-14, the fix for "I cannot drag").
+  //
+  // Pointer capture is enough when nothing else happens; but anything that re-renders the block mid-gesture
+  // releases it, and this screen re-renders for reasons that have nothing to do with the drag (a week refresh,
+  // a saving flag, the dialog). Window listeners cannot be lost that way: the block may come and go, the drag
+  // does not. The capture stays as well — belt and braces — but this is what makes it reliable on a phone.
+  useEffect(() => {
+    if (!dragging) return;
+    const move = (e: PointerEvent) => onDragMove(e);
+    const up = () => void endDrag();
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the live gesture from dragRef
+  }, [dragging]);
 
   const today = useMemo(() => {
     const d = new Date();
@@ -282,10 +325,11 @@ export function WeekView({
     const top = ((startMin - START_HOUR * 60) / ROW_MINUTES) * ROW_H;
     const height = Math.max(ROW_H - 2, ((endMin - startMin) / ROW_MINUTES) * ROW_H - 2);
     const isReminder = slot.kind === "reminder";
+    const beingDragged = drag?.slot.id === slot.id;
     return (
       <div
         key={slot.id}
-        className={`${blockClass(slot)} touch-none`}
+        className={`${blockClass(slot)} touch-none ${beingDragged ? "opacity-30" : ""}`}
         style={{ top: Math.max(0, top), height }}
         onPointerDown={(e) => beginDrag(e, slot, "move")}
         onPointerMove={onDragMove}
@@ -300,10 +344,11 @@ export function WeekView({
       >
         {isReminder ? "🔔 " : ""}
         <span className="font-medium">{slot.start ?? ""}</span> {slot.title}
-        {/* The grip. Only where there is a duration to change: a reminder is a moment, not a span. */}
+        {/* The grip. Only where there is a duration to change: a reminder is a moment, not a span, and 11px
+            rather than 7 because a thumb is not a mouse pointer. */}
         {!isReminder && (
           <span
-            className="absolute bottom-0 left-0 right-0 h-[7px] cursor-ns-resize"
+            className="absolute bottom-0 left-0 right-0 h-[11px] cursor-ns-resize"
             onPointerDown={(e) => beginDrag(e, slot, "resize")}
             onPointerMove={onDragMove}
             onPointerUp={() => void endDrag()}
@@ -324,10 +369,15 @@ export function WeekView({
   function beginDrag(e: React.PointerEvent, slot: Slot, mode: "move" | "resize") {
     if (slot.allDay) return;
     e.stopPropagation();
+    // On touch, preventDefault here also suppresses the compatibility mouse events and Android's long-press
+    // text selection — both of which otherwise interrupt a drag halfway through, and both of which look like
+    // "the drag does not work" from the outside.
+    e.preventDefault();
     const startMin = minutes(slot.start) ?? START_HOUR * 60;
     const endMin = minutes(slot.end) ?? startMin + 30;
-    // The capture is what makes a drag survive leaving the block's own box.
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    // `currentTarget`, NOT `target`: the finger usually lands on the inner <span> (the time, the title), and
+    // capturing on that would break the moment its text changes — which it does on every move.
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     movedRef.current = false;
     setDrag({
       slot,
@@ -343,34 +393,43 @@ export function WeekView({
     });
   }
 
-  function onDragMove(e: React.PointerEvent) {
-    if (!drag) return;
-    const dx = e.clientX - drag.fromX;
-    const dy = e.clientY - drag.fromY;
+  /** Both a React pointer event and a native one fit this — which is what lets the window listeners reuse it. */
+  function onDragMove(e: { clientX: number; clientY: number }) {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.fromX;
+    const dy = e.clientY - d.fromY;
     if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
     movedRef.current = true;
 
     const minuteDelta = snap((dy / ROW_H) * ROW_MINUTES);
     const dayDelta = Math.round(dx / columnWidth());
 
-    if (drag.mode === "resize") {
+    let next: DragState;
+    if (d.mode === "resize") {
       // Resizing only moves the END, and never above a quarter of an hour: a zero-length block is not a
       // thing anyone can hit again to fix.
-      const end = Math.max(drag.startMin + 15, Math.min(END_HOUR * 60, drag.endMin + minuteDelta));
-      setDrag({ ...drag, end });
-      return;
+      next = { ...d, end: Math.max(d.startMin + 15, Math.min(END_HOUR * 60, d.endMin + minuteDelta)) };
+    } else {
+      const length = d.endMin - d.startMin;
+      const start = Math.max(START_HOUR * 60, Math.min(END_HOUR * 60 - length, d.startMin + minuteDelta));
+      const dayIndex = Math.max(0, Math.min(6, d.dayIndex + dayDelta));
+      next = { ...d, start, end: start + length, day: days[dayIndex] ?? d.day };
     }
-
-    const length = drag.endMin - drag.startMin;
-    const start = Math.max(START_HOUR * 60, Math.min(END_HOUR * 60 - length, drag.startMin + minuteDelta));
-    const dayIndex = Math.max(0, Math.min(6, drag.dayIndex + dayDelta));
-    setDrag({ ...drag, start, end: start + length, day: days[dayIndex] ?? drag.day });
+    // The ref advances immediately as well as the state: several pointermove events can land in one frame,
+    // and each one must build on the last rather than on what React happened to have rendered.
+    dragRef.current = next;
+    setDrag(next);
   }
 
   async function endDrag() {
-    if (!drag) return;
-    const { slot, day, start, end } = drag;
+    // From the REF, not from state: a window listener closes over the render it was attached in, and by the
+    // time the finger lifts that render is long gone.
+    const d = dragRef.current;
+    if (!d) return;
+    const { slot, day, start, end } = d;
     const changed = day !== slot.day || clock(start) !== (slot.start ?? "") || clock(end) !== (slot.end ?? "");
+    dragRef.current = null;
     setDrag(null);
 
     // A TAP, not a drag: open the dialog. (This is the same pointerup that ends a drag, which is why the
@@ -537,9 +596,9 @@ export function WeekView({
 
                 {/* the blocks */}
                 {timed
-                  // The dragged block is drawn where it is GOING, not where it is — otherwise a cross-day
-                  // drag would show the move only after it has been saved, which feels broken.
-                  .filter((slot) => drag?.slot.id !== slot.id)
+                  // EVERY block renders, including the one being dragged — it is faded rather than removed
+                  // (see the note above: removing it releases the pointer capture and kills the gesture),
+                  // while the PREVIEW below shows where it is going.
                   .map((slot) => renderBlock(slot))}
 
                 {drag && drag.day === day && drag.slot.kind !== "reminder" && (
