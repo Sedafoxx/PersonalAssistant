@@ -8,6 +8,7 @@ import {
   type OptionKind,
   type OptionStatus,
 } from "@/lib/options";
+import { WeekView } from "./WeekView";
 
 // THE CALENDAR TAB — built from his note of 2026-10-10 ("App-Idee: Event-Tab mit Poster-Analyse").
 //
@@ -101,6 +102,10 @@ function eventTime(e: CalEvent): string {
 }
 
 export function CalendarPanel() {
+  // THE WEEK IS THE DEFAULT (2026-10-14). His ask was explicit — "i actually want a week view Monday to
+  // Sunday. Not like it is today" — so the tab opens on the week and the month is one tap away, rather than
+  // the other way round. The month grid below is untouched: it works, and a rewrite would have risked it.
+  const [view, setView] = useState<"week" | "month">("week");
   const [cursor, setCursor] = useState<Date>(() => monthFirst(new Date()));
   const [events, setEvents] = useState<CalEvent[]>([]);
   const [options, setOptions] = useState<EventOption[]>([]);
@@ -201,6 +206,10 @@ export function CalendarPanel() {
   const dayEvents = eventsByDay.get(selected) ?? [];
   const dayOptions = optionsByDay.get(selected) ?? [];
 
+  if (view === "week") {
+    return <WeekView onSwitchToMonth={() => setView("month")} onChanged={() => void load()} />;
+  }
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Month header */}
@@ -224,6 +233,9 @@ export function CalendarPanel() {
         </button>
         <button className="dg-btn dg-btn-quiet ml-1 h-8 px-2 text-[9px]" onClick={() => { setCursor(monthFirst(new Date())); setSelected(today); }}>
           Heute
+        </button>
+        <button className="dg-btn dg-btn-quiet h-8 px-2 text-[9px]" onClick={() => setView("week")}>
+          Woche
         </button>
         <button className="dg-btn dg-btn-lime ml-auto h-8 px-2 text-[9px]" onClick={() => setAdding((a) => !a)}>
           + Option

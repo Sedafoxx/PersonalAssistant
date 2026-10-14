@@ -286,6 +286,28 @@ export async function markScheduled(ids: string[], when = new Date()): Promise<n
   return (data ?? []).length;
 }
 
+/**
+ * Reminders whose moment falls inside a window — what the WEEK GRID renders.
+ *
+ * Separate from `upcomingReminders`, which answers "what is still alive from now" for the phone. The grid
+ * asks a different question: "what happens between Monday and Sunday", including days that are already past.
+ */
+export async function remindersInRange(from: string, to: string): Promise<Reminder[]> {
+  const db = createServiceClient();
+  const start = localToUtc(`${from}T00:00`);
+  const end = localToUtc(`${to}T23:59`);
+  if (!start || !end) return [];
+  const { data, error } = await db
+    .from("items")
+    .select(REMINDER_COLS)
+    .not("notification_time", "is", null)
+    .gte("notification_time", start.toISOString())
+    .lte("notification_time", end.toISOString())
+    .order("notification_time", { ascending: true });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as ReminderRow[]).map(toReminder);
+}
+
 /** The next few reminders, for the Today view and for "was habe ich heute noch vor". */
 export async function nextReminders(limit = 5, now = new Date()): Promise<Reminder[]> {
   const db = createServiceClient();
@@ -299,6 +321,30 @@ export async function nextReminders(limit = 5, now = new Date()): Promise<Remind
     .limit(limit);
   if (error) throw new Error(error.message);
   return ((data ?? []) as ReminderRow[]).map(toReminder);
+}
+
+/**
+ * Removing a reminder from the grid — and the rule is not obvious, so it is written down:
+ *
+ *   · a row that exists ONLY because of the reminder (no goal, no habit tag) is DELETED: he put a reminder
+ *     on the calendar and then removed it, and leaving a hollow todo behind would be clutter he never asked
+ *     for;
+ *   · a row that is a goal's own task keeps the row and merely loses the alarm — that task is the streak's
+ *     evidence, and a calendar edit must never erase it.
+ */
+export async function removeReminder(id: string): Promise<"deleted" | "cancelled"> {
+  const db = createServiceClient();
+  const { data } = await db.from("items").select("id,goal_id,tags").eq("id", id).maybeSingle();
+  const row = data as { goal_id: string | null; tags: string[] | null } | null;
+  if (!row) return "cancelled";
+
+  const isOwnTask = !!row.goal_id || (row.tags ?? []).includes("habit");
+  if (isOwnTask) {
+    await cancelReminder(id);
+    return "cancelled";
+  }
+  await db.from("items").delete().eq("id", id);
+  return "deleted";
 }
 
 /** Cancel a reminder: the time is cleared, the task (if it was one) stays. */
