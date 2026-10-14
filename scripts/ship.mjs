@@ -60,7 +60,13 @@ if (!tsc.ok) {
 //    contract the day this script was written. Skippable, never advisable.
 if (!fast) {
   const cheap = step("cheap tier", "node scripts/test-all.mjs", { allowFail: true });
-  if (!cheap.ok) console.log(`\n(the cheap tier has failures — read them above; the pre-existing reds are known)`);
+  // The step is allowed to be red (there are pre-existing reds), but the SUMMARY must never call it OK:
+  // a green tick beside failing tests is how a tool teaches you to ignore failures.
+  if (!cheap.ok) {
+    const reds = (cheap.output.match(/FAIL\s+\S+/g) ?? []).map((l) => l.replace(/FAIL\s+/, ""));
+    const row = results.findLast((r) => r.name === "cheap tier");
+    if (row) row.name = `cheap tier — ${reds.length} failing: ${reds.slice(0, 4).join(", ")}`;
+  }
 }
 
 // 3. the eval, but only if the behaviour hash moved: an eval is valid only for the code it ran against.

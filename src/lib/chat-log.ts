@@ -15,6 +15,16 @@ import { logicalDay } from "./dates";
 export interface LogChatOptions {
   conversationId?: string | null;
   clientId?: string | null;
+  /**
+   * When the user actually sent the message (epoch ms), 2026-10-14.
+   *
+   * This function is called ONCE PER TURN, AT THE END, with both rows — so until now the user row carried
+   * the time the answer was written, and the transcript claimed he had asked at the moment the reply
+   * arrived. The consequence was not cosmetic: the wait was recorded NOWHERE, so "it feels slow" could
+   * never be checked, and the thread showed him his own message minutes late. Passing the request's start
+   * makes the two rows bracket the turn — the gap between them IS the latency.
+   */
+  startedAt?: number | null;
 }
 
 /**
@@ -36,13 +46,17 @@ export async function logChatMessages(
   // the conversation was his own message. His report: "when i refresh the tab, i often dont see the last
   // message of Nova." One millisecond per row makes the order a fact instead of a coin flip.
   const base = Date.now();
+  // The user row carries when he ASKED; the assistant row carries when it ANSWERED (2026-10-14).
+  // Still explicit and still strictly increasing, so the ordering fix of 2026-10-04 above is untouched —
+  // the gap simply became meaningful instead of one millisecond.
+  const asked = typeof opts.startedAt === "number" ? opts.startedAt : base;
   const rows = msgs
     .map((m, index) => ({
       role: m.role,
       content: m.content.trim(),
       client_id: opts.clientId ?? null,
       conversation_id: opts.conversationId ?? null,
-      created_at: new Date(base + index).toISOString(),
+      created_at: new Date((m.role === "user" ? Math.min(asked, base) : Math.max(base, asked + 1)) + index).toISOString(),
     }))
     .filter((m) => m.content.length > 0);
   if (rows.length === 0) return [];

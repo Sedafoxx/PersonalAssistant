@@ -59,6 +59,9 @@ export async function POST(req: NextRequest) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
+      // When he pressed send (2026-10-14). Handed to the log below so the user row and the reply row
+      // bracket the turn — that gap is the latency, and until today nothing recorded it at all.
+      const turnStartedAt = Date.now();
       try {
         const userText = String(message ?? "").trim();
 
@@ -124,7 +127,7 @@ export async function POST(req: NextRequest) {
             ...(userText ? [{ role: "user" as const, content: userText }] : []),
             ...(reply ? [{ role: "assistant" as const, content: reply }] : []),
           ],
-          { conversationId, clientId: client_id ? String(client_id) : null }
+          { conversationId, clientId: client_id ? String(client_id) : null, startedAt: turnStartedAt }
         );
 
         // Title it from the first user message (only if it is still untitled), and mark it
