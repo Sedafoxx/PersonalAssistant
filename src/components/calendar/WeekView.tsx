@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OPTION_KINDS, type OptionKind } from "@/lib/options";
 import { type Slot, type SlotKind, type WeekWindow } from "@/lib/week";
 
@@ -112,6 +112,33 @@ export function WeekView({
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // ---- drag and resize (2026-10-14, his "we need drag or resize") ----
+  //
+  // Pointer events, no library. The block keeps hold of the pointer (`setPointerCapture`), so the gesture
+  // cannot be stolen by the scroll container halfway through — which is the classic way a drag "sticks".
+  //
+  // TAP AND DRAG SHARE THE SAME GESTURE: under ~4px of movement nothing happened and the pointerup opens the
+  // dialog; past that it is a move. That matters because the alternative (a separate mode or a modifier key)
+  // is a thing to learn, and a calendar is not a thing anyone should have to learn twice.
+  //
+  // WHAT CAN BE DRAGGED: anything with a clock — a Termin, Todo, Erinnerung or Option. An all-day block has no
+  // time to move, so its dialog owns its day (and its own rule about what an all-day block means).
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const movedRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const [drag, setDrag] = useState<{
+    slot: Slot;
+    mode: "move" | "resize";
+    fromX: number;
+    fromY: number;
+    startMin: number;
+    endMin: number;
+    dayIndex: number;
+    day: string;
+    start: number;
+    end: number;
+  } | null>(null);
+
   const today = useMemo(() => {
     const d = new Date();
     const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -142,7 +169,8 @@ export function WeekView({
     void load();
   }, [load]);
 
-  const slots = week?.slots ?? [];
+  // Memoised so the day index below does not rebuild on every render (the lint rule caught this one).
+  const slots = useMemo(() => week?.slots ?? [], [week]);
 
   const byDay = useMemo(() => {
     const map = new Map<string, Slot[]>();
@@ -240,6 +268,149 @@ export function WeekView({
     }
   }
 
+  /**
+   * One block: positioned, styled by its kind, draggable by its body and resizable from its bottom edge.
+   *
+   * `touch-none` is deliberate: without it a touch drag would scroll the grid instead of moving the block, and
+   * a calendar gesture that turns into a scroll is the kind of thing that makes people stop using drag at all.
+   * The price is that a scroll gesture starting ON a block moves the block instead — the trade Google makes
+   * too, and the dialog is always there for exact times.
+   */
+  function renderBlock(slot: Slot) {
+    const startMin = minutes(slot.start) ?? START_HOUR * 60;
+    const endMin = minutes(slot.end) ?? startMin + 30;
+    const top = ((startMin - START_HOUR * 60) / ROW_MINUTES) * ROW_H;
+    const height = Math.max(ROW_H - 2, ((endMin - startMin) / ROW_MINUTES) * ROW_H - 2);
+    const isReminder = slot.kind === "reminder";
+    return (
+      <div
+        key={slot.id}
+        className={`${blockClass(slot)} touch-none`}
+        style={{ top: Math.max(0, top), height }}
+        onPointerDown={(e) => beginDrag(e, slot, "move")}
+        onPointerMove={onDragMove}
+        onPointerUp={() => void endDrag()}
+        onPointerCancel={() => setDrag(null)}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (suppressClickRef.current) return;
+          openEdit(slot);
+        }}
+        title={`${slot.start ?? ""} ${slot.title} (${KIND_LABEL[slot.kind]})`}
+      >
+        {isReminder ? "🔔 " : ""}
+        <span className="font-medium">{slot.start ?? ""}</span> {slot.title}
+        {/* The grip. Only where there is a duration to change: a reminder is a moment, not a span. */}
+        {!isReminder && (
+          <span
+            className="absolute bottom-0 left-0 right-0 h-[7px] cursor-ns-resize"
+            onPointerDown={(e) => beginDrag(e, slot, "resize")}
+            onPointerMove={onDragMove}
+            onPointerUp={() => void endDrag()}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const snap = (min: number) => Math.round(min / 15) * 15;
+
+  /** How wide one day column is right now — needed to turn a horizontal pixel move into a day change. */
+  function columnWidth(): number {
+    const rect = gridRef.current?.getBoundingClientRect();
+    return rect ? (rect.width - 30) / 7 : 44;
+  }
+
+  function beginDrag(e: React.PointerEvent, slot: Slot, mode: "move" | "resize") {
+    if (slot.allDay) return;
+    e.stopPropagation();
+    const startMin = minutes(slot.start) ?? START_HOUR * 60;
+    const endMin = minutes(slot.end) ?? startMin + 30;
+    // The capture is what makes a drag survive leaving the block's own box.
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    movedRef.current = false;
+    setDrag({
+      slot,
+      mode,
+      fromX: e.clientX,
+      fromY: e.clientY,
+      startMin,
+      endMin,
+      dayIndex: Math.max(0, days.indexOf(slot.day)),
+      day: slot.day,
+      start: startMin,
+      end: endMin,
+    });
+  }
+
+  function onDragMove(e: React.PointerEvent) {
+    if (!drag) return;
+    const dx = e.clientX - drag.fromX;
+    const dy = e.clientY - drag.fromY;
+    if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+    movedRef.current = true;
+
+    const minuteDelta = snap((dy / ROW_H) * ROW_MINUTES);
+    const dayDelta = Math.round(dx / columnWidth());
+
+    if (drag.mode === "resize") {
+      // Resizing only moves the END, and never above a quarter of an hour: a zero-length block is not a
+      // thing anyone can hit again to fix.
+      const end = Math.max(drag.startMin + 15, Math.min(END_HOUR * 60, drag.endMin + minuteDelta));
+      setDrag({ ...drag, end });
+      return;
+    }
+
+    const length = drag.endMin - drag.startMin;
+    const start = Math.max(START_HOUR * 60, Math.min(END_HOUR * 60 - length, drag.startMin + minuteDelta));
+    const dayIndex = Math.max(0, Math.min(6, drag.dayIndex + dayDelta));
+    setDrag({ ...drag, start, end: start + length, day: days[dayIndex] ?? drag.day });
+  }
+
+  async function endDrag() {
+    if (!drag) return;
+    const { slot, day, start, end } = drag;
+    const changed = day !== slot.day || clock(start) !== (slot.start ?? "") || clock(end) !== (slot.end ?? "");
+    setDrag(null);
+
+    // A TAP, not a drag: open the dialog. (This is the same pointerup that ends a drag, which is why the
+    // movement threshold lives in a ref rather than in state.)
+    if (!movedRef.current) {
+      suppressClickRef.current = false;
+      openEdit(slot);
+      return;
+    }
+
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+
+    if (!changed) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/slot", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: slot.kind,
+          id: slot.id,
+          day,
+          start: clock(start),
+          end: slot.kind === "event" || slot.kind === "option" ? clock(end) : undefined,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "konnte nicht verschieben");
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const rangeLabel = days.length === 7 ? `${shortDate(days[0])} – ${shortDate(days[6])}` : "diese Woche";
 
   return (
@@ -321,7 +492,11 @@ export function WeekView({
         </div>
 
         {/* ---- the time grid ---- */}
-        <div className="grid grid-cols-[30px_repeat(7,minmax(0,1fr))]" style={{ height: ROWS * ROW_H }}>
+        <div
+          ref={gridRef}
+          className="grid select-none grid-cols-[30px_repeat(7,minmax(0,1fr))]"
+          style={{ height: ROWS * ROW_H }}
+        >
           {/* hour labels */}
           <div className="relative">
             {Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i).map((h) => (
@@ -349,33 +524,47 @@ export function WeekView({
                         minutesAt % 60 === 0 ? "border-t border-dg-ink/60" : "border-t border-dg-ink/20"
                       }`}
                       style={{ height: ROW_H }}
-                      onClick={() => openNew(day, minutesAt)}
+                      // The pointerup that finishes a MOVE is a click as far as the DOM is concerned, and it
+                      // lands on whatever cell the block was released over. Without this guard every drag
+                      // would ALSO open the new-entry dialog on top of the move it just made.
+                      onClick={() => {
+                        if (suppressClickRef.current) return;
+                        openNew(day, minutesAt);
+                      }}
                     />
                   );
                 })}
 
                 {/* the blocks */}
-                {timed.map((slot) => {
-                  const startMin = minutes(slot.start) ?? START_HOUR * 60;
-                  const endMin = minutes(slot.end) ?? startMin + 30;
-                  const top = ((startMin - START_HOUR * 60) / ROW_MINUTES) * ROW_H;
-                  const height = Math.max(ROW_H - 2, ((endMin - startMin) / ROW_MINUTES) * ROW_H - 2);
-                  return (
-                    <div
-                      key={slot.id}
-                      className={blockClass(slot)}
-                      style={{ top: Math.max(0, top), height }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEdit(slot);
-                      }}
-                      title={`${slot.start ?? ""} ${slot.title} (${KIND_LABEL[slot.kind]})`}
-                    >
-                      {slot.kind === "reminder" ? "🔔 " : ""}
-                      <span className="font-medium">{slot.start ?? ""}</span> {slot.title}
-                    </div>
-                  );
-                })}
+                {timed
+                  // The dragged block is drawn where it is GOING, not where it is — otherwise a cross-day
+                  // drag would show the move only after it has been saved, which feels broken.
+                  .filter((slot) => drag?.slot.id !== slot.id)
+                  .map((slot) => renderBlock(slot))}
+
+                {drag && drag.day === day && drag.slot.kind !== "reminder" && (
+                  <div
+                    className={`${blockClass(drag.slot)} opacity-70 ring-2 ring-dg-lime`}
+                    style={{
+                      top: Math.max(0, ((drag.start - START_HOUR * 60) / ROW_MINUTES) * ROW_H),
+                      height: Math.max(ROW_H - 2, ((drag.end - drag.start) / ROW_MINUTES) * ROW_H - 2),
+                    }}
+                    title={`${clock(drag.start)} ${drag.slot.title}`}
+                  >
+                    <span className="font-medium">{clock(drag.start)}</span> {drag.slot.title}
+                  </div>
+                )}
+                {drag && drag.day === day && drag.slot.kind === "reminder" && (
+                  <div
+                    className={`${blockClass(drag.slot)} opacity-70 ring-2 ring-dg-lime`}
+                    style={{
+                      top: Math.max(0, ((drag.start - START_HOUR * 60) / ROW_MINUTES) * ROW_H),
+                      height: ROW_H - 2,
+                    }}
+                  >
+                    🔔 <span className="font-medium">{clock(drag.start)}</span> {drag.slot.title}
+                  </div>
+                )}
               </div>
             );
           })}

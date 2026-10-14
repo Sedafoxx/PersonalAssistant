@@ -136,6 +136,50 @@ async function main(): Promise<void> {
       `${afterSwitch.length} block(s) after the switch`
     );
 
+    // --- 3b. MOVING: what a drag and a resize actually write (2026-10-14) ----
+    //
+    // The gesture is the UI's; the WRITE is what has to hold, and it is the same PATCH the dialog uses. Two
+    // things matter: the block lands at the new time, and for a reminder the ALARM moves with it — a reminder
+    // whose block says 18:15 while its notification_time still fires at 14:30 is worse than no reminder.
+    const moved = await slotPatch(
+      new NextRequest("http://localhost/api/slot", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "todo", id: todoId, day: DAY, start: "16:30" }),
+      })
+    );
+    const movedReminder = await slotPatch(
+      new NextRequest("http://localhost/api/slot", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: "reminder",
+          id: reminderId,
+          title: `${TITLE} reminder`,
+          day: DAY,
+          start: "18:15",
+        }),
+      })
+    );
+
+    const afterMove = (await weekSlots(DAY)).filter((s) => s.title.startsWith(TITLE));
+    const movedTodo = afterMove.find((s) => s.kind === "todo" && s.title === `${TITLE} todo`);
+    const movedRem = afterMove.find((s) => s.kind === "reminder");
+    check(
+      "4a. a moved block lands at the new time (the drag's write)",
+      moved.status === 200 && movedTodo?.start === "16:30",
+      `todo now ${movedTodo?.start ?? "?"}`
+    );
+    check(
+      "4b. a moved REMINDER's alarm moves with it",
+      movedReminder.status === 200 &&
+        movedRem?.start === "18:15" &&
+        // The stored instant is UTC; the block must still read as the local time he dragged it to.
+        !!movedRem?.meta.at &&
+        new Date(movedRem.meta.at).toISOString().slice(11, 16) !== "18:15",
+      `reminder at ${movedRem?.start ?? "?"} (stored ${movedRem?.meta.at?.slice(11, 16) ?? "?"}Z — it is UTC)`
+    );
+
     // --- 4. the route dispatches, it does not re-implement ------------------
     const route = readFileSync(new URL("../src/app/api/slot/route.ts", import.meta.url), "utf8");
     check(
