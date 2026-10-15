@@ -21,6 +21,20 @@
 
 import { execSync } from "node:child_process";
 
+// THE REDS THAT ARE ALLOWED (2026-10-15). Everything else stops the deploy.
+//
+// The cheap tier is ALLOWED to be red here — four of its files have been failing for reasons that predate
+// this work — but "allowed" must mean A NAMED SET, not "anything". On 2026-10-15 the machine lost DNS during
+// a run (`getaddrinfo ENOTFOUND api.openai.com`), fourteen files went red, and the gate reported only a
+// WARN: it was ready to deploy right through it. A gate that cannot tell a known red from the internet
+// falling over is not a gate.
+const KNOWN_REDS = [
+  "search-rank-test.ts",
+  "memory-retrieval-test.ts",
+  "memory-hygiene-test.ts",
+  "rewards-test.ts",
+];
+
 const argv = process.argv.slice(2);
 const deploy = argv.includes("--deploy");
 const fast = argv.includes("--fast");
@@ -68,14 +82,30 @@ if (!fast) {
     // Only the RUNNER's per-FILE lines, not the inner "FAIL" labels the test files print themselves — the
     // first version of this matched those and reported "11 failing: stopwords, 2., 3.", which is worse than
     // saying nothing. A warning that misnames what is broken is a warning nobody can act on.
-    const reds = (cheap.output.match(/^FAIL\s+(\S+\.(?:ts|mjs))/gm) ?? []).map((l) => l.replace(/^FAIL\s+/, ""));
+    // THE RUNNER'S LINES START WITH A SPACE — " FAIL   search-rank-test.ts   8s  19p/1f". Two earlier
+    // versions of this got it wrong (first matching the inner labels, then anchoring ^FAIL and finding
+    // nothing), because I wrote the pattern from what I expected instead of from the bytes. Both the count
+    // and the names are read from what the runner actually prints.
+    const reds = (cheap.output.match(/^\s*FAIL\s+(\S+\.(?:ts|mjs))\b/gm) ?? []).map((l) =>
+      l.replace(/^\s*FAIL\s+/, "")
+    );
+    const totals = cheap.output.match(/(\d+)\/(\d+) passed[^\n]*?(\d+)\s+NEED ATTENTION/);
+    const failing = totals ? Number(totals[3]) : reds.length;
     const row = results.findLast((r) => r.name === "cheap tier");
+    const unexpected = reds.filter((f) => !KNOWN_REDS.includes(f));
     if (row) {
       row.name =
-        `cheap tier — ${reds.length} file(s) failing: ${reds.join(", ")}` +
-        `${reds.length === 0 ? " (no file-level line found; read the output above)" : ""}`;
+        `cheap tier — ${failing} test file(s) failing` +
+        `${reds.length > 0 ? `: ${reds.join(", ")}` : failing > 0 ? " (the runner named none — read the output above)" : ""}`;
       // Allowed to be red, but it must never wear the same green tick as a passing step.
       row.warn = true;
+      if (unexpected.length > 0) {
+        // NOT allowed: something is red that is not on the list, so this is not "the usual four".
+        row.ok = false;
+        row.name =
+          `cheap tier — ${unexpected.length} UNEXPECTED failure(s): ${unexpected.join(", ")}` +
+          `  [known reds: ${KNOWN_REDS.join(", ")}]`;
+      }
     }
   }
 }
