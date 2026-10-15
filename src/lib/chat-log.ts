@@ -151,18 +151,22 @@ function dayWindowStart(days: number, now = new Date()): string {
  */
 export async function getConversationWindow(
   conversationId: string,
-  opts: { days?: number; maxTurns?: number } = {}
+  opts: { days?: number; maxTurns?: number; before?: string } = {}
 ): Promise<ChatMessageRow[]> {
   const days = opts.days ?? 2;
   const maxTurns = opts.maxTurns ?? 200;
   const db = createServiceClient();
-  const { data, error } = await db
+  let query = db
     .from("chat_messages")
     .select("role,content,created_at")
     .eq("conversation_id", conversationId)
-    .gte("created_at", dayWindowStart(days))
-    .order("created_at", { ascending: false })
-    .limit(maxTurns);
+    .gte("created_at", dayWindowStart(days));
+  // `before` exists because the route now writes his message BEFORE it answers (2026-10-15): the history read
+  // would otherwise return that row and the context would contain his sentence twice — once from history,
+  // once as the turn that is being answered. "The thread as it was when he asked" is also just the honest
+  // thing to hand the model.
+  if (opts.before) query = query.lt("created_at", opts.before);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(maxTurns);
   if (error) throw new Error(error.message);
   return orderTurns((data ?? []) as ChatMessageRow[]);
 }

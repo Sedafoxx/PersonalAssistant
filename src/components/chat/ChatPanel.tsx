@@ -512,10 +512,32 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       // appear on its own.
       setJobWatch(true);
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: "Something went wrong. Please try again." },
-      ]);
+      // NOT A DEAD END ANYMORE (2026-10-15). His report: "sometimes i send a message and it just starts
+      // thinking, then i switch tab, and then it says error and then i refresh and my message is gone." The
+      // route now saves his sentence the moment it arrives, so the right move is to RE-READ the thread rather
+      // than apologise over it: his message is on the server, and an answer that landed after the stream died
+      // is on the server too. If that re-read itself fails, his own bubble stays on screen regardless.
+      let restored: Message[] | null = null;
+      try {
+        const res = await fetch(`/api/chat${conversationId ? `?conversation_id=${conversationId}` : ""}`);
+        const data = (await res.json()) as { messages?: Message[] };
+        if (Array.isArray(data.messages)) restored = data.messages;
+      } catch {
+        // best-effort: the notice below is still honest, and his bubble is still on screen
+      }
+      setMessages((prev) => {
+        const base = restored ?? prev;
+        // It may simply have ARRIVED without the stream surviving to say so — then there is nothing to
+        // apologise for and no notice to add.
+        if (base.length > 0 && base[base.length - 1].role === "assistant") return base;
+        return [
+          ...base,
+          {
+            role: "assistant",
+            content: "Die Antwort ist nicht angekommen. Deine Nachricht ist gespeichert — schick sie gern nochmal.",
+          },
+        ];
+      });
     } finally {
       setLoading(false);
       setWorkStatus(null);

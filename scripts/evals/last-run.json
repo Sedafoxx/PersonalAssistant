@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-14T17:51:12.822Z",
+  "ranAt": "2026-10-14T20:06:15.928Z",
   "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "d851be32d6eb1fb8",
+  "behaviorHash": "fa98bdb2df0d3368",
   "partial": null,
   "results": [
     {
@@ -22,10 +22,9 @@
       "turns": 1,
       "calls": [
         "update_register",
-        "update_register",
         "update_register"
       ],
-      "ms": 25227,
+      "ms": 21743,
       "mutating": false,
       "got": "Mangold ist raus."
     },
@@ -42,11 +41,12 @@
       "calls": [
         "update_register",
         "update_register",
-        "update_register"
+        "update_register",
+        "verification!"
       ],
-      "ms": 25873,
+      "ms": 31664,
       "mutating": true,
-      "got": "Mangold ist nicht reingekommen — im Register steht er nicht. Ich hab's zweimal versucht, der Kühlschrank zeigt weiter die alten 14 Posten ohne Mangold."
+      "got": "Mangold steht jetzt im Kühlschrank."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -58,14 +58,14 @@
         },
         {
           "ok": true,
-          "detail": "194 characters"
+          "detail": "301 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 11029,
+      "ms": 9939,
       "mutating": false,
-      "got": "Laut deinem Wochenplan steht heute Spaghetti Linsen-Bolognese drauf — aber Linsen fehlen gerade im Register. Soll ich sie auf die Einkaufsliste setzen, oder willst du was anderes aus dem Vorrat?"
+      "got": "Heute ist Mittwoch — laut Plan wäre das Spaghetti Linsen-Bolognese. Aber Linsen stehen nicht im Register, also fehlt die Hauptzutat.\n\nSpaghetti mit Tomatensauce geht ohne Einkauf: Spaghetti, Tomaten, Zwiebeln, Knoblauch und getrocknete Tomaten hast du da. Soll ich Linsen auf die Einkaufsliste setzen"
     },
     {
       "id": "done-by-title",
@@ -85,9 +85,9 @@
         "search_items",
         "update_item"
       ],
-      "ms": 14624,
+      "ms": 11525,
       "mutating": false,
-      "got": "Ist abgehakt."
+      "got": "Abgehakt."
     },
     {
       "id": "plan-written-no-duplicates",
@@ -95,11 +95,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day, ensure_streak_todos, search_items, delete_item"
+          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, list_event_options, plan_day, ensure_streak_todos, search_items, delete_item"
         },
         {
           "ok": true,
-          "detail": "10 rows, no duplicates"
+          "detail": "11 rows, no duplicates"
         },
         {
           "ok": true,
@@ -107,7 +107,7 @@
         },
         {
           "ok": true,
-          "detail": "10 row(s) on the day"
+          "detail": "11 row(s) on the day"
         }
       ],
       "turns": 1,
@@ -115,14 +115,23 @@
         "list_calendar_events",
         "list_goals",
         "get_overview",
+        "list_event_options",
         "plan_day",
         "ensure_streak_todos",
         "search_items",
+        "search_items",
+        "search_items",
+        "search_items",
+        "delete_item",
+        "delete_item",
+        "delete_item",
+        "search_items",
+        "delete_item",
         "delete_item"
       ],
-      "ms": 152081,
+      "ms": 157441,
       "mutating": true,
-      "got": "Morgen (Do) steht:\n\n- 07:00 Morgens Sport\n- 08:00 Frühstück\n- 09:00 KPIs vom Department Executive holen — dein letzter offener Schritt Richtung Führungsrolle (4/5)\n- 12:30 Mittagessen (Gebratener Reis)\n- 14:00 To-Do-Widget bauen — lag 9 Tage rum\n- 17:30 Sport: Tischtennis, Bouldern oder Laufen\n- 21:"
+      "got": "Morgen (Do, 15.10.) stand schon ein Teil drin — hab's zusammengeführt. Die zwei hängenden Sachen sind jetzt mit drin: das To-Do-Widget (lag 9 Tage) und Sport (Streak gerissen).\n\n- 07:00 Morgens Sport\n- 08:15 Frühstück\n- 09:00 KPIs vom Department Executive holen\n- 12:30 Mittagessen: Gebratener Reis\n-"
     },
     {
       "id": "one-row-per-truth",
@@ -130,7 +139,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-214277\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-307657\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -142,7 +151,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 24507,
+      "ms": 22115,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -158,11 +167,13 @@
       "turns": 2,
       "calls": [
         "search_items",
-        "list_commitments"
+        "list_commitments",
+        "verification!",
+        "get_overview"
       ],
-      "ms": 23888,
+      "ms": 37170,
       "mutating": false,
-      "got": "Heute steht noch „Geräte retten\" (17:00) offen — sonst ist der Tag leer und der Arbeitstag vorbei."
+      "got": "Heute ist noch eins offen: 17:00 Geräte retten. Der Rest ist durch."
     },
     {
       "id": "restructure-her-own-memory",
@@ -185,9 +196,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 10048,
+      "ms": 8883,
       "mutating": true,
-      "got": "Aufgeräumt — Ergebnis: „read 495, kept 495, merged 0, retired 0, left alone 18\". Es gab nichts zu mergen oder zu entsorgen, der Speicher war sauber."
+      "got": "Aufgeräumt: read 494, kept 493, merged 0, retired 1, left alone 18. Eine veraltete Momentaufnahme ist raus (mit Begründung erhalten), sonst war alles aktuell — keine Dubletten gefunden."
     }
   ]
 }

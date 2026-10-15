@@ -65,6 +65,24 @@ export async function POST(req: NextRequest) {
       try {
         const userText = String(message ?? "").trim();
 
+        // HIS MESSAGE IS SAVED BEFORE THE ANSWER IS ATTEMPTED (2026-10-15).
+        //
+        // His report: "sometimes i send a message and it just starts thinking, then i switch tab, and then it
+        // says error and then i refresh and my message is gone." This function used to write BOTH rows at the
+        // end, in one call, so a turn that died — a closed tab, a suspended page, the 60s ceiling — left
+        // NOTHING behind: his sentence had never existed as far as the database was concerned, and the only
+        // copy lived in a page he had just navigated away from.
+        //
+        // The answer may still fail. The question cannot. Everything below can now break without costing him
+        // the words he typed, and the row id is kept because memory extraction traces a fact back to it.
+        const userRowIds = userText
+          ? await logChatMessages([{ role: "user" as const, content: userText }], {
+              conversationId,
+              clientId: client_id ? String(client_id) : null,
+              startedAt: turnStartedAt,
+            })
+          : [];
+
         // The model's window is the last TWO APP-DAYS of this conversation, capped at 40 turns
         // (2026-10-09, his ask: "you fetched all messages instead of just the 2 days"). The chat is
         // divided by day in the UI, so the context is bounded by the same unit instead of a raw turn
@@ -73,7 +91,12 @@ export async function POST(req: NextRequest) {
         // in), so there is nothing to merge at read time.
         let history: { role: string; content: string; created_at: string }[] = [];
         try {
-          history = await getConversationWindow(conversationId, { days: 2, maxTurns: 40 });
+          // `before` = the instant he pressed send, so the row written above is not fed back as history.
+          history = await getConversationWindow(conversationId, {
+            days: 2,
+            maxTurns: 40,
+            before: new Date(turnStartedAt).toISOString(),
+          });
         } catch {
           history = []; // an unreadable history must not cost the user their answer
         }
@@ -119,16 +142,15 @@ export async function POST(req: NextRequest) {
         });
         controller.enqueue(encoder.encode(text));
 
-        // Log this turn (newest user message + assistant reply) for memory and
-        // the suggestion engine. Strip the choice-button marker from storage.
+        // Only the ANSWER is written here now: his message already exists (see the top of this function).
+        // Strip the choice-button marker from storage.
         const reply = text.split("[[CHOICES]]")[0].trim();
-        const messageIds = await logChatMessages(
-          [
-            ...(userText ? [{ role: "user" as const, content: userText }] : []),
-            ...(reply ? [{ role: "assistant" as const, content: reply }] : []),
-          ],
-          { conversationId, clientId: client_id ? String(client_id) : null, startedAt: turnStartedAt }
-        );
+        if (reply) {
+          await logChatMessages([{ role: "assistant" as const, content: reply }], {
+            conversationId,
+            clientId: client_id ? String(client_id) : null,
+          });
+        }
 
         // Title it from the first user message (only if it is still untitled), and mark it
         // as the most recent conversation so the sidebar orders by activity. Both are
@@ -144,14 +166,22 @@ export async function POST(req: NextRequest) {
         // rather than being an unattributed assertion.
         if (userText && reply) {
           try {
-            await extractMemories(userText, reply, { sourceRef: messageIds[0] ?? null });
+            await extractMemories(userText, reply, { sourceRef: userRowIds[0] ?? null });
           } catch {
             // non-fatal
           }
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Unknown error";
-        controller.enqueue(encoder.encode(`Error: ${msg}`));
+        // Say it in his language, and say what SURVIVED: his message is already saved above, so a failed
+        // turn is now "ask me again" rather than "your words are gone". The full error goes to the log,
+        // because a person reading a chat bubble is not a person reading a stack trace.
+        console.error("[chat] turn failed:", msg);
+        controller.enqueue(
+          encoder.encode(
+            `Das hat nicht geklappt (${msg.slice(0, 120)}). Deine Nachricht ist gespeichert — schick sie gern nochmal.`
+          )
+        );
       } finally {
         controller.close();
       }

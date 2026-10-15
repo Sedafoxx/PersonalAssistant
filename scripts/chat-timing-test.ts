@@ -53,12 +53,27 @@ async function main() {
     `${user.created_at.slice(11, 23)} → ${assistant.created_at.slice(11, 23)}`
   );
 
-  const { error: delErr } = await db.from("chat_messages").delete().in("id", ids);
+  // THE BUG HE REPORTED (2026-10-15): "sometimes i send a message and it just starts thinking, then i switch
+  // tab, and then it says error and then i refresh and my message is gone." The route now writes his row
+  // BEFORE it answers, so a message with no reply must be durable on its own — no answer, no nothing, and
+  // still there. This is the invariant that makes a died turn survivable.
+  const loneIds = await logChatMessages([{ role: "user", content: `${marker} ganz allein` }], {
+    startedAt: Date.now(),
+  });
+  const { data: loneData } = await db.from("chat_messages").select("role,content").in("id", loneIds);
+  const lone = (loneData ?? [])[0] as { role: string } | undefined;
+  check(
+    "3. a message with no answer is still saved (a died turn cannot take his words with it)",
+    loneIds.length === 1 && lone?.role === "user",
+    `${loneIds.length} row, role=${lone?.role ?? "-"}`
+  );
+
+  const { error: delErr } = await db.from("chat_messages").delete().in("id", [...ids, ...loneIds]);
   if (delErr) {
     console.log(`cleanup FAILED: ${delErr.message}`);
     failed++;
   } else {
-    console.log(`cleanup: 2 test row(s) removed`);
+    console.log(`cleanup: ${ids.length + loneIds.length} test row(s) removed`);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
