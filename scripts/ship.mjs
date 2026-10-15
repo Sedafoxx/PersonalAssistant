@@ -45,7 +45,9 @@ function step(name, command, { timeout = 900_000, allowFail = false } = {}) {
 
 function summary() {
   console.log(`\n=== SHIP SUMMARY ===`);
-  for (const r of results) console.log(`  ${r.ok ? "OK  " : "FAIL"}  ${r.name}`);
+  // Three states, not two: a step that is ALLOWED to fail (the known reds) says WARN. Printing OK beside
+  // failing tests is how a gate teaches you to skim past it.
+  for (const r of results) console.log(`  ${r.ok ? (r.warn ? "WARN" : "OK  ") : "FAIL"}  ${r.name}`);
 }
 
 // 1. types first: cheapest way to catch a broken edit, and nothing below it means anything if this fails.
@@ -63,9 +65,18 @@ if (!fast) {
   // The step is allowed to be red (there are pre-existing reds), but the SUMMARY must never call it OK:
   // a green tick beside failing tests is how a tool teaches you to ignore failures.
   if (!cheap.ok) {
-    const reds = (cheap.output.match(/FAIL\s+\S+/g) ?? []).map((l) => l.replace(/FAIL\s+/, ""));
+    // Only the RUNNER's per-FILE lines, not the inner "FAIL" labels the test files print themselves — the
+    // first version of this matched those and reported "11 failing: stopwords, 2., 3.", which is worse than
+    // saying nothing. A warning that misnames what is broken is a warning nobody can act on.
+    const reds = (cheap.output.match(/^FAIL\s+(\S+\.(?:ts|mjs))/gm) ?? []).map((l) => l.replace(/^FAIL\s+/, ""));
     const row = results.findLast((r) => r.name === "cheap tier");
-    if (row) row.name = `cheap tier — ${reds.length} failing: ${reds.slice(0, 4).join(", ")}`;
+    if (row) {
+      row.name =
+        `cheap tier — ${reds.length} file(s) failing: ${reds.join(", ")}` +
+        `${reds.length === 0 ? " (no file-level line found; read the output above)" : ""}`;
+      // Allowed to be red, but it must never wear the same green tick as a passing step.
+      row.warn = true;
+    }
   }
 }
 
