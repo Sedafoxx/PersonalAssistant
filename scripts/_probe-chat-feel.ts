@@ -36,7 +36,11 @@ const median = (xs: number[]) => {
 };
 
 async function main() {
+  // A DAY OFFSET (2026-10-15). Reviewing "today" at 00:21 local looks at an empty day: the day that felt slow
+  // is the one that just ended. `node scripts/_probe-chat-feel.ts 1` = yesterday, 2 = the day before.
+  const offset = Number(process.argv[2] ?? 0) || 0;
   const start = new Date();
+  start.setDate(start.getDate() - offset);
   start.setHours(0, 0, 0, 0);
   const since = start.toISOString();
   const db = createServiceClient();
@@ -57,7 +61,8 @@ async function main() {
   const messages = (msgs ?? []) as Msg[];
   const evs = (events ?? []) as Ev[];
 
-  console.log(`\n=== TODAY (${start.toLocaleDateString("de-AT")}) — the chat, measured ===`);
+  const label = start.toLocaleDateString("de-AT", { weekday: "long", day: "2-digit", month: "2-digit" });
+  console.log(`\n=== ${offset === 0 ? "TODAY" : `${offset} DAY(S) AGO`} (${label}) — the chat, measured ===`);
   console.log(`messages: ${messages.length}  (you ${messages.filter((m) => m.role === "user").length}, nova ${
     messages.filter((m) => m.role === "assistant").length
   })   tool calls: ${evs.length} (${evs.filter((e) => !e.ok).length} failed)\n`);

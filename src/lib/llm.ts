@@ -20,10 +20,130 @@
 // breaks at runtime.
 
 import OpenAI from "openai";
+import { recordToolEvent } from "./tool-events";
+
+// EVERY MODEL CALL IS TIMED HERE (2026-10-15).
+//
+// WHY: on 2026-10-15 his day measured a median wait of 10.2s across ten turns — but a 5-character message with
+// NO tool call still cost 7.7-9.1s, and a 43.7s turn used exactly one tool that took 0.5s. So the waiting is
+// mostly the MODEL, and there was no record of it anywhere: the transcript had only the total and the tools'
+// own durations. "Make the chat faster" was unarguable, because nobody could say whether a turn was one model
+// call of 40s or six of 7s, or whether the cost is the prompt.
+//
+// This is the one place every chat completion in the app goes through (the point of this file, see above), so
+// timing it here records every call — chat, coach, memory, review — without touching a single call site.
+// A row lands in `tool_events` (name `llm_call`), where the panels already read the trace of a turn: the
+// duration, how large the prompt was, and whether the model asked for tools.
+//
+// It must never change behaviour: the wrapper returns the untouched result, and a failed insert is swallowed
+// (a diagnostic may not break the request it describes — the same rule tool-events.ts states for itself).
 
 let _client: OpenAI | null = null;
+let _timed: OpenAI | null = null;
 
-/** The one client every chat-completion call in the app goes through. */
+/** Only the numbers this file reports; declared locally so it works on any OpenAI-compatible provider. */
+interface CompletionUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  reasoning_tokens?: number;
+  completion_tokens_details?: { reasoning_tokens?: number };
+}
+
+/** Read the shapes without importing the SDK's types twice: everything here is best-effort reporting. */
+function describe(args: unknown[]): { model?: string; messages?: number; promptChars: number; maxTokens?: number; stream: boolean } {
+  const request = (args[0] ?? {}) as {
+    model?: string;
+    messages?: { content?: unknown }[];
+    max_tokens?: number;
+    max_completion_tokens?: number;
+    stream?: boolean;
+  };
+  const messages = Array.isArray(request.messages) ? request.messages : [];
+  let promptChars = 0;
+  for (const m of messages) {
+    const content = m?.content;
+    if (typeof content === "string") promptChars += content.length;
+    else if (Array.isArray(content)) promptChars += JSON.stringify(content).length;
+  }
+  return {
+    model: request.model,
+    messages: messages.length,
+    promptChars,
+    maxTokens: request.max_tokens ?? request.max_completion_tokens,
+    stream: request.stream === true,
+  };
+}
+
+/** Time one call and record it. Fire-and-forget: the write never sits in the user's way. */
+function record(startedAt: number, ok: boolean, args: unknown[], result: unknown, error?: unknown): void {
+  const info = describe(args);
+  const completion = ok ? (result as { choices?: { message?: { content?: string } }[] }) : undefined;
+  const text = completion?.choices?.[0]?.message?.content ?? "";
+  const asked = ok
+    ? ((result as { choices?: { message?: { tool_calls?: unknown[] } }[] })?.choices?.[0]?.message?.tool_calls?.length ?? 0)
+    : 0;
+  // THE REASONING TOKENS ARE THE POINT (measured 2026-10-15). The provider is a reasoning model: a tiny test
+  // prompt returned 16 completion tokens and ZERO visible characters, i.e. it spent them all thinking. Those
+  // tokens are generated one after another and are invisible in the answer, which is exactly how a turn that
+  // looks small costs ten seconds. The prompt is NOT the problem — 21k extra characters cost 448ms — so this
+  // is the number to watch before touching anything else.
+  const usage = (ok ? (result as { usage?: CompletionUsage } | undefined) : undefined)?.usage;
+  void recordToolEvent({
+    name: "llm_call",
+    args: {
+      ...info,
+      toolCallsAsked: asked,
+      promptTokens: usage?.prompt_tokens ?? null,
+      completionTokens: usage?.completion_tokens ?? null,
+      reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens ?? null,
+      note: info.stream ? "streaming: only the setup is timed" : undefined,
+    },
+    ok,
+    error: ok ? null : error instanceof Error ? error.message : error ? String(error) : null,
+    resultChars: text.length || null,
+    durationMs: Date.now() - startedAt,
+  }).catch(() => {});
+}
+
+/**
+ * The client, wrapped so every completion is timed. A Proxy rather than a subclass: the SDK's classes are not
+ * built for extension and this has to stay a drop-in.
+ */
+function timing(client: OpenAI): OpenAI {
+  const timeCreate = (completions: object) =>
+    new Proxy(completions, {
+      get(target, prop, receiver) {
+        if (prop !== "create") return Reflect.get(target, prop, receiver);
+        const create = Reflect.get(target, prop, target) as (...a: unknown[]) => Promise<unknown>;
+        return async (...args: unknown[]) => {
+          const startedAt = Date.now();
+          try {
+            const result = await create.apply(target, args);
+            record(startedAt, true, args, result);
+            return result;
+          } catch (err) {
+            record(startedAt, false, args, undefined, err);
+            throw err;
+          }
+        };
+      },
+    });
+
+  return new Proxy(client, {
+    get(target, prop, receiver) {
+      if (prop !== "chat") return Reflect.get(target, prop, receiver);
+      const chat = Reflect.get(target, prop, receiver) as { completions: object };
+      return new Proxy(chat, {
+        get(innerTarget, innerProp, innerReceiver) {
+          if (innerProp !== "completions") return Reflect.get(innerTarget, innerProp, innerReceiver);
+          return timeCreate(Reflect.get(innerTarget, innerProp, innerTarget));
+        },
+      });
+    },
+  });
+}
+
+/** The one client every chat-completion call in the app goes through — and the one place calls are timed. */
 export function llmClient(): OpenAI {
   if (!_client) {
     _client = new OpenAI({
@@ -31,7 +151,8 @@ export function llmClient(): OpenAI {
       baseURL: process.env.LLM_BASE_URL || undefined,
     });
   }
-  return _client;
+  if (!_timed) _timed = timing(_client);
+  return _timed;
 }
 
 /** The one model name. This line was repeated verbatim in seven modules. */
