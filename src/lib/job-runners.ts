@@ -15,7 +15,13 @@ import { claimJob, completeJob, markJobNotified, retryOrFail, type Job } from ".
 import { pushToAll } from "./notify-run";
 import { weeklyReview } from "./weekly-review";
 
-export type JobRunner = (job: Job) => Promise<string>;
+/**
+ * What a runner returns. A plain string is DELIVERED: posted into the conversation and pushed. An object with
+ * `deliver: false` is recorded as the result but delivered to nobody — for work that turns out to be already
+ * done, where posting would be a duplicate answer (the one failure this queue must never add).
+ */
+export type JobResult = string | { text: string; deliver?: boolean };
+export type JobRunner = (job: Job) => Promise<JobResult>;
 
 /**
  * The kinds. An UNKNOWN kind fails immediately (see below) instead of sitting in the queue for ever: a
@@ -55,6 +61,14 @@ export const JOB_RUNNERS: Record<string, JobRunner> = {
     if (!question) throw new Error("that message no longer exists");
     if (question.conversation_id !== conversationId) {
       throw new Error("that message belongs to another conversation");
+    }
+
+    // IDEMPOTENT, AND THIS IS THE COMMON CASE: the route registers this job BEFORE it calls the model, so most
+    // turns finish in-line and the answer is already there. Then this job is the safety net doing its rounds —
+    // record that and deliver NOTHING, or he gets the same answer twice.
+    const recent = await getConversationWindow(conversationId, { days: 2, maxTurns: 50 });
+    if (recent.some((m) => m.role === "assistant" && m.created_at > question.created_at)) {
+      return { text: "already answered in-line — nothing delivered", deliver: false };
     }
 
     // Imported dynamically for the same reason the route imports the claim check that way: this module is
@@ -124,11 +138,13 @@ export async function runOneJob(
   }
 
   try {
-    const result = await runner(job);
+    const raw = await runner(job);
+    const result = typeof raw === "string" ? raw : raw.text;
+    const deliver = typeof raw === "string" ? true : raw.deliver !== false;
     await completeJob(job.id, result);
 
-    // 1. the answer, where he asked for it.
-    if (job.conversation_id) {
+    // 1. the answer, where he asked for it — unless the runner reported the work was already done.
+    if (deliver && job.conversation_id) {
       await logChatMessages([{ role: "assistant", content: result }], {
         conversationId: job.conversation_id,
       });

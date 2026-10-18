@@ -70,7 +70,28 @@ async function main() {
       `${seconds}s, status=${outcome.status}, thread=${rows.map((r) => r.role[0]).join("")}`
     );
 
-    // 4. THE CONTRACT: no message id, no answer, nothing posted.
+    // 4. THE COMMON CASE, AND THE ONE THAT MUST NOT BREAK: the route registers a job BEFORE it calls the model,
+    //    so most turns finish in-line. The job then wakes up, finds the answer already there, and must deliver
+    //    NOTHING — otherwise every successful turn would be answered twice, and the safety net would become the
+    //    bug it exists to prevent.
+    const beforeInline = (await getConversationWindow(conversation.id, { days: 1, maxTurns: 50 })).length;
+    const { job: dupJob } = await enqueueJob({
+      kind: "chat_turn",
+      conversationId: conversation.id,
+      payload: { userMessageId: userRowId },
+      requestedBy: "chat",
+      dedupe: false,
+    });
+    if (dupJob) jobIds.push(dupJob.id);
+    const dupOutcome = await runOneJob();
+    const afterInline = (await getConversationWindow(conversation.id, { days: 1, maxTurns: 50 })).length;
+    check(
+      "4. a job for a turn that already answered posts NOTHING (no duplicate replies)",
+      dupOutcome.status === "done" && afterInline === beforeInline,
+      `status=${dupOutcome.status}, ${beforeInline}→${afterInline} rows`
+    );
+
+    // 5. THE CONTRACT: no message id, no answer, nothing posted.
     const before = (await getConversationWindow(conversation.id, { days: 1, maxTurns: 50 })).length;
     const { job: badJob } = await enqueueJob({
       kind: "chat_turn",
@@ -83,7 +104,7 @@ async function main() {
     const badOutcome = await runOneJob();
     const after = (await getConversationWindow(conversation.id, { days: 1, maxTurns: 50 })).length;
     check(
-      "4. a job without its message fails instead of posting a guess",
+      "5. a job without its message fails instead of posting a guess",
       badOutcome.status !== "done" && after === before,
       `status=${badOutcome.status}`
     );

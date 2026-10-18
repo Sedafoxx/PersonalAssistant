@@ -76,6 +76,34 @@ export async function POST(req: NextRequest) {
     : [];
   const userRowId = userRowIds[0] ?? null;
 
+  // THE TURN IS REGISTERED BEFORE IT RUNS (2026-10-18).
+  //
+  // The first version of this safety net lived in the BROWSER: if the stream died, the panel enqueued the turn.
+  // His next attempt proved that wrong — his message was saved, the stream was killed at the 60-second ceiling,
+  // and NO job ever existed, because a killed stream does not reliably throw in the browser (it can end
+  // cleanly, with an empty body). No client can be trusted to notice this.
+  //
+  // So the work is registered HERE, before the model is called — the same principle as writing his sentence
+  // first: what must survive is created before the part that can die. If this request finishes normally, the
+  // runner finds the answer already in the conversation and delivers nothing (see job-runners.chat_turn).
+  // Best-effort: a queue failure must never break the turn itself.
+  let turnJobQueued = false;
+  if (userRowId) {
+    try {
+      const { enqueueJob } = await import("@/lib/jobs");
+      const { job } = await enqueueJob({
+        kind: "chat_turn",
+        conversationId,
+        payload: { userMessageId: userRowId, clientId: client_id ? String(client_id) : null },
+        requestedBy: "chat",
+        dedupe: false,
+      });
+      turnJobQueued = !!job;
+    } catch (err) {
+      console.error("[chat] could not register the background retry:", err instanceof Error ? err.message : err);
+    }
+  }
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -195,6 +223,9 @@ export async function POST(req: NextRequest) {
       // Which row his sentence became (2026-10-18): the panel needs it to ask the QUEUE to finish this turn if
       // the stream dies before an answer exists. One message, one retry — never two answers for one question.
       "X-User-Message-Id": userRowId ?? "",
+      // "1" when a chat_turn job is registered for this turn: the panel keeps poking the queue while it is
+      // owed. The panel does not DECIDE anything with it — the queue and its delivery are server-side.
+      "X-Turn-Job": turnJobQueued ? "1" : "0",
     },
   });
 }

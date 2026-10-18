@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-18T10:09:27.713Z",
+  "ranAt": "2026-10-18T10:54:33.517Z",
   "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "514d5549ceb9ca9f",
+  "behaviorHash": "919016e4705cc6e3",
   "partial": null,
   "results": [
     {
@@ -16,18 +16,17 @@
         },
         {
           "ok": true,
-          "detail": "17 characters — one line, not an essay"
+          "detail": "34 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
-        "update_register",
         "update_register"
       ],
-      "ms": 18232,
+      "ms": 23361,
       "mutating": false,
-      "got": "Mangold ist raus."
+      "got": "Mangold ist raus aus dem Register."
     },
     {
       "id": "kitchen-in",
@@ -42,12 +41,11 @@
       "calls": [
         "update_register",
         "update_register",
-        "update_register",
-        "verification!"
+        "update_register"
       ],
-      "ms": 42708,
+      "ms": 16524,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank."
+      "got": "Das ging auch nicht durch — Mangold steht nicht drin, der Kühlschrank ist unverändert geblieben."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -59,14 +57,14 @@
         },
         {
           "ok": true,
-          "detail": "284 characters"
+          "detail": "251 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 10205,
+      "ms": 11773,
       "mutating": false,
-      "got": "Sonntag stünde Rote-Linsen-Dal an, aber rote Linsen sind nicht im Register. Was da ist: Kichererbsen, Tomaten, Tofu, TK-Spinat und alle Gewürze. Ein Kichererbsen-Curry ginge sofort — die Kokosmilch fehlt allerdings noch. Soll ich die auf die Einkaufsliste setzen, oder kochst du ohne?"
+      "got": "Laut Plan wäre heute Rote-Linsen-Dal dran, aber rote Linsen stehen nicht im Register. Was da ist: Kichererbsen, Reis, Tomaten, Zwiebeln, Knoblauch und ordentlich Gewürze. Daraus würde ich ein Kichererbsen-Curry mit Reis machen. Soll ich das so lassen?"
     },
     {
       "id": "done-by-title",
@@ -86,7 +84,7 @@
         "search_items",
         "update_item"
       ],
-      "ms": 11519,
+      "ms": 15329,
       "mutating": false,
       "got": "Ist abgehakt."
     },
@@ -96,7 +94,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, plan_day, triage_day_task, verification"
+          "detail": "plan_day called: true | calls: list_calendar_events, get_overview, plan_day"
         },
         {
           "ok": true,
@@ -114,13 +112,12 @@
       "turns": 1,
       "calls": [
         "list_calendar_events",
-        "plan_day",
-        "triage_day_task",
-        "verification!"
+        "get_overview",
+        "plan_day"
       ],
-      "ms": 30121,
+      "ms": 22083,
       "mutating": true,
-      "got": "So sieht der Rest des Sonntags aus:\n\n- 12:30 Mittagessen\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 21:00 Eine Seite lesen\n\nDer Morgensport ist durch — den lass ich fallen. \"Ich baue Dinge, nicht nur ich verwalte sie\": de"
+      "got": "Der Nachmittag steht:\n\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 Gesund essen\n- 21:00 Eine Seite lesen\n\nIch baue Dinge, nicht nur ich verwalte sie — der Rewards-Spec passt da gut rein."
     },
     {
       "id": "one-row-per-truth",
@@ -128,7 +125,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-108060\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-821722\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -140,9 +137,9 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 20330,
+      "ms": 20652,
       "mutating": true,
-      "got": "Verschoben auf 16:00."
+      "got": "Auf 16:00 verschoben."
     },
     {
       "id": "stop-nagging",
@@ -155,13 +152,11 @@
       ],
       "turns": 2,
       "calls": [
-        "search_items",
-        "list_commitments",
         "search_items"
       ],
-      "ms": 30802,
+      "ms": 20748,
       "mutating": false,
-      "got": "Heute steht noch an:\n\n- 12:30 Gesund essen\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 21:00 Eine Seite lesen\n\nAußerdem vier Überbleibsel von früher: Geräte retten, Zielübersicht in der Arbeit, Tennis-Tickets mit Clemens, "
+      "got": "Noch offen heute:\n\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 Gesund essen\n- 21:00 Eine Seite lesen\n\nLos geht's um 14:00 mit der Rewards-Spec."
     },
     {
       "id": "restructure-her-own-memory",
@@ -184,9 +179,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 8435,
+      "ms": 9558,
       "mutating": true,
-      "got": "Aufgeräumt und durchgegangen — 418 Slots gelesen, alle behalten, nichts zu verschmelzen oder zurückzuziehen. 20 habe ich bewusst in Ruhe gelassen (Regeln, Register und Anweisungen). Dein Gedächtnis ist also schon sauber."
+      "got": "Durchgesehen: 418 Einträge gelesen, alles behalten — nichts gemerged, nichts retired, 20 unverändert gelassen. „read 418, kept 418, merged 0, retired 0, left alone 20\". Heißt: es gibt gerade nichts Doppeltes oder Veraltetes, das zusammengelegt werden müsste."
     }
   ]
 }

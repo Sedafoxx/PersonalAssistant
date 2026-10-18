@@ -442,9 +442,10 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     );
     const userMessage: Message = { role: "user", content: displayText };
     setMessages([...cleared, userMessage]);
-    // Which row this message became, learned from the response header (2026-10-18). If the turn dies, this is
-    // what lets the queue finish it — one message, one retry.
-    let turnUserRowId: string | null = null;
+    // Whether the server registered a background job for this turn (2026-10-18). The panel only uses it to
+    // decide whether to keep poking the queue — the recovery itself is server-side, so it works even if this
+    // tab dies with the stream.
+    let turnJobQueued = false;
     setLoading(true);
 
     try {
@@ -462,7 +463,8 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         }),
       });
 
-      turnUserRowId = res.headers.get("X-User-Message-Id") || null;
+      turnJobQueued = res.headers.get("X-Turn-Job") === "1";
+      if (turnJobQueued) setJobWatch(true);
 
       if (!res.body) throw new Error("No response body");
 
@@ -535,29 +537,12 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       const alreadyAnswered =
         !!restored && restored.length > 0 && restored[restored.length - 1].role === "assistant";
 
-      // THE QUEUE FINISHES WHAT THE STREAM COULD NOT (2026-10-18). The route has a 60-second ceiling and a turn
-      // that thinks longer is killed; his message is durable, so the remaining work is simply to answer it, and
-      // that is what the queue does (post into the conversation, push once). The poller below then picks the
-      // answer up on its own — no refresh, no retry by hand.
-      let queued = false;
-      if (!alreadyAnswered && conversationId && turnUserRowId) {
-        try {
-          const res = await fetch("/api/jobs/enqueue", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              kind: "chat_turn",
-              conversation_id: conversationId,
-              user_message_id: turnUserRowId,
-              client_id: getBaseClientId(),
-            }),
-          });
-          queued = res.ok;
-          if (queued) setJobWatch(true);
-        } catch {
-          queued = false;
-        }
-      }
+      // THE QUEUE IS ALREADY FINISHING THIS TURN (2026-10-18). The route registers a chat_turn job BEFORE it
+      // calls the model and says so in `X-Turn-Job`, so the answer still arrives when the stream is killed at
+      // the 60-second ceiling — and even when this tab is closed, because the delivery and the push are
+      // server-side. Deliberately NOTHING is sent from here: noticing a dead stream in the browser is exactly
+      // what failed the first time (a killed stream can end cleanly and never throw).
+      const queued = turnJobQueued;
 
       setMessages((prev) => {
         const base = restored ?? prev;

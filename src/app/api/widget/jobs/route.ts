@@ -15,7 +15,9 @@ import { queueHealth } from "@/lib/jobs";
 // calling this route on the same tick turns "your review is ready" from something he has to notice into
 // something that arrives.
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Same reasoning as the browser door: this is the phone's poke, and it may be the ONLY thing driving the queue
+// while he is away from a laptop — so it needs the same headroom (2026-10-18).
+export const maxDuration = 300;
 
 function authorised(token: string): boolean {
   const ingest = process.env.INGEST_TOKEN;

@@ -12,8 +12,11 @@ import { jobsForConversation, queueHealth } from "@/lib/jobs";
 // This route sits behind the session gate like every other browser path (see src/middleware.ts) — the phone
 // has its own door at /api/widget/jobs, because it cannot carry a cookie.
 export const dynamic = "force-dynamic";
-// Running one job means one model call, so this needs the same headroom the chat has (see the note there).
-export const maxDuration = 60;
+// Running one job means one model call, so this needs headroom — and MORE of it than the chat, because a
+// `chat_turn` job exists precisely for the turns that did not fit in the chat's 60 seconds. Asking for 300 is
+// the test: if the plan caps it lower, the build says so and this goes back to 60 (a deployment that refused
+// to build is a cheap way to learn the limit; a job killed at 60 is not).
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   let body: { conversation_id?: string; max?: number } = {};
