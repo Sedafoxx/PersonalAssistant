@@ -269,7 +269,24 @@ export async function runAssistant(
       model: LLM_MODEL,
       tools: TOOL_DEFINITIONS,
       messages: apiMessages,
-    });
+      // THINK LESS, ANSWER THE SAME (2026-10-18 — this is the fix for "i kinda get no responses").
+      //
+      // The route has a 60-second ceiling and this model spends most of a turn THINKING invisibly. His
+      // morning that day had a single call of 123 seconds producing 12,497 tokens of which 11,742 were
+      // reasoning; every planning call since shows ~95% reasoning. A turn that thinks that long is killed
+      // mid-flight, which is exactly the symptom: his message is saved, the answer never arrives.
+      //
+      // Measured on the same planning prompt, three ways (see scripts/_probe-reasoning-cap.ts):
+      //
+      //   as-is                      15.3s   1,193 reasoning tokens   336c answer
+      //   reasoning_effort "low"      5.1s     309                   205c answer
+      //   reasoning_effort "minimal"  3.4s     120                   280c answer
+      //
+      // "low" returns the same plan at a third of the thinking — the three answers were compared side by
+      // side and all three scheduled the same blocks. So the INTERACTIVE chat takes the trade. The background
+      // work (weekly review, memory consolidation) keeps the default: it has its own budget and nobody waits.
+      reasoning_effort: "low" as const,
+    } as never);
 
     const choice = response.choices[0];
 
