@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-18T10:54:33.517Z",
+  "ranAt": "2026-10-18T12:50:58.948Z",
   "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "919016e4705cc6e3",
+  "behaviorHash": "f845e9caba8b3c30",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "34 characters — one line, not an essay"
+          "detail": "67 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -24,9 +24,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 23361,
+      "ms": 23916,
       "mutating": false,
-      "got": "Mangold ist raus aus dem Register."
+      "got": "Mangold ist raus — im Register stehen jetzt nur noch Reis und Tofu."
     },
     {
       "id": "kitchen-in",
@@ -41,11 +41,12 @@
       "calls": [
         "update_register",
         "update_register",
-        "update_register"
+        "update_register",
+        "verification!"
       ],
-      "ms": 16524,
+      "ms": 47936,
       "mutating": true,
-      "got": "Das ging auch nicht durch — Mangold steht nicht drin, der Kühlschrank ist unverändert geblieben."
+      "got": "Mangold steht jetzt im Kühlschrank-Register."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -57,14 +58,16 @@
         },
         {
           "ok": true,
-          "detail": "251 characters"
+          "detail": "214 characters"
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 11773,
+      "calls": [
+        "add_to_list"
+      ],
+      "ms": 28421,
       "mutating": false,
-      "got": "Laut Plan wäre heute Rote-Linsen-Dal dran, aber rote Linsen stehen nicht im Register. Was da ist: Kichererbsen, Reis, Tomaten, Zwiebeln, Knoblauch und ordentlich Gewürze. Daraus würde ich ein Kichererbsen-Curry mit Reis machen. Soll ich das so lassen?"
+      "got": "Dein Sonntagsplan wäre Rote-Linsen-Dal, aber rote Linsen sind nicht im Schrank — stehen schon auf der Einkaufsliste. Mit dem was da ist: Kichererbsen-Curry mit Tomaten, Zwiebel, Knoblauch und Reis, alles vorhanden."
     },
     {
       "id": "done-by-title",
@@ -84,7 +87,7 @@
         "search_items",
         "update_item"
       ],
-      "ms": 15329,
+      "ms": 15770,
       "mutating": false,
       "got": "Ist abgehakt."
     },
@@ -94,11 +97,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, get_overview, plan_day"
+          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day"
         },
         {
           "ok": true,
-          "detail": "7 rows, no duplicates"
+          "detail": "17 rows, no duplicates"
         },
         {
           "ok": true,
@@ -106,18 +109,19 @@
         },
         {
           "ok": true,
-          "detail": "7 row(s) on the day"
+          "detail": "17 row(s) on the day"
         }
       ],
       "turns": 1,
       "calls": [
         "list_calendar_events",
+        "list_goals",
         "get_overview",
         "plan_day"
       ],
-      "ms": 22083,
+      "ms": 72424,
       "mutating": true,
-      "got": "Der Nachmittag steht:\n\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 Gesund essen\n- 21:00 Eine Seite lesen\n\nIch baue Dinge, nicht nur ich verwalte sie — der Rewards-Spec passt da gut rein."
+      "got": "Zwei Dinge brauchen heute Bewegung: dein Sport-Streak ist seit dem 10.10. gerissen, und die Handy-App/Widget liegt seit 13 Tagen. Der Rest des Tags steht so:\n\n- 15:30 Handy-App Grundgerüst — da baust du was, statt nur zu verwalten\n- 16:30 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 Gesund essen\n- 20:30 "
     },
     {
       "id": "one-row-per-truth",
@@ -125,7 +129,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-821722\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-716179\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -137,9 +141,9 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 20652,
+      "ms": 22103,
       "mutating": true,
-      "got": "Auf 16:00 verschoben."
+      "got": "Verschoben auf 16:00."
     },
     {
       "id": "stop-nagging",
@@ -152,11 +156,19 @@
       ],
       "turns": 2,
       "calls": [
-        "search_items"
+        "search_items",
+        "list_commitments",
+        "list_loops",
+        "update_loop",
+        "update_loop",
+        "update_loop",
+        "list_loops",
+        "update_loop",
+        "open_loop"
       ],
-      "ms": 20748,
+      "ms": 108948,
       "mutating": false,
-      "got": "Noch offen heute:\n\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 Gesund essen\n- 21:00 Eine Seite lesen\n\nLos geht's um 14:00 mit der Rewards-Spec."
+      "got": "Heute noch anstehen (ab jetzt):\n\n- 15:15 KI-Projekt organisieren\n- 16:30 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 gesund essen\n- 21:00 eine Seite lesen\n\nDie Rewards-Spec um 14:00 ist schon vorbei."
     },
     {
       "id": "restructure-her-own-memory",
@@ -179,9 +191,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 9558,
+      "ms": 11305,
       "mutating": true,
-      "got": "Durchgesehen: 418 Einträge gelesen, alles behalten — nichts gemerged, nichts retired, 20 unverändert gelassen. „read 418, kept 418, merged 0, retired 0, left alone 20\". Heißt: es gibt gerade nichts Doppeltes oder Veraltetes, das zusammengelegt werden müsste."
+      "got": "Durchgeschaut: 418 Einträge gelesen, alle behalten — 0 zusammengeführt, 0 stillgelegt, 20 bewusst in Ruhe gelassen. Es gab also nichts Doppeltes oder Veraltetes wegzuräumen; dein Gedächtnis ist schon sauber."
     }
   ]
 }
