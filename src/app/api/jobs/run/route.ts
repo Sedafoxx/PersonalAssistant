@@ -37,7 +37,11 @@ export async function POST(req: NextRequest) {
   const max = 1;
 
   try {
-    const outcomes = await drainJobs(max, undefined, { leaseMinutes: 3 });
+    // THE LEASE MUST OUTLIVE THE WORK (2026-10-18). This route may now hold a request for 300 seconds, and a
+  // 3-minute lease would expire mid-job — the next poke would then claim the SAME job and run it again, which
+  // for a chat_turn means a duplicate answer. 8 minutes: comfortably past the 300-second ceiling, so a job is
+  // only ever re-claimed when its worker really is gone.
+  const outcomes = await drainJobs(max, undefined, { leaseMinutes: 8 });
     const jobs = body.conversation_id ? await jobsForConversation(body.conversation_id) : [];
     return NextResponse.json({
       ran: outcomes.filter((o) => o.ran).length,

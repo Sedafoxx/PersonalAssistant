@@ -464,7 +464,6 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       });
 
       turnJobQueued = res.headers.get("X-Turn-Job") === "1";
-      if (turnJobQueued) setJobWatch(true);
 
       if (!res.body) throw new Error("No response body");
 
@@ -560,6 +559,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     } finally {
       setLoading(false);
       setWorkStatus(null);
+      // ONLY NOW MAY THE QUEUE BE ASKED (2026-10-18). The watch must not start while the stream is live: the
+      // very first poke would claim this turn's job, find no answer yet (the stream has not written one), and
+      // run the SAME turn a second time — two answers and twice the cost, on every turn. After this point the
+      // turn is either finished (the job then delivers nothing) or dead, and the job IS the answer.
+      if (turnJobQueued) setJobWatch(true);
     }
   }
 

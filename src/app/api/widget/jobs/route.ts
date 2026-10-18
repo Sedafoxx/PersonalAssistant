@@ -40,7 +40,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const outcomes = await drainJobs(1, undefined, { leaseMinutes: 3 });
+    // The lease must outlive the work: this route may hold a request for 300 seconds (see maxDuration), and a
+    // lease shorter than that would let a second poke claim the same job mid-run — a duplicate answer for a
+    // chat_turn (2026-10-18).
+    const outcomes = await drainJobs(1, undefined, { leaseMinutes: 8 });
     return NextResponse.json({
       ran: outcomes.filter((o) => o.ran).length,
       outcomes,
