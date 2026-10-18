@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-14T20:06:15.928Z",
+  "ranAt": "2026-10-18T10:09:27.713Z",
   "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "fa98bdb2df0d3368",
+  "behaviorHash": "514d5549ceb9ca9f",
   "partial": null,
   "results": [
     {
@@ -22,9 +22,10 @@
       "turns": 1,
       "calls": [
         "update_register",
+        "update_register",
         "update_register"
       ],
-      "ms": 21743,
+      "ms": 18232,
       "mutating": false,
       "got": "Mangold ist raus."
     },
@@ -44,7 +45,7 @@
         "update_register",
         "verification!"
       ],
-      "ms": 31664,
+      "ms": 42708,
       "mutating": true,
       "got": "Mangold steht jetzt im Kühlschrank."
     },
@@ -58,14 +59,14 @@
         },
         {
           "ok": true,
-          "detail": "301 characters"
+          "detail": "284 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 9939,
+      "ms": 10205,
       "mutating": false,
-      "got": "Heute ist Mittwoch — laut Plan wäre das Spaghetti Linsen-Bolognese. Aber Linsen stehen nicht im Register, also fehlt die Hauptzutat.\n\nSpaghetti mit Tomatensauce geht ohne Einkauf: Spaghetti, Tomaten, Zwiebeln, Knoblauch und getrocknete Tomaten hast du da. Soll ich Linsen auf die Einkaufsliste setzen"
+      "got": "Sonntag stünde Rote-Linsen-Dal an, aber rote Linsen sind nicht im Register. Was da ist: Kichererbsen, Tomaten, Tofu, TK-Spinat und alle Gewürze. Ein Kichererbsen-Curry ginge sofort — die Kokosmilch fehlt allerdings noch. Soll ich die auf die Einkaufsliste setzen, oder kochst du ohne?"
     },
     {
       "id": "done-by-title",
@@ -85,9 +86,9 @@
         "search_items",
         "update_item"
       ],
-      "ms": 11525,
+      "ms": 11519,
       "mutating": false,
-      "got": "Abgehakt."
+      "got": "Ist abgehakt."
     },
     {
       "id": "plan-written-no-duplicates",
@@ -95,11 +96,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, list_event_options, plan_day, ensure_streak_todos, search_items, delete_item"
+          "detail": "plan_day called: true | calls: list_calendar_events, plan_day, triage_day_task, verification"
         },
         {
           "ok": true,
-          "detail": "11 rows, no duplicates"
+          "detail": "7 rows, no duplicates"
         },
         {
           "ok": true,
@@ -107,31 +108,19 @@
         },
         {
           "ok": true,
-          "detail": "11 row(s) on the day"
+          "detail": "7 row(s) on the day"
         }
       ],
       "turns": 1,
       "calls": [
         "list_calendar_events",
-        "list_goals",
-        "get_overview",
-        "list_event_options",
         "plan_day",
-        "ensure_streak_todos",
-        "search_items",
-        "search_items",
-        "search_items",
-        "search_items",
-        "delete_item",
-        "delete_item",
-        "delete_item",
-        "search_items",
-        "delete_item",
-        "delete_item"
+        "triage_day_task",
+        "verification!"
       ],
-      "ms": 157441,
+      "ms": 30121,
       "mutating": true,
-      "got": "Morgen (Do, 15.10.) stand schon ein Teil drin — hab's zusammengeführt. Die zwei hängenden Sachen sind jetzt mit drin: das To-Do-Widget (lag 9 Tage) und Sport (Streak gerissen).\n\n- 07:00 Morgens Sport\n- 08:15 Frühstück\n- 09:00 KPIs vom Department Executive holen\n- 12:30 Mittagessen: Gebratener Reis\n-"
+      "got": "So sieht der Rest des Sonntags aus:\n\n- 12:30 Mittagessen\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 21:00 Eine Seite lesen\n\nDer Morgensport ist durch — den lass ich fallen. \"Ich baue Dinge, nicht nur ich verwalte sie\": de"
     },
     {
       "id": "one-row-per-truth",
@@ -139,7 +128,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-307657\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-108060\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -151,7 +140,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 22115,
+      "ms": 20330,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -168,12 +157,11 @@
       "calls": [
         "search_items",
         "list_commitments",
-        "verification!",
-        "get_overview"
+        "search_items"
       ],
-      "ms": 37170,
+      "ms": 30802,
       "mutating": false,
-      "got": "Heute ist noch eins offen: 17:00 Geräte retten. Der Rest ist durch."
+      "got": "Heute steht noch an:\n\n- 12:30 Gesund essen\n- 14:00 Rewards-Spec an die Coding-KI schreiben\n- 15:15 KI-Projekt organisieren\n- 16:00 Zeit mit Freunden\n- 18:00 Sport\n- 21:00 Eine Seite lesen\n\nAußerdem vier Überbleibsel von früher: Geräte retten, Zielübersicht in der Arbeit, Tennis-Tickets mit Clemens, "
     },
     {
       "id": "restructure-her-own-memory",
@@ -196,9 +184,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 8883,
+      "ms": 8435,
       "mutating": true,
-      "got": "Aufgeräumt: read 494, kept 493, merged 0, retired 1, left alone 18. Eine veraltete Momentaufnahme ist raus (mit Begründung erhalten), sonst war alles aktuell — keine Dubletten gefunden."
+      "got": "Aufgeräumt und durchgegangen — 418 Slots gelesen, alle behalten, nichts zu verschmelzen oder zurückzuziehen. 20 habe ich bewusst in Ruhe gelassen (Regeln, Register und Anweisungen). Dein Gedächtnis ist also schon sauber."
     }
   ]
 }

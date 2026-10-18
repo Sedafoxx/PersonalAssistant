@@ -442,6 +442,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     );
     const userMessage: Message = { role: "user", content: displayText };
     setMessages([...cleared, userMessage]);
+    // Which row this message became, learned from the response header (2026-10-18). If the turn dies, this is
+    // what lets the queue finish it — one message, one retry.
+    let turnUserRowId: string | null = null;
     setLoading(true);
 
     try {
@@ -458,6 +461,8 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           client_id: getBaseClientId(),
         }),
       });
+
+      turnUserRowId = res.headers.get("X-User-Message-Id") || null;
 
       if (!res.body) throw new Error("No response body");
 
@@ -525,16 +530,45 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       } catch {
         // best-effort: the notice below is still honest, and his bubble is still on screen
       }
+      // It may simply have ARRIVED without the stream surviving to say so — then there is nothing to apologise
+      // for, and nothing to retry.
+      const alreadyAnswered =
+        !!restored && restored.length > 0 && restored[restored.length - 1].role === "assistant";
+
+      // THE QUEUE FINISHES WHAT THE STREAM COULD NOT (2026-10-18). The route has a 60-second ceiling and a turn
+      // that thinks longer is killed; his message is durable, so the remaining work is simply to answer it, and
+      // that is what the queue does (post into the conversation, push once). The poller below then picks the
+      // answer up on its own — no refresh, no retry by hand.
+      let queued = false;
+      if (!alreadyAnswered && conversationId && turnUserRowId) {
+        try {
+          const res = await fetch("/api/jobs/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              kind: "chat_turn",
+              conversation_id: conversationId,
+              user_message_id: turnUserRowId,
+              client_id: getBaseClientId(),
+            }),
+          });
+          queued = res.ok;
+          if (queued) setJobWatch(true);
+        } catch {
+          queued = false;
+        }
+      }
+
       setMessages((prev) => {
         const base = restored ?? prev;
-        // It may simply have ARRIVED without the stream surviving to say so — then there is nothing to
-        // apologise for and no notice to add.
-        if (base.length > 0 && base[base.length - 1].role === "assistant") return base;
+        if (alreadyAnswered) return base;
         return [
           ...base,
           {
             role: "assistant",
-            content: "Die Antwort ist nicht angekommen. Deine Nachricht ist gespeichert — schick sie gern nochmal.",
+            content: queued
+              ? "Das dauert länger als die Verbindung hält — ich antworte im Hintergrund und melde mich, sobald ich fertig bin."
+              : "Die Antwort ist nicht angekommen. Deine Nachricht ist gespeichert — schick sie gern nochmal.",
           },
         ];
       });

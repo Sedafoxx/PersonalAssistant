@@ -10,7 +10,7 @@
 //   2. THEN a push goes out, because the work may well have finished while he was somewhere else.
 // The push is idempotent (`notified_at`) for the same reason a reminder is: one job, one buzz.
 
-import { logChatMessages } from "./chat-log";
+import { getChatMessage, getConversationWindow, logChatMessages } from "./chat-log";
 import { claimJob, completeJob, markJobNotified, retryOrFail, type Job } from "./jobs";
 import { pushToAll } from "./notify-run";
 import { weeklyReview } from "./weekly-review";
@@ -31,6 +31,59 @@ export const JOB_RUNNERS: Record<string, JobRunner> = {
     const days = Number((job.payload as { days?: number }).days ?? 7) || 7;
     const review = await weeklyReview(days);
     return review.text;
+  },
+
+  /**
+   * A CHAT TURN THAT OUTLIVED ITS REQUEST (2026-10-18).
+   *
+   * The route answers inside a stream with a 60-second ceiling; a turn that thinks longer is killed. The client
+   * then enqueues the turn here (see /api/jobs/enqueue) and this finishes it: the same history, the same
+   * context, the same assistant — and the generic completion below posts the answer into the conversation and
+   * pushes once. That is the whole point of putting it in the queue rather than in a second endpoint: the
+   * delivery already works and is already tested.
+   *
+   * The question is read BACK from the database rather than carried in the payload: his sentence is durable
+   * since 2026-10-15, and one copy of a message is better than two that can disagree.
+   */
+  chat_turn: async (job) => {
+    const payload = job.payload as { userMessageId?: string; clientId?: string | null };
+    const conversationId = job.conversation_id;
+    if (!conversationId) throw new Error("chat_turn needs a conversation");
+    if (!payload.userMessageId) throw new Error("chat_turn needs the user message it answers");
+
+    const question = await getChatMessage(payload.userMessageId);
+    if (!question) throw new Error("that message no longer exists");
+    if (question.conversation_id !== conversationId) {
+      throw new Error("that message belongs to another conversation");
+    }
+
+    // Imported dynamically for the same reason the route imports the claim check that way: this module is
+    // loaded by every poke, and the assistant brings the tool definitions and half the app with it.
+    const [{ runAssistant }, { buildAssistantContext }] = await Promise.all([
+      import("./chat"),
+      import("./coach"),
+    ]);
+
+    const [history, userContext] = await Promise.all([
+      // Everything BEFORE his sentence: the history as it was when he asked, which is what the route reads too.
+      getConversationWindow(conversationId, { days: 2, maxTurns: 40, before: question.created_at }),
+      buildAssistantContext({ intent: question.content }).catch(() => undefined),
+    ]);
+
+    const reply = await runAssistant(
+      [
+        ...history.map((m) => ({
+          role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
+          content: m.content,
+        })),
+        { role: "user" as const, content: question.content },
+      ],
+      { userContext, conversationId }
+    );
+
+    const answer = reply.split("[[CHOICES]]")[0].trim();
+    if (!answer) throw new Error("the assistant returned nothing for that turn");
+    return answer;
   },
 };
 

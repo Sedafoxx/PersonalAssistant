@@ -70,6 +70,20 @@ export async function logChatMessages(
   }
 }
 
+/** One message by id — what a background retry needs to know what it is answering (2026-10-18). */
+export async function getChatMessage(
+  id: string
+): Promise<{ id: string; role: string; content: string; created_at: string; conversation_id: string | null } | null> {
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("chat_messages")
+    .select("id,role,content,created_at,conversation_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as { id: string; role: string; content: string; created_at: string; conversation_id: string | null } | null) ?? null;
+}
+
 export interface ChatMessageRow {
   role: string;
   content: string;

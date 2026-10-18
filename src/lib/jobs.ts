@@ -45,6 +45,12 @@ export interface EnqueueInput {
   conversationId?: string | null;
   /** "chat" | "phone" | "morning" | "evening" — provenance, for the question "where did this come from?". */
   requestedBy?: string;
+  /**
+   * Whether to collapse onto an already-queued job of the same kind for this conversation (default true).
+   * `chat_turn` passes false: two failed turns are two DIFFERENT questions, and the per-conversation dedupe
+   * would swallow the second one. That caller does its own check on the message id instead (2026-10-18).
+   */
+  dedupe?: boolean;
 }
 
 /**
@@ -59,7 +65,7 @@ export interface EnqueueInput {
 export async function enqueueJob(input: EnqueueInput): Promise<{ job: Job | null; deduped: boolean }> {
   const db = createServiceClient();
 
-  if (input.conversationId) {
+  if (input.dedupe !== false && input.conversationId) {
     const { data: existing } = await db
       .from("jobs")
       .select(JOB_COLS)

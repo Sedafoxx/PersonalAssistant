@@ -56,32 +56,30 @@ export async function POST(req: NextRequest) {
   // setActiveConversation is best-effort and the id also travels back in a header.
   await setActiveConversation(conversationId);
 
+  // THE TURN'S CLOCK AND HIS SENTENCE, BEFORE ANYTHING IS STREAMED (2026-10-15, moved out of the stream
+  // 2026-10-18).
+  //
+  // His report: "sometimes i send a message and it just starts thinking, then i switch tab, and then it says
+  // error and then i refresh and my message is gone." Both rows used to be written at the END of a turn, so a
+  // turn that died left NOTHING behind. Now his sentence exists before the model is called — and it is written
+  // HERE rather than inside the stream for two further reasons: a stream that never starts cannot lose it, and
+  // the row id is known while the response headers are built, so the client can hand it to the queue when the
+  // answer does not arrive (see /api/jobs/enqueue).
+  const turnStartedAt = Date.now();
+  const userText = String(message ?? "").trim();
+  const userRowIds = userText
+    ? await logChatMessages([{ role: "user" as const, content: userText }], {
+        conversationId,
+        clientId: client_id ? String(client_id) : null,
+        startedAt: turnStartedAt,
+      })
+    : [];
+  const userRowId = userRowIds[0] ?? null;
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
-      // When he pressed send (2026-10-14). Handed to the log below so the user row and the reply row
-      // bracket the turn — that gap is the latency, and until today nothing recorded it at all.
-      const turnStartedAt = Date.now();
       try {
-        const userText = String(message ?? "").trim();
-
-        // HIS MESSAGE IS SAVED BEFORE THE ANSWER IS ATTEMPTED (2026-10-15).
-        //
-        // His report: "sometimes i send a message and it just starts thinking, then i switch tab, and then it
-        // says error and then i refresh and my message is gone." This function used to write BOTH rows at the
-        // end, in one call, so a turn that died — a closed tab, a suspended page, the 60s ceiling — left
-        // NOTHING behind: his sentence had never existed as far as the database was concerned, and the only
-        // copy lived in a page he had just navigated away from.
-        //
-        // The answer may still fail. The question cannot. Everything below can now break without costing him
-        // the words he typed, and the row id is kept because memory extraction traces a fact back to it.
-        const userRowIds = userText
-          ? await logChatMessages([{ role: "user" as const, content: userText }], {
-              conversationId,
-              clientId: client_id ? String(client_id) : null,
-              startedAt: turnStartedAt,
-            })
-          : [];
 
         // The model's window is the last TWO APP-DAYS of this conversation, capped at 40 turns
         // (2026-10-09, his ask: "you fetched all messages instead of just the 2 days"). The chat is
@@ -194,6 +192,9 @@ export async function POST(req: NextRequest) {
       // How the client learns which conversation it is in — including right after "New
       // chat", where the id does not exist until the first message is sent.
       "X-Conversation-Id": conversationId,
+      // Which row his sentence became (2026-10-18): the panel needs it to ask the QUEUE to finish this turn if
+      // the stream dies before an answer exists. One message, one retry — never two answers for one question.
+      "X-User-Message-Id": userRowId ?? "",
     },
   });
 }
