@@ -27,6 +27,7 @@ const VARIANTS: Variant[] = [
   { label: "as-is", extra: {} },
   { label: 'reasoning_effort "low"', extra: { reasoning_effort: "low" } },
   { label: 'reasoning_effort "minimal"', extra: { reasoning_effort: "minimal" } },
+  { label: 'reasoning_effort "medium"', extra: { reasoning_effort: "medium" } },
   { label: "max_tokens 1200", extra: { max_tokens: 1200 } },
 ];
 

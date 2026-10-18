@@ -276,16 +276,20 @@ export async function runAssistant(
       // reasoning; every planning call since shows ~95% reasoning. A turn that thinks that long is killed
       // mid-flight, which is exactly the symptom: his message is saved, the answer never arrives.
       //
-      // Measured on the same planning prompt, three ways (see scripts/_probe-reasoning-cap.ts):
+      // WHAT THE MEASUREMENTS ACTUALLY SUPPORT (corrected an hour after the first version of this comment):
       //
-      //   as-is                      15.3s   1,193 reasoning tokens   336c answer
-      //   reasoning_effort "low"      5.1s     309                   205c answer
-      //   reasoning_effort "minimal"  3.4s     120                   280c answer
+      //   a real turn through this loop: 7.4s end to end, 2 model calls, 65 reasoning tokens
+      //   his turns before this change: 1,000-12,000 reasoning tokens a call, one call of 123 seconds
+      //   BUT the provider varies enormously on identical input: the same probe prompt returned 585 reasoning
+      //   tokens on one run and 862 on another (and 9.3s vs 15.3s for "as-is"). One sample per setting proves
+      //   nothing, so the claim is deliberately narrow: the fast path is cheap enough to fit the 60s ceiling,
+      //   and that variance is itself why the chat "sometimes feels fast and sometimes does not".
       //
-      // "low" returns the same plan at a third of the thinking — the three answers were compared side by
-      // side and all three scheduled the same blocks. So the INTERACTIVE chat takes the trade. The background
-      // work (weekly review, memory consolidation) keeps the default: it has its own budget and nobody waits.
-      reasoning_effort: "low" as const,
+      // THE REPAIR ROUND ESCALATES (2026-10-18). The eval caught the trade immediately: with less thinking she
+      // claimed something she had not done ("gelöscht" with no delete behind it), and the repair round meant
+      // to correct that sentence kept the claim with a disclaimer instead. That one round is exactly where
+      // thinking must not be cheap, and it happens at most once per turn.
+      ...{ reasoning_effort: repaired ? "medium" : "low" },
     } as never);
 
     const choice = response.choices[0];
