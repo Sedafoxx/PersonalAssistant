@@ -289,7 +289,13 @@ export async function runAssistant(
       // claimed something she had not done ("gelöscht" with no delete behind it), and the repair round meant
       // to correct that sentence kept the claim with a disclaimer instead. That one round is exactly where
       // thinking must not be cheap, and it happens at most once per turn.
-      ...{ reasoning_effort: repaired ? "medium" : "low" },
+      // MEDIUM, NOT LOW (2026-10-18). "low" was measured at 5.1s on the same prompt — but the eval rejected
+      // it TWICE, on two different cases: she claimed a deletion she had not made, and then, asked to plan his
+      // day, she gathered the calendar and never called plan_day at all. Gathering without acting is worse than
+      // slow: the answer looks right and nothing is written. So the fast path gets "medium" (~4.8s measured,
+      // against 15.3s as-is), and anything that still needs longer is finished by the queue instead of the
+      // stream (see the chat_turn job). Speed is a budget, not the goal.
+      ...{ reasoning_effort: "medium" },
     } as never);
 
     const choice = response.choices[0];
