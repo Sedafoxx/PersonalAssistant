@@ -65,6 +65,44 @@ boot. A one-shot exact alarm that re-arms itself is the only exact alarm Android
 2. Notifications allowed for Nova (Android 13+). Without it nothing is posted, and nothing pretends otherwise.
 3. Nothing in the `Affirmationen` note → nothing shown. Deliberate.
 
+## Shipping a new version to the phone (2026-10-19)
+
+No store, no Firebase. The **web deployment is the update channel**:
+
+```bat
+:: 1. bump versionCode/versionName in nova-android\app\build.gradle.kts, then build
+cd ..\nova-android
+set "JAVA_HOME=C:\Program Files\Android\Android Studio\jbr"
+set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+.\gradlew.bat assembleDebug
+
+:: 2. publish: copies the APK to public\nova.apk, writes public\app-version.json
+cd ..\PersonalAssistant
+node scripts\publish-apk.mjs --notes "Was neu ist"
+
+:: 3. deploy
+npm run ship -- --deploy
+```
+
+The app then tells him **once per new version** — its 30-minute upload worker also reads `/app-version.json`,
+compares `versionCode` and posts a notification; tapping it downloads the APK. Nothing is announced twice, so it
+informs rather than nags.
+
+- **The APK is not in git.** `.gitignore` holds `public/nova.apk`; `.vercelignore` does not, and the Vercel CLI
+  uploads the working directory rather than the git tree — that is what `.vercelignore`'s own note already
+  records. ~10 MB per deploy.
+- **`versionCode` is the switch.** An APK that is not bumped cannot be announced. `publish-apk.mjs` refuses to
+  publish when the built APK's own metadata disagrees with `build.gradle.kts`.
+- **The signature must match.** An update signed by a different key is refused by Android. Today it is the debug
+  key from this machine; a second machine means a second key and refused installs — that is the moment to
+  introduce a keystore (or a store).
+- **First install is manual.** v1.0 has no update check, so this one has to be installed by hand — from the
+  phone's browser at `/nova.apk`, or `adb install -r app\build\outputs\apk\debug\app-debug.apk`. Everything
+  after it can announce itself.
+- **Not automatic.** Without a store, the tap is his. If that ever matters more than the zero infrastructure,
+  the honest upgrade is Play internal testing (auto-updates, needs a developer account) or Obtainium (watches a
+  URL, still a tap-free-ish flow).
+
 Turns your PersonalAssistant open todos into a live home-screen widget using
 **KWGT** (free) + a small read-only endpoint in the app. No Tasker, no
 subscription, no extra servers.
