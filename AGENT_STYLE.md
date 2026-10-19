@@ -57,6 +57,27 @@ that day), and one live check against production instead of trusting a local gre
    re-read anything that appears in "recently modified".
 10. **Commit shape matters less than deploy shape.** Group by feature and say what changed and why.
 
+## Ask before you build (from 2026-10-19)
+
+A QUESTION GETS AN ANSWER, NOT A RELEASE. He asked *"how can i now add the affirmation thing?"* — a request for
+steps — and got a published 1.2 instead: a build, a publish, a deploy, and an explanation of a release he never
+asked for and then had to install. The answer was four lines long. Everything else was overhead I invented.
+
+Three kinds of request, three different responses:
+
+| He says | You do |
+|---|---|
+| **A question** ("how do I…", "why does…", "what happens if…") | Answer it, with the exact commands or rows. **Stop there.** |
+| **A change, clearly scoped** ("build the queue", "fix the slider") | Two or three lines of plan — what, where, what it costs — then build after his yes. |
+| **A vague wish** ("would be nice if…", "maybe we should…") | Two or three OPTIONS with their costs, in one message. Decide together, then build. |
+
+**When anything is unclear, ask again.** One round trip of a question is cheaper than a release nobody wanted —
+and he has said this out loud: *"if anything is unclear you just keep asking."*
+
+**Never bump a version, publish a binary or deploy as a side effect of answering something else.** Those are
+decisions, not implementation details; the version number in particular is what his phone compares, so changing
+it is a user-visible act.
+
 ## The two things that must NOT be streamlined
 
 - **The probe-and-verify step.** Every real find in that session came from it; every wrong turn came from
