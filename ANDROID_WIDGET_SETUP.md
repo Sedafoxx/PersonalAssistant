@@ -9,6 +9,62 @@
 > app declares, and the KWGT app is what declares that one. That is why a "Nova" entry was missing from the
 > picker even though the todo endpoint had been live for weeks.
 
+## His affirmation, on the widget and on the lock screen (2026-10-19)
+
+> **The server side is proven; the app side is not compiled.** There is no Android toolchain on the machine that
+> wrote this, so the Kotlin below was reviewed line by line and not built. Run `./gradlew assembleDebug` in
+> `nova-android` before trusting it — that is the one step nobody could do from here.
+
+**Why not a lock-screen widget:** Android phones do not allow them. Android 14 added lock-screen widgets for
+*tablets*; on a phone the launcher owns the lock screen and no app may place a widget there. What every phone
+*does* show there is a **notification** — so that is the surface used, built with `VISIBILITY_PUBLIC` so the
+sentence is readable without unlocking.
+
+### What exists now
+
+| piece | where |
+|---|---|
+| the sentence for today | `GET /api/widget/affirmation?token=…` — plain text |
+| the same, structured | `…&format=json` → `{ text, day, total, line, pinned }` |
+| one specific line of the note | `…&line=2` → his own: *"Ich muss nicht gefallen, um zu genügen."* |
+| the home-screen widget | `TodoWidget` shows the sentence above the todos |
+| the lock screen | `AffirmationAlarm` posts it at **08:00**, silent, replaced daily, readable without unlocking |
+
+The token is the one the app already holds (`WIDGET_TOKEN` or `INGEST_TOKEN`) — no second secret to paste, the
+same decision the todos endpoint made.
+
+Stable within the day: the sentence is chosen by hashing the day, so a widget refreshing every 15 minutes never
+flickers. A note with no lines returns nothing at all — never a placeholder, because the words on his lock screen
+must be his.
+
+### Try it from the phone's browser
+
+```
+https://personal-assistant-two-pi.vercel.app/api/widget/affirmation?token=YOUR_TOKEN
+https://personal-assistant-two-pi.vercel.app/api/widget/affirmation?token=YOUR_TOKEN&format=json&line=2
+```
+
+`401` names what was compared (`WIDGET_TOKEN` / `INGEST_TOKEN`), so a wrong token is a fact and not a guess.
+
+### The two knobs — one visible line each, deliberately
+
+- `TodoWidget.AFFIRMATION_LINE` — `null` = today's line (rotates like the Today tab); `2` = always his sentence.
+- `AffirmationAlarm.PINNED_LINE` — currently **2**: a lock screen is an *anchor*, so it does not rotate. `null`
+  gives it the day's line instead.
+
+### The minute, and surviving a reboot
+
+`AffirmationAlarm.DEFAULT_HOUR/MINUTE` = 08:00 (his morning ritual). Every app launch re-arms it — idempotent —
+and `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` re-arm it after a restart, because Android drops every alarm on
+boot. A one-shot exact alarm that re-arms itself is the only exact alarm Android offers.
+
+### If it does not appear
+
+1. `adb logcat -s NovaAffirm` — every step logs: armed (with the exact time and whether it is exact), fetched,
+   posted, or why not.
+2. Notifications allowed for Nova (Android 13+). Without it nothing is posted, and nothing pretends otherwise.
+3. Nothing in the `Affirmationen` note → nothing shown. Deliberate.
+
 Turns your PersonalAssistant open todos into a live home-screen widget using
 **KWGT** (free) + a small read-only endpoint in the app. No Tasker, no
 subscription, no extra servers.
