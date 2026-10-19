@@ -21,6 +21,11 @@ const PUBLIC: RegExp[] = [
   /^\/api\/auth\//, // NextAuth itself: the sign-in handshake cannot require a session
   /^\/_next\//,
   /^\/(favicon\.ico|icon-\d+\.png|icon\.svg|manifest\.json|sw\.js|robots\.txt)$/,
+  // THE ANDROID UPDATE CHANNEL (2026-10-19): a version number and the app itself. The phone reads the version
+  // BEFORE it has a session — it is checking whether to install, which is not a request for data — and the APK
+  // carries no secrets (its token is pasted by hand on the setup screen). Without this line both were redirected
+  // to the login page, and the app would have parsed a login form as JSON.
+  /^\/(app-version\.json|nova\.apk)$/,
 ]
 
 // Two kinds of machine, and conflating them was a bug this file's own test caught before it shipped:
