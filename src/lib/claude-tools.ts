@@ -637,10 +637,11 @@ const AFFIRMATION_TOOLS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "add_affirmation",
       description:
-        "Add a sentence to his affirmation note, which feeds the block at the top of the Today tab. Use it " +
-        "when he gives you one ('ich höre zu und lasse Leute ausreden') or asks for a new one. The line is " +
-        "APPENDED to what he already keeps and STAYS there until he removes it — it is not 'for today only', " +
-        "it is never a task, and it never goes into the day plan as one.",
+        "Add a sentence to his affirmation list, which feeds the block at the top of the Today tab, the widget " +
+        "and the 08:00 lock-screen sentence. Use it when he gives you one ('ich höre zu und lasse Leute " +
+        "ausreden') or asks for a new one. It is APPENDED to what he already keeps and STAYS there until he " +
+        "removes it — it is not 'for today only', it is never a task, and it never goes into the day plan as " +
+        "one. There is NO note to keep, edit or tidy: the sentences live in a table he never sees (2026-10-20).",
       parameters: {
         type: "object",
         properties: {

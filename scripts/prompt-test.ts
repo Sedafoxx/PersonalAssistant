@@ -169,8 +169,11 @@ function main(): void {
   );
 
   // --- 5d. it stays a prompt, not a document ---------------------------------
+  // The label said 24,000 while the assertion enforced 22,000 — a test that names a number it does not check
+  // teaches the wrong budget. The headroom is deliberate: 1,100 characters of room under the advertised ceiling,
+  // because every sentence added here rides on EVERY turn.
   check(
-    "5. the persona stays under 24000 characters (it rides on every single turn)",
+    "5. the persona stays under 22000 characters (it rides on every single turn)",
     SYSTEM_PROMPT.length < 22000,
     `${SYSTEM_PROMPT.length} chars`
   );

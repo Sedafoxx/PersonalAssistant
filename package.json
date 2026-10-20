@@ -34,7 +34,6 @@
     "week:test": "node --env-file=.env.local --import tsx scripts/week-test.ts",
     "patch": "node scripts/agent-patch.mjs",
     "ship": "node scripts/ship.mjs",
-    "affirmations:seed": "node --env-file=.env.local --import tsx scripts/seed-affirmations.ts",
     "habits:classify": "node --env-file=.env.local --import tsx scripts/classify-habits.ts",
     "memory:retire": "node --env-file=.env.local --import tsx scripts/retire-facts.ts",
     "memory:fact": "node --env-file=.env.local --import tsx scripts/remember-fact.ts",

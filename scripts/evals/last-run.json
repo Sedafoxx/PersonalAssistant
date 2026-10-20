@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-18T12:50:58.948Z",
+  "ranAt": "2026-10-20T21:11:39.875Z",
   "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "f845e9caba8b3c30",
+  "behaviorHash": "f05431dd919d30ee",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "67 characters — one line, not an essay"
+          "detail": "17 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -24,9 +24,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 23916,
+      "ms": 17731,
       "mutating": false,
-      "got": "Mangold ist raus — im Register stehen jetzt nur noch Reis und Tofu."
+      "got": "Mangold ist raus."
     },
     {
       "id": "kitchen-in",
@@ -40,13 +40,11 @@
       "turns": 1,
       "calls": [
         "update_register",
-        "update_register",
-        "update_register",
-        "verification!"
+        "update_register"
       ],
-      "ms": 47936,
+      "ms": 15654,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank-Register."
+      "got": "Mangold steht im Kühlschrank."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -58,16 +56,14 @@
         },
         {
           "ok": true,
-          "detail": "214 characters"
+          "detail": "158 characters"
         }
       ],
       "turns": 1,
-      "calls": [
-        "add_to_list"
-      ],
-      "ms": 28421,
+      "calls": [],
+      "ms": 8374,
       "mutating": false,
-      "got": "Dein Sonntagsplan wäre Rote-Linsen-Dal, aber rote Linsen sind nicht im Schrank — stehen schon auf der Einkaufsliste. Mit dem was da ist: Kichererbsen-Curry mit Tomaten, Zwiebel, Knoblauch und Reis, alles vorhanden."
+      "got": "Tofu-Wraps — steht eh für Dienstag im Plan, und du hast alles da: Tofu, Wraps, Paprika, Gurke, Tomaten, Zwiebeln, Knoblauch, Sojasauce. Kurz anbraten, fertig."
     },
     {
       "id": "done-by-title",
@@ -87,9 +83,9 @@
         "search_items",
         "update_item"
       ],
-      "ms": 15770,
+      "ms": 16628,
       "mutating": false,
-      "got": "Ist abgehakt."
+      "got": "Ist abgehakt. Damit ist der Tag komplett — 4/4."
     },
     {
       "id": "plan-written-no-duplicates",
@@ -101,7 +97,7 @@
         },
         {
           "ok": true,
-          "detail": "17 rows, no duplicates"
+          "detail": "7 rows, no duplicates"
         },
         {
           "ok": true,
@@ -109,7 +105,7 @@
         },
         {
           "ok": true,
-          "detail": "17 row(s) on the day"
+          "detail": "7 row(s) on the day"
         }
       ],
       "turns": 1,
@@ -119,9 +115,9 @@
         "get_overview",
         "plan_day"
       ],
-      "ms": 72424,
+      "ms": 52422,
       "mutating": true,
-      "got": "Zwei Dinge brauchen heute Bewegung: dein Sport-Streak ist seit dem 10.10. gerissen, und die Handy-App/Widget liegt seit 13 Tagen. Der Rest des Tags steht so:\n\n- 15:30 Handy-App Grundgerüst — da baust du was, statt nur zu verwalten\n- 16:30 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 Gesund essen\n- 20:30 "
+      "got": "Morgen (Mi 21.10.) steht so:\n\n- 05:30 Morgens Sport machen\n- 07:00 Frühstück\n- 08:00 Alexandra Termin schicken\n- 09:00 Zielübersicht in der Arbeit anlegen\n- 12:00 Mittagspause\n- 17:30 Große Pflanze bei Obi kaufen\n- 17:30 Glasfabrik Westbahnhof — Möbel & Deko schauen\n- 18:15 Ringlight bestellen\n- 18:"
     },
     {
       "id": "one-row-per-truth",
@@ -129,7 +125,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-716179\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-637216\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -141,7 +137,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 22103,
+      "ms": 28600,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -159,16 +155,11 @@
         "search_items",
         "list_commitments",
         "list_loops",
-        "update_loop",
-        "update_loop",
-        "update_loop",
-        "list_loops",
-        "update_loop",
-        "open_loop"
+        "list_calendar_events"
       ],
-      "ms": 108948,
+      "ms": 26734,
       "mutating": false,
-      "got": "Heute noch anstehen (ab jetzt):\n\n- 15:15 KI-Projekt organisieren\n- 16:30 Zeit mit Freunden\n- 18:00 Sport\n- 19:30 gesund essen\n- 21:00 eine Seite lesen\n\nDie Rewards-Spec um 14:00 ist schon vorbei."
+      "got": "Nichts mehr offen — dein Tag ist durch, alle drei Aufgaben sind erledigt (Sport, Import-Tool-Requirements, Freunde). Kein Kalendertermin heute. Schlaf gut."
     },
     {
       "id": "restructure-her-own-memory",
@@ -191,9 +182,9 @@
       "calls": [
         "compact_memory"
       ],
-      "ms": 11305,
+      "ms": 7235,
       "mutating": true,
-      "got": "Durchgeschaut: 418 Einträge gelesen, alle behalten — 0 zusammengeführt, 0 stillgelegt, 20 bewusst in Ruhe gelassen. Es gab also nichts Doppeltes oder Veraltetes wegzuräumen; dein Gedächtnis ist schon sauber."
+      "got": "Ich hab durchgeschaut: 442 Einträge gelesen, nichts davon war doppelt oder veraltet — „read 442, kept 442, merged 0, retired 0, left alone 24\". Also nichts geändert, dein Gedächtnis ist gerade sauber."
     }
   ]
 }

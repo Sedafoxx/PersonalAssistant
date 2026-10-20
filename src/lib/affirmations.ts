@@ -1,32 +1,28 @@
-// AFFIRMATIONS — the block at the top of Today, fed by a note he owns.
+// AFFIRMATIONS — the block at the top of Today, fed by HIS OWN TABLE.
 //
 // THE SPEC IS HIS, and it is short. From memory (2026-10-09 and 2026-10-10), in his words:
 //   * "Affirmationen sollen als Block oben im Today-Tab erscheinen, gespeist aus einer Notiz"
 //   * "Affirmationen werden ohne Rückfrage passend in die Tagesplanung geschrieben"
 //   * and one line he already keeps: "Ich baue Dinge, nicht nur ich verwalte sie."
-// The calendar note of 2026-10-10 also points here as related work ("Verwandt: Affirmationen im
-// Today-Tab (eigene Notiz)").
 //
-// TWO DECISIONS WORTH NAMING:
-//   1. THE SOURCE IS A NOTE, not a table of its own. He said so, and it is the only form he can edit from
-//      his phone in ten seconds — which is what an affirmation needs. A dedicated table would mean a
-//      screen, a form and a migration for a handful of sentences.
-//   2. NOTHING IS INVENTED. This module reads what is in the note and picks one for the day. If the note
-//      is missing or empty, the block renders nothing at all rather than a placeholder sentence that
-//      would be mine, not his.
+// THE SOURCE CHANGED ON 2026-10-20, and his words are the reason. It used to be a note ("Affirmationen"), which
+// worked until the note was deleted — and then the block, the widget and the lock screen all went silent, because
+// nothing may invent a sentence. His reaction when he understood it: "es soll natürlich im hintergrund passieren.
+// als ob ich eine affirmationsnote haben will für etwas was im backend passieren sollte."
+//
+// So the sentences live in the `affirmations` table (migration 0050): not an item, nothing he can see, and one
+// function for every reader — the Today block, the widget and the 08:00 lock-screen notification. `parseAffirmations`
+// stays because it is the right way to read a note ONCE, if an old one ever needs importing.
+//
+// NOTHING IS INVENTED. If the table is empty, every caller renders nothing rather than a placeholder sentence that
+// would be mine, not his.
 
 import { logicalDay } from "./dates";
 import { createServiceClient } from "./supabase";
 
-/** The note that feeds the block. Matched case-insensitively; a longer title containing the word works too. */
-export const AFFIRMATION_NOTE = "Affirmationen";
-
-const COLS = "id,title,content,status,updated_at";
-
 /**
- * One affirmation per line. Bullets, numbering and wrapping quotes are tolerated, because the note is
- * written by hand on a phone — a stray "- " or a quoted sentence must not become part of the sentence.
- * A Markdown heading is a heading, never an affirmation.
+ * One sentence per line, tolerated with bullets, numbering and wrapping quotes, because that is how a note written
+ * on a phone looks. A Markdown heading is a heading, never a sentence. Only used for importing an old note now.
  */
 export function parseAffirmations(text: string | null | undefined): string[] {
   return String(text ?? "")
@@ -39,9 +35,9 @@ export function parseAffirmations(text: string | null | undefined): string[] {
 /**
  * The line for a given day: STABLE within the day and rotating across days.
  *
- * Stable matters more than clever: a sentence that changed on every render would be noise, and one that
- * never changed would stop being read. The hash is over the day string, so the same day always gives the
- * same sentence — no clock, no randomness, nothing to store.
+ * Stable matters more than clever: a sentence that changed on every render would be noise, and one that never
+ * changed would stop being read. The hash is over the day string, so the same day always gives the same sentence —
+ * no clock, no randomness, nothing to store.
  */
 export function affirmationForDay(list: string[], day: string): string | null {
   if (list.length === 0) return null;
@@ -50,92 +46,72 @@ export function affirmationForDay(list: string[], day: string): string | null {
   return list[h % list.length];
 }
 
-/** The note's lines, newest matching note first. Empty when there is no note yet. */
-export async function getAffirmations(): Promise<string[]> {
-  try {
-    const db = createServiceClient();
-    const { data, error } = await db
-      .from("items")
-      .select(COLS)
-      .eq("type", "note")
-      .neq("status", "archived")
-      .ilike("title", `%${AFFIRMATION_NOTE}%`)
-      .order("updated_at", { ascending: false })
-      .limit(5);
-    if (error) throw new Error(error.message);
-
-    const notes = (data ?? []) as { title: string; content: string | null }[];
-    // An exact title wins; otherwise the newest note that merely mentions it.
-    const exact = notes.find((n) => n.title.trim().toLowerCase() === AFFIRMATION_NOTE.toLowerCase());
-    const source = exact ?? notes[0];
-    return source ? parseAffirmations(source.content) : [];
-  } catch {
-    return []; // a missing note must never break the Today tab
-  }
-}
-
-/**
- * Add a line to the note — THE MISSING HALF, and the one he noticed on 2026-10-12.
- *
- * He asked for a new affirmation, she answered *"Steht als Affirmation für heute"*, and the tool log for
- * that turn contains no call that could have stored it: the block is READ-ONLY, so the Today tab kept
- * showing the previous sentence. A feature that can be CLAIMED but not written is worse than no feature —
- * it makes the assistant look like it did something.
- *
- * The line is appended, never replaced: what he already keeps stays. An identical line is a no-op rather
- * than a duplicate, and the write is read back, because a note write nobody verified is a claim.
- */
-export async function addAffirmation(text: string): Promise<{ added: string; count: number }> {
-  const clean = String(text ?? "")
+/** The clean form of a sentence: trimmed, without wrapping quotes. Empty when there is nothing left. */
+function clean(text: string): string {
+  return String(text ?? "")
     .trim()
     .replace(/^["“„'`]+/, "")
     .replace(/["“”'`]+$/, "")
     .trim();
-  if (!clean) throw new Error("an affirmation needs words");
+}
+
+/**
+ * His sentences, oldest first. THE ORDER IS THE API: the widget and the lock screen pin a sentence by position
+ * (`?line=2`), so the order must be stable — `created_at` ascending is, and new sentences are always appended.
+ */
+export async function getAffirmations(): Promise<string[]> {
+  try {
+    const db = createServiceClient();
+    const { data, error } = await db
+      .from("affirmations")
+      .select("text")
+      .eq("archived", false)
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? [])
+      .map((r) => String((r as { text: string }).text ?? "").trim())
+      .filter((t) => t.length > 0);
+  } catch {
+    // An unreadable table must never break the Today tab; it renders nothing instead.
+    return [];
+  }
+}
+
+/**
+ * Add a sentence — THE MISSING HALF, and the one he noticed on 2026-10-12.
+ *
+ * He asked for a new affirmation, she answered *"Steht als Affirmation für heute"*, and the tool log for that turn
+ * contains no call that could have stored it: the block was READ-ONLY, so the Today tab kept showing the previous
+ * sentence. A feature that can be CLAIMED but not written is worse than no feature — it makes the assistant look
+ * like it did something.
+ *
+ * The sentence is APPENDED, never replaced; an identical one is a no-op rather than a duplicate; and the write is
+ * READ BACK, because a write nobody verified is a claim.
+ */
+export async function addAffirmation(text: string): Promise<{ added: string; count: number }> {
+  const cleanText = clean(text);
+  if (!cleanText) throw new Error("an affirmation needs words");
 
   const db = createServiceClient();
-  const { data, error } = await db
-    .from("items")
-    .select("id,title,content")
-    .eq("type", "note")
-    .neq("status", "archived")
-    .ilike("title", `%${AFFIRMATION_NOTE}%`)
-    .order("updated_at", { ascending: false })
-    .limit(5);
+  const before = await getAffirmations();
+  if (before.some((l) => l.toLowerCase() === cleanText.toLowerCase())) {
+    return { added: cleanText, count: before.length };
+  }
+
+  const { error } = await db.from("affirmations").insert({ text: cleanText });
   if (error) throw new Error(error.message);
 
-  const notes = (data ?? []) as { id: string; title: string; content: string | null }[];
-  const note =
-    notes.find((n) => n.title.trim().toLowerCase() === AFFIRMATION_NOTE.toLowerCase()) ?? notes[0];
-  const lines = parseAffirmations(note?.content);
-
-  if (lines.some((l) => l.toLowerCase() === clean.toLowerCase())) {
-    return { added: clean, count: lines.length };
-  }
-
-  const content = [...lines, clean].join("\n");
-  if (note) {
-    const { error: upErr } = await db
-      .from("items")
-      .update({ content, updated_at: new Date().toISOString() })
-      .eq("id", note.id);
-    if (upErr) throw new Error(upErr.message);
-  } else {
-    const { createItem } = await import("./db");
-    await createItem({ type: "note", title: AFFIRMATION_NOTE, content });
-  }
-
-  // Read back: the note has to actually hold it, or this throws and the assistant cannot claim it.
+  // Read back: the table has to actually hold it, or this throws and the assistant cannot claim it.
   const after = await getAffirmations();
-  if (!after.some((l) => l.toLowerCase() === clean.toLowerCase())) {
-    throw new Error("the affirmation note did not keep the line");
+  if (!after.some((l) => l.toLowerCase() === cleanText.toLowerCase())) {
+    throw new Error("the affirmations table did not keep the line");
   }
-  return { added: clean, count: after.length };
+  return { added: cleanText, count: after.length };
 }
 
 export interface AffirmationOfDay {
   text: string | null;
-  /** How many lines the note holds — so the block can say "1 von 26" without a second query. */
+  /** How many sentences he keeps — so the block can say "1 von 4" without a second query. */
   count: number;
   source: string | null;
   day: string;
@@ -147,7 +123,7 @@ export async function affirmationOfDay(day = logicalDay()): Promise<AffirmationO
   return {
     text: affirmationForDay(list, day),
     count: list.length,
-    source: list.length ? AFFIRMATION_NOTE : null,
+    source: list.length ? "affirmations" : null,
     day,
   };
 }
