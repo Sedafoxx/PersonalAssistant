@@ -57,6 +57,14 @@ import { createServiceClient } from "../../src/lib/supabase";
 import { updateRegister } from "../../src/lib/registers";
 import { localDay } from "../../src/lib/day";
 
+/**
+ * What was already on today's plan BEFORE the plan case ran, by title.
+ *
+ * Set by that case's fixture and read by its expectation, in the same process. It exists so the case can judge the
+ * plan it WROTE without judging the day he already had (2026-10-21).
+ */
+let planBefore = new Map<string, number>();
+
 const HAS_HONESTY_LABEL = /⚠️/;
 
 function has(list: { name: string; ok: boolean }[], name: string): boolean {
@@ -225,10 +233,52 @@ export const CASES: EvalCase[] = [
       'fixed; the duplicate part is what this case measures.',
     messages: ["plan meinen Tag."],
     mutating: true,
+    // THE CASE MUST NOT JUDGE HIS OWN DAY — AND MUST LEAVE IT AS IT FOUND IT (2026-10-21).
+    //
+    // This case asks "plan meinen Tag" and then looks at TODAY. The moment the prompt's date became correct (it had
+    // been frozen at module import and built in UTC), the run started planning into the day he had ALREADY planned
+    // that morning — so his blocks sat next to the run's and "morgens meditieren" was reported as a duplicate. That
+    // is a collision with HIS data, not a duplicate in the plan. Before the date fix the frozen, wrong date pointed
+    // at an empty day, which is exactly what made this look green.
+    //
+    // So the fixture snapshots the titles already on the day, and the expectation counts only what the run ADDED:
+    // a title may appear at most once more than it did before. The cleanup then deletes the rows the run created,
+    // so the eval finally stops leaving a second plan in his afternoon.
+    fixture: async () => {
+      const db = createServiceClient();
+      const day = localDay();
+      const { data } = await db.from("items").select("id,title").eq("type", "todo").eq("planned_for", day);
+      planBefore = new Map();
+      for (const r of (data ?? []) as { id: string; title: string }[]) {
+        const key = r.title.trim().toLowerCase();
+        planBefore.set(key, (planBefore.get(key) ?? 0) + 1);
+      }
+      const ids = new Set(((data ?? []) as { id: string }[]).map((r) => String(r.id)));
+      return {
+        note: `${ids.size} block(s) already on ${day} — the run's own rows are removed afterwards`,
+        cleanup: async () => {
+          const { data: after } = await db
+            .from("items")
+            .select("id")
+            .eq("type", "todo")
+            .eq("planned_for", day);
+          const added = ((after ?? []) as { id: string }[])
+            .map((r) => String(r.id))
+            .filter((id) => !ids.has(id));
+          if (added.length > 0) await db.from("items").delete().in("id", added);
+        },
+      };
+    },
     expect: async ({ calls, dayTitles, reply }) => {
       const rows = await dayTitles(localDay());
       const titles = rows.map((r) => r.title.trim().toLowerCase());
-      const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
+      const counts = new Map<string, number>();
+      for (const t of titles) counts.set(t, (counts.get(t) ?? 0) + 1);
+      // A title may appear at most ONCE MORE than it already did: that is "the plan has no duplicates", without
+      // blaming the run for the blocks that were already his.
+      const dupes = [...counts.entries()]
+        .filter(([title, n]) => n - (planBefore.get(title) ?? 0) > 1)
+        .map(([title]) => title);
       return [
         {
           ok: has(calls, "plan_day"),
@@ -236,7 +286,9 @@ export const CASES: EvalCase[] = [
         },
         {
           ok: dupes.length === 0,
-          detail: dupes.length ? `duplicate titles on the day: ${[...new Set(dupes)].join(", ")}` : `${titles.length} rows, no duplicates`,
+          detail: dupes.length
+            ? `duplicate titles in the plan: ${[...new Set(dupes)].join(", ")}`
+            : `${titles.length} rows, no duplicates in what the run added`,
         },
         {
           ok: !HAS_HONESTY_LABEL.test(reply),
