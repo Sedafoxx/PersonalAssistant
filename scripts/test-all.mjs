@@ -45,6 +45,7 @@ const TESTS = [
   { file: "weekly-review-test.ts", tier: "cheap", what: "the weekly review: his own sentences verbatim, an empty week is NOT invented, and it may not become a task list or a diagnosis" },
   { file: "reminders-test.ts", tier: "cheap", what: "reminders: the Vienna↔UTC conversion is DST-correct on the switch day, delivery is idempotent, and the phone's exact alarm silences the server" },
   { file: "jobs-test.ts", tier: "cheap", what: "the background queue: one intention is one job, a claim is atomic, an expired lease is reclaimed, retries stop and say why" },
+  { file: "job-not-before-test.ts", tier: "cheap", what: "a job may not be claimed before its not_before: the chat turn's own retry waits 90s so the stream cannot be answered twice (2026-10-20, two contradictory replies 11s apart)" },
   { file: "week-test.ts", tier: "cheap", what: "the week view's contract: four kinds in one list on the right day and time, a reminder never doubling as a todo, and a kind switch that leaves one block" },
   { file: "chat-timing-test.ts", tier: "cheap", what: "a turn's duration survives into the transcript: the user row is when he asked, the reply row when it answered, and the order stays strict" },
   { file: "chat-turn-job-test.ts", tier: "llm", what: "the queue finishes a turn the route could not: his message is answered by a chat_turn job, in the conversation, after the question — and a job without its message fails instead of guessing" },

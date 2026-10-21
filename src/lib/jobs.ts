@@ -43,6 +43,12 @@ export interface EnqueueInput {
   payload?: Record<string, unknown>;
   /** Where the answer belongs. The result is posted here when the job finishes. */
   conversationId?: string | null;
+  /**
+   * Do not claim before this instant (2026-10-20). A `chat_turn` sets it to +90s: its own stream answers the turn
+   * in-line and has 60 to do it, so a job that could start immediately would race the stream and produce the second
+   * answer he saw twice in one evening. The claim honours this in SQL — see migration 0051.
+   */
+  notBefore?: Date | null;
   /** "chat" | "phone" | "morning" | "evening" — provenance, for the question "where did this come from?". */
   requestedBy?: string;
   /**
@@ -85,6 +91,7 @@ export async function enqueueJob(input: EnqueueInput): Promise<{ job: Job | null
       payload: input.payload ?? {},
       conversation_id: input.conversationId ?? null,
       requested_by: input.requestedBy ?? "chat",
+      not_before: input.notBefore ? input.notBefore.toISOString() : null,
     })
     .select(JOB_COLS)
     .maybeSingle();

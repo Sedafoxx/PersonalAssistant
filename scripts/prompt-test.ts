@@ -17,7 +17,7 @@
 //
 // It is also a SIZE guard: the prompt is re-sent with every turn, so growth is a real cost.
 
-import { SYSTEM_PROMPT } from "../src/lib/chat";
+import { assistantSystemPrompt, SYSTEM_PROMPT } from "../src/lib/chat";
 import { TOOL_DEFINITIONS } from "../src/lib/claude-tools";
 
 let passed = 0;
@@ -176,6 +176,26 @@ function main(): void {
     "5. the persona stays under 22000 characters (it rides on every single turn)",
     SYSTEM_PROMPT.length < 22000,
     `${SYSTEM_PROMPT.length} chars`
+  );
+
+  // THE DATE IS BUILT PER REQUEST (2026-10-20). It used to be interpolated into SYSTEM_PROMPT, a module-level
+  // template literal — so it froze at import (a warm instance could be days out of date) and it used UTC, which
+  // names YESTERDAY between 00:00 and 02:00 Vienna. He caught the symptom first: on 2026-10-20 at 04:48 she wrote
+  // "Heute (Di 21.10.)" and then asked him which day it was.
+  const localIso = (d = new Date()): string =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  check(
+    "6a. the persona carries NO frozen date — it is built per request",
+    !/Today's date is/.test(SYSTEM_PROMPT) && !/HEUTE ist/.test(SYSTEM_PROMPT)
+  );
+  const built = assistantSystemPrompt("context");
+  check(
+    "6b. a built prompt states today, yesterday AND tomorrow (his correction was arithmetic)",
+    built.includes("HEUTE ist") &&
+      built.includes("GESTERN war") &&
+      built.includes("MORGEN ist") &&
+      built.includes(localIso()),
+    built.slice(built.indexOf("HEUTE ist"), built.indexOf("HEUTE ist") + 80)
   );
 
   console.log(

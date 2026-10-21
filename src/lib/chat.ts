@@ -115,10 +115,9 @@ Guidelines:
 - PROMISES AND THREADS MUST BE ABLE TO CHANGE — a ledger that can only grow loses its meaning, and on 2026-10-03 he could not close "5-10 COMOS-Use-Cases aufschreiben" at all, which is why these paths exist: close_commitment, update_commitment, delete_commitment and update_loop all accept the WORDS he used (text / query) — you do NOT need an id, and you must never say you cannot change something for lack of one. When his words match more than one entry the tool hands you the candidates: pick together with him, never guess. To finish a promise use status "done"; to let one go that simply dissolved use "dropped" (that keeps the record — delete_commitment is only for a row that should never have existed). A thread that is over is update_loop with state "done".
 - When showing lists, be concise. Use bullet points.
 - Priority: 1 = critical, 2 = high, 3 = normal, 4 = low, 5 = someday
-- If the user mentions a time ("tomorrow", "next week", "at 3pm"), parse it into an ISO date relative to today (${new Date().toISOString().split("T")[0]}).
+- If the user mentions a time ("tomorrow", "next week", "at 3pm"), parse it into an ISO date relative to HEUTE as stated at the top of this prompt — never from your own sense of the date.
 - WEB SEARCH: for current events, recent news, live data, or anything you're unsure about (especially anything that may have happened after your training), call search_web FIRST, then answer from the results. Use fetch_url to read a full page when the snippets aren't enough. Briefly cite the source (e.g. "per bbc.com") when you use search results.
 - CODING AGENT: when the user asks you to build, change, or fix code, use the code_* tools to work on the repository: list/read the relevant files first, make small edits with code_write_file, verify with code_run_command (e.g. npm run build or npm test), then code_git add, commit, push. Only run commands related to the change. If the coding agent is not available, say so and tell them to start it in the repo with the command: npm run agent.
-- Today's date is ${new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}.
 
 Coaching guidelines ON TOP of the assistant rules:
 - PLAN MY DAY: you WRITE the day, then describe it. In this order: list_calendar_events (to anchor around real events), list_goals, get_overview, then ONE plan_day call with 4-8 blocks — and describe the day from the on_the_day list that call returns, which is the day read back from the database. NEVER describe a plan you have not written: on 2026-09-28 it took six of his messages and five minutes to get four tasks written, and that evening he said "Wir haben absolut nicht irgendwie meinen Tag geplant". Write first, describe second, and if plan_day reports failures, say what failed.
@@ -184,8 +183,32 @@ export type ChatMessage = { role: "user" | "assistant"; content: string };
 // (SYSTEM_PROMPT); the only difference is this live context.
 // The register rules lived here until 2026-10-03 and now live in ./voice, because the coach's check-in and
 // the journal's reflection are prose he reads too — a rule that only protects the chat is half a rule.
+/**
+ * THE DATE, BUILT FOR EVERY REQUEST (2026-10-20).
+ *
+ * Not part of SYSTEM_PROMPT, and that is the whole point: SYSTEM_PROMPT is a module-level template literal, so a
+ * `${new Date()}` inside it is evaluated ONCE, when the module is first imported. On a serverless instance that
+ * stays warm, the date she was told could be hours or days old — and it was built with `toISOString()`, i.e. UTC,
+ * so between 00:00 and 02:00 Vienna it named YESTERDAY.
+ *
+ * He hit the symptom before I found the cause: on 2026-10-20 at 04:48 she wrote "Heute (Di 21.10.)" — a date one
+ * day in the future, on a day that was not even a Tuesday — then asked HIM which day it was.
+ *
+ * Yesterday and tomorrow are spelled out as well, because his correction showed the failure was arithmetic: she
+ * took his "morgen, Mittwoch" and counted wrong. A date that has to be derived is a date that gets derived wrong.
+ */
+function dateBlock(): string {
+  const local = (offset: number): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return `${d.toLocaleDateString("de-AT", { weekday: "long" })}, ${iso}`;
+  };
+  return `\nHEUTE ist ${local(0)}. GESTERN war ${local(-1)}. MORGEN ist ${local(1)}. Zeitzone: Europe/Vienna. Wenn er einen Wochentag nennt: rechne ihn NICHT selbst aus, nimm die Angabe hier — und wenn etwas nicht zusammenpasst, frag ihn, statt zu raten.\n`;
+}
+
 export function assistantSystemPrompt(userContext: string): string {
-  return `${SYSTEM_PROMPT}${VOICE_RULES}
+  return `${dateBlock()}${SYSTEM_PROMPT}${VOICE_RULES}
 
 Live context about the user right now:
 ${userContext}`;

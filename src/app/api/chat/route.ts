@@ -97,6 +97,10 @@ export async function POST(req: NextRequest) {
         payload: { userMessageId: userRowId, clientId: client_id ? String(client_id) : null },
         requestedBy: "chat",
         dedupe: false,
+        // 90 seconds: this request has 60 to answer the turn in-line, and the queue's job must not exist as a
+        // second answer to the same question if the stream is still alive (2026-10-20 — he got two replies 11
+        // seconds apart, one of them contradicting the other).
+        notBefore: new Date(Date.now() + 90_000),
       });
       turnJobQueued = !!job;
     } catch (err) {
