@@ -1,4 +1,4 @@
-import { llmClient, LLM_MODEL } from "./llm";
+import { LIGHT_REASONING, llmClient, LLM_MODEL } from "./llm";
 import { createServiceClient } from "./supabase";
 import { curateTopic, getActiveFacts, type MemoryTopic } from "./memory";
 import { listLoops, staleLoops } from "./loops";
@@ -352,6 +352,10 @@ export async function runNightlyReview(opts?: {
 
       const res = await llm().chat.completions.create({
         model: MODEL,
+        // The nightly review is the single most expensive call in the app (14k–17k reasoning tokens, ~3 minutes,
+        // measured 2026-10-25): it reads the whole record to say what is wrong with it. That is judgement over
+        // gathered data, not a puzzle — so it gets the measured "low" setting rather than the chat's default.
+        ...LIGHT_REASONING,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: REVIEW_SYSTEM },

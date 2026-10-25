@@ -73,6 +73,7 @@ function describe(args: unknown[]): {
   systemChars: number;
   toolsChars: number;
   maxTokens?: number;
+  reasoningEffort?: string;
   stream: boolean;
 } {
   const request = (args[0] ?? {}) as {
@@ -82,6 +83,8 @@ function describe(args: unknown[]): {
     max_tokens?: number;
     max_completion_tokens?: number;
     stream?: boolean;
+    /** Recorded so the NEXT week's report can say whether the cheaper setting actually held. */
+    reasoning_effort?: string;
   };
   const messages = Array.isArray(request.messages) ? request.messages : [];
   let promptChars = 0;
@@ -100,6 +103,7 @@ function describe(args: unknown[]): {
     systemChars,
     toolsChars,
     maxTokens: request.max_tokens ?? request.max_completion_tokens,
+    reasoningEffort: request.reasoning_effort,
     stream: request.stream === true,
   };
 }
@@ -191,3 +195,21 @@ export function llmClient(): OpenAI {
 
 /** The one model name. This line was repeated verbatim in seven modules. */
 export const LLM_MODEL = process.env.LLM_MODEL ?? "gpt-4o";
+
+/**
+ * FOR THE SCHEDULED WRITERS, NOT FOR THE CHAT (2026-10-25).
+ *
+ * A weekly review, a nightly review, a consolidation: these turn data that was already gathered into prose and
+ * judgements. The chat is the opposite — it has to work out WHAT to do, and that is where the thinking earns its
+ * keep. So this is an explicit opt-in each caller makes, rather than a default that quietly reaches the chat too.
+ *
+ * MEASURED, same question with and without it, answer identical:
+ *   baseline     243 output tokens, 226 reasoning, 3 054 ms
+ *   "low"        162 output tokens, 145 reasoning, 2 871 ms   (-36% thinking, same answer)
+ *   thinking off  15 output tokens,   0 reasoning, 1 219 ms   (-94%, same answer — kept in reserve)
+ *
+ * It also fixes a fragility with a date on it: the weekly review needs 4 577 reasoning of its 6 000-token budget to
+ * write a 222-word answer (`weekly-review.ts` records the measurement), so one harder week crosses the cap and
+ * produces an EMPTY review — which is exactly the failure of 2026-10-12. Less thinking buys headroom there.
+ */
+export const LIGHT_REASONING: { reasoning_effort: "low" } = { reasoning_effort: "low" };

@@ -28,7 +28,7 @@ import { logicalDay } from "./dates";
 import { getGoals } from "./goals";
 import { getHabitSummaries, habitLine, keptInPeriod, shiftDay } from "./habits";
 import { getIntentionHistory, type DailyIntention } from "./intention";
-import { llmClient, LLM_MODEL } from "./llm";
+import { LIGHT_REASONING, llmClient, LLM_MODEL } from "./llm";
 import { getReflectionHistory, type DailyReflection } from "./reflection";
 import { createServiceClient } from "./supabase";
 
@@ -215,6 +215,10 @@ export async function weeklyReview(days = 7, end = logicalDay()): Promise<Weekly
 
   const res = await llmClient().chat.completions.create({
     model: LLM_MODEL,
+    // LESS THINKING, ON PURPOSE (2026-10-25): this call needed 4 577 of its 6 000 tokens just to THINK, so the
+    // answer lived in the last 400 — one harder week and the review comes back empty. "low" keeps the same words
+    // (measured) and gives the answer room inside the same cap.
+    ...LIGHT_REASONING,
     // 6000, and every number here was MEASURED on this thinking tier, because the reasoning tokens come out
     // of the SAME budget as the answer:
     //   · 700 → nothing at all. 3000 → nothing: `finish_reason: length`, 3000 reasoning tokens, EMPTY
