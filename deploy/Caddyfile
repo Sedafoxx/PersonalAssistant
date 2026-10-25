@@ -1,0 +1,51 @@
+# TLS in front of the coding-agent worker — because the TOKEN IS THE ONLY DOOR.
+#
+# The worker speaks plain HTTP and the app sends `Authorization: Bearer <token>` on every request. Over plain HTTP
+# that token travels in clear text through every network in between, and whoever reads it can run shell commands on
+# the machine (POST /run). So the agent binds to 127.0.0.1 and this Caddy sits in front, gets a real certificate, and
+# is the only thing listening on 443.
+#
+# WHERE THE HOSTNAME COMES FROM, for free and with no registration: sslip.io resolves any name of the form
+# <ip-with-dashes>.sslip.io to that IP, and Let's Encrypt will issue for it because HTTP-01 proves control of the
+# host. Replace 203-0-113-7 with the VM's public IPv4 (dots → dashes). If you own a domain, use it instead and point
+# an A record here — nothing else changes.
+#
+# INSTALL (on the VM, as root):
+#   sudo apt install -y caddy
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo nano /etc/caddy/Caddyfile   # put your IP in it
+#   sudo systemctl reload caddy
+#   curl -sS https://<your-name>.sslip.io/health    # → {"ok":true,...}
+#
+# The firewall must allow 80 (the certificate challenge) and 443. NOT 8787 — that port stays closed to the world.
+
+203-0-113-7.sslip.io {
+	encode zstd gzip
+
+	# A BODY CAP: the endpoints take file content, and 512 KB is the worker's own read limit. Anything larger is a
+	# mistake or an attack, and refusing it here keeps it off the Node process.
+	request_body {
+		max_size 2MB
+	}
+
+	# The health check stays open so an uptime monitor (or you, with curl) can ask without the token.
+	@health path /health
+	handle @health {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	# EVERYTHING ELSE NEEDS THE TOKEN — but the check happens in the worker (constant-time compare), not here:
+	# duplicating it in Caddy would mean two places to keep in step, and the worker's is the one that decides.
+	handle {
+		reverse_proxy 127.0.0.1:8787 {
+			# Long commands: POST /run allows 60 s of work, so the proxy must outwait it.
+			transport http {
+				read_timeout 90s
+			}
+		}
+	}
+
+	log {
+		output file /var/log/caddy/coding-agent.log
+		# The token travels in a header, never in the URL, so the log does not contain it.
+	}
+}

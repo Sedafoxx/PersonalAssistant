@@ -13,7 +13,7 @@
 //   CODING_AGENT_TOKEN (if unset, a random one is generated and printed)
 //
 // Endpoints (POST with JSON body unless noted):
-//   GET  /health
+//   GET  /health                             -> { ok: true }   (the ONLY endpoint without a token)
 //   POST /read      { path }                 -> { path, content }
 //   POST /write     { path, content }        -> { ok, path }
 //   POST /list      { path }                 -> { entries: [{name,type,size}] }
@@ -102,11 +102,20 @@ function runGit(args, cwd) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (!authOk(req)) return sendJson(res, 401, { error: "unauthorized" });
-
-    if (req.method === "GET" && req.url === "/health") {
-      return sendJson(res, 200, { ok: true, root: ROOT });
+    // HEALTH IS OPEN, AND ONLY HEALTH (2026-10-25).
+    //
+    // It used to sit behind the token like everything else, which made it useless for the one job it exists for:
+    // an uptime monitor should not have to hold a credential that can run SHELL COMMANDS on this machine just to
+    // ask "are you there?". (Found while writing docs/HOST_CODING_AGENT.md, whose runbook had promised an open
+    // health check — the documentation was right and the code was not.)
+    //
+    // It answers `{ok:true}` to anyone, and adds the repo root only for a caller that presents the token: the path
+    // is none of a stranger's business, and everything below this line still needs the token.
+    if (req.method === "GET" && (req.url ?? "").split("?")[0] === "/health") {
+      return sendJson(res, 200, authOk(req) ? { ok: true, root: ROOT } : { ok: true });
     }
+
+    if (!authOk(req)) return sendJson(res, 401, { error: "unauthorized" });
 
     if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
 

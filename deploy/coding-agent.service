@@ -1,0 +1,40 @@
+# systemd unit for the coding-agent worker (scripts/coding-agent-server.mjs).
+#
+# WHY A UNIT AND NOT `npm run agent` IN A TMUX: the agent is only useful if it is there when Nova calls it, and a
+# process started by hand dies with the SSH session, does not come back after a reboot, and gives no answer to "is it
+# running?". Restart=always is the difference between "hosted" and "was hosted once" (see docs/HOST_CODING_AGENT.md).
+#
+# INSTALL (on the VM, as root):
+#   sudo cp deploy/coding-agent.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now coding-agent
+#   systemctl status coding-agent --no-pager
+#
+# It binds to 127.0.0.1 on purpose: Caddy (or a tunnel) is what faces the internet, so the agent itself is never
+# reachable without TLS and a hostname.
+
+[Unit]
+Description=Nova coding-agent worker (file + shell + git access for the assistant)
+Documentation=file:/opt/nova/PersonalAssistant/scripts/coding-agent-server.mjs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# An unprivileged user that owns the repo clone: the agent executes shell commands, so it must not be root.
+User=nova
+Group=nova
+WorkingDirectory=/opt/nova/PersonalAssistant
+EnvironmentFile=/etc/nova/coding-agent.env
+ExecStart=/usr/bin/node scripts/coding-agent-server.mjs
+Restart=always
+RestartSec=5
+# The agent writes files and runs git; keep its home and temp on the disk it owns.
+NoNewPrivileges=true
+PrivateTmp=true
+# Journald keeps the log, so `journalctl -u coding-agent -f` is the tail.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
