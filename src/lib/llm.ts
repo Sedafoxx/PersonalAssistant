@@ -47,13 +47,38 @@ interface CompletionUsage {
   completion_tokens?: number;
   reasoning_tokens?: number;
   completion_tokens_details?: { reasoning_tokens?: number };
+  /**
+   * THE CACHE SPLIT (2026-10-25). DeepSeek prices a repeated prefix at a fraction of a fresh one and reports the
+   * split explicitly; OpenAI folds the same idea into `prompt_tokens_details.cached_tokens`. Neither was recorded,
+   * so the ledger could say "9.3M prompt tokens this week" but not "how much of that was already discounted" —
+   * which is the one number that decides whether prompt caching is a lever or a story.
+   */
+  prompt_cache_hit_tokens?: number;
+  prompt_cache_miss_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
 }
 
-/** Read the shapes without importing the SDK's types twice: everything here is best-effort reporting. */
-function describe(args: unknown[]): { model?: string; messages?: number; promptChars: number; maxTokens?: number; stream: boolean } {
+/**
+ * Read the shapes without importing the SDK's types twice: everything here is best-effort reporting.
+ *
+ * THE SPLIT MATTERS (2026-10-25). A tool-loop turn makes several model calls, and every one of them re-sends the
+ * PERSONA (a system message) and the TOOL SCHEMAS — the fixed prefix — on top of the conversation. Measured over
+ * seven days the average call carried 18,484 prompt tokens while the persona alone is ~5,500, so the prefix is
+ * where the bill is. Recording the two character counts separately is what lets that be checked instead of assumed.
+ */
+function describe(args: unknown[]): {
+  model?: string;
+  messages?: number;
+  promptChars: number;
+  systemChars: number;
+  toolsChars: number;
+  maxTokens?: number;
+  stream: boolean;
+} {
   const request = (args[0] ?? {}) as {
     model?: string;
-    messages?: { content?: unknown }[];
+    messages?: { role?: string; content?: unknown }[];
+    tools?: unknown;
     max_tokens?: number;
     max_completion_tokens?: number;
     stream?: boolean;
@@ -65,10 +90,15 @@ function describe(args: unknown[]): { model?: string; messages?: number; promptC
     if (typeof content === "string") promptChars += content.length;
     else if (Array.isArray(content)) promptChars += JSON.stringify(content).length;
   }
+  const head = messages[0];
+  const systemChars = head && head.role === "system" && typeof head.content === "string" ? head.content.length : 0;
+  const toolsChars = Array.isArray(request.tools) ? JSON.stringify(request.tools).length : 0;
   return {
     model: request.model,
     messages: messages.length,
     promptChars,
+    systemChars,
+    toolsChars,
     maxTokens: request.max_tokens ?? request.max_completion_tokens,
     stream: request.stream === true,
   };
@@ -96,6 +126,10 @@ function record(startedAt: number, ok: boolean, args: unknown[], result: unknown
       promptTokens: usage?.prompt_tokens ?? null,
       completionTokens: usage?.completion_tokens ?? null,
       reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens ?? null,
+      // Null means the provider did not report it — not zero. A measured zero is worth knowing too, but the two
+      // must not be confused in the ledger.
+      cachedTokens: usage?.prompt_cache_hit_tokens ?? usage?.prompt_tokens_details?.cached_tokens ?? null,
+      cacheMissTokens: usage?.prompt_cache_miss_tokens ?? null,
       note: info.stream ? "streaming: only the setup is timed" : undefined,
     },
     ok,
