@@ -34,12 +34,32 @@ GET /api/widget/reminders?token=INGEST_TOKEN[&format=text]
         "local": "2026-10-13T15:00", "when": "13.10. 15:00", "scheduled": false }
     ]
   }
+```
 
 POST /api/widget/reminders?token=INGEST_TOKEN
   { "scheduled": ["<id>", "<id>"] }
 → { "ok": true, "acknowledged": 2, "note": "These reminders are now the phone's; the server will not push them." }
-```
 
+**The two buttons: Erledigt / +10 Min** (added 2026-10-25 — his ask: *"weil die Erinnerung sonst immer wieder
+kommt und sich nicht quittieren lässt"*).
+
+POST /api/widget/reminders?token=INGEST_TOKEN
+  { "action": "done",   "id": "<id>" }
+→ { "ok": true, "action": "done", "id": "…", "title": "…", "status": "done", "completed_todo": true }
+
+POST /api/widget/reminders?token=INGEST_TOKEN
+  { "action": "snooze", "id": "<id>", "minutes": 10 }
+→ { "ok": true, "action": "snooze", "id": "…", "at": "2026-10-25T08:53:00.000Z",
+    "local": "2026-10-25T09:53", "when": "heute 09:53", "minutes": 10 }
+
+```
+* **`done`** retires the alarm and clears both receipts, so the reminder vanishes from *every* reader (due,
+  upcoming, next). Two different things become "done", deliberately: a **todo** is finished (`status = "done"`,
+  it leaves the day as well); a **note** only loses its alarm — nobody marks a thought "done".
+* **`snooze`** moves `notification_time` forward (default 10, clamped **1…1440** minutes) and resets both
+  receipts so the phone re-arms. A reminder whose task is already finished answers **404** and stays finished: a
+  stale notification tapped out of habit must not resurrect work.
+* Both are writes and therefore need **`INGEST_TOKEN`** only.
 * **Reading** accepts `WIDGET_TOKEN` **or** `INGEST_TOKEN` — the app already holds the ingest token, and a
   second secret for the same owner reading his own data is a second thing to get wrong.
 * **Acknowledging is a WRITE and needs `INGEST_TOKEN` only**, so a read token that leaks out of a KWGT
@@ -74,6 +94,20 @@ schedule can honestly do here.
 3. **Fire** (`ReminderReceiver`, a `BroadcastReceiver`): build the notification — channel
    `nova_reminders`, `IMPORTANCE_HIGH`, title `Erinnerung`, text = the reminder's title, tap → open the app
    (`PendingIntent.getActivity`, `FLAG_IMMUTABLE`).
+   **Plus the two actions he asked for** (2026-10-25): `addAction(0, "Erledigt", donePI)` and
+   `addAction(0, "+10 Min", snoozePI)`, both `PendingIntent.getBroadcast` into `ReminderActionReceiver` with
+   `EXTRA_ID = id` (and `EXTRA_MINUTES = 10` for the snooze), flags `FLAG_IMMUTABLE or FLAG_UPDATE_CURRENT`.
+   The controls must live on the NOTIFICATION, not only inside the app — "sich nicht quittieren lässt" is the
+   complaint this answers.
+3b. **Handle the tap** (`ReminderActionReceiver`, a `BroadcastReceiver`):
+   1. cancel this reminder's local alarm (`AlarmManager.cancel` with the **same** `requestCode = id.hashCode()`)
+      and `NotificationManagerCompat.cancel(id.hashCode())` — so it cannot buzz again even if the network is down;
+   2. `POST {"action": "done" | "snooze", "id": id}` (add `"minutes": 10` for a snooze) to
+      `/api/widget/reminders?token=…` — this is the only report the server ever gets;
+   3. on a snooze, arm the new alarm from the response's `at` **immediately**; the next sync would also do it, but
+      a phone that is offline for an hour must not lose the snooze;
+   4. if the POST fails, keep the action in a small pending list (Room/DataStore) and replay it on the next
+      `ReminderSyncWorker` run. The local alarm is cancelled regardless: **he must never see one reminder twice**.
 4. **Permissions and settings the user must grant**, each with a plain explanation in the app:
    `POST_NOTIFICATIONS` (Android 13+), `SCHEDULE_EXACT_ALARM` (12+), `RECEIVE_BOOT_COMPLETED`, and the
    battery-optimisation exemption (without it the OEM kills the sync — and ask the user to exempt the app,

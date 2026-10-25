@@ -22,12 +22,14 @@
 import { createServiceClient } from "../src/lib/supabase";
 import {
   cancelReminder,
+  completeReminder,
   dueReminders,
   localToUtc,
   markNotified,
   markScheduled,
   nextReminders,
   setReminder,
+  snoozeReminder,
   speakTime,
   upcomingReminders,
   utcToLocal,
@@ -195,6 +197,72 @@ async function main(): Promise<void> {
       "21. the two receipts exist in the schema",
       /notified_at/.test(migration) && /scheduled_at/.test(migration),
       "0048_reminders.sql"
+    );
+
+    // --- 6. DONE AND SNOOZE — the two buttons he asked for, 2026-10-25 -----
+    //
+    // His words: "weil die Erinnerung sonst immer wieder kommt und sich nicht quittieren lässt." That was true:
+    // dismissing a notification told the server NOTHING, so the row stayed active with a time in the past and the
+    // safety net pushed it again on the next sync. These checks are the property that stops it — a handled
+    // reminder must be invisible to EVERY reader (due, upcoming, next), not merely un-stamped.
+    const db = createServiceClient();
+
+    const todoId = await insertRaw(new Date(Date.now() - 5 * 60_000).toISOString());
+    const done = await completeReminder(todoId);
+    check(
+      "22. DONE finishes the todo and retires the alarm (it cannot buzz again)",
+      done?.completed === true &&
+        done.status === "done" &&
+        !(await isDue(todoId)) &&
+        !(await upcomingReminders()).some((r) => r.id === todoId),
+      `status=${done?.status}, completed=${done?.completed}`
+    );
+    check(
+      "23. DONE is safe to send twice — a double tap is not an error",
+      (await completeReminder(todoId))?.status === "done",
+      "second call still answers done"
+    );
+
+    const noteId = await insertRaw(new Date(Date.now() - 5 * 60_000).toISOString(), { type: "note" });
+    const noteDone = await completeReminder(noteId);
+    check(
+      "24. a NOTE with a time only loses the alarm — a thought is never marked 'done'",
+      noteDone?.completed === false &&
+        noteDone.status === "active" &&
+        !(await isDue(noteId)) &&
+        !(await upcomingReminders()).some((r) => r.id === noteId),
+      `status=${noteDone?.status}, completed=${noteDone?.completed}`
+    );
+
+    // The state a snooze has to survive: both receipts set (the phone took it AND the server pushed it).
+    const snoozeId = await insertRaw(new Date(Date.now() - 60 * 60_000).toISOString());
+    await markScheduled([snoozeId]);
+    await markNotified(snoozeId);
+    const snoozed = await snoozeReminder(snoozeId, 10);
+    const after = (
+      await db.from("items").select("notification_time,notified_at,scheduled_at").eq("id", snoozeId).maybeSingle()
+    ).data as { notification_time: string | null; notified_at: string | null; scheduled_at: string | null } | null;
+    const ahead = snoozed ? Math.round((new Date(snoozed.at).getTime() - Date.now()) / 60_000) : -999;
+    check(
+      "25. SNOOZE moves the time forward and clears BOTH receipts, so the phone re-arms",
+      ahead >= 9 &&
+        ahead <= 11 &&
+        after?.scheduled_at === null &&
+        after?.notified_at === null &&
+        !(await isDue(snoozeId)),
+      `${ahead} min ahead, scheduled_at=${after?.scheduled_at}, notified_at=${after?.notified_at}`
+    );
+    check(
+      "26. and the snoozed reminder is back on the phone's list at its new time",
+      (await upcomingReminders()).some((r) => r.id === snoozeId),
+      snoozed?.when ?? "missing"
+    );
+    check(
+      "27. a snooze is clamped (0 → 1 min, a year → 24 h) and never resurrects a finished task",
+      (await snoozeReminder(snoozeId, 0))?.minutes === 1 &&
+        (await snoozeReminder(snoozeId, 999_999))?.minutes === 1440 &&
+        (await snoozeReminder(todoId, 10)) === null,
+      "finished tasks stay finished"
     );
   } finally {
     const db = createServiceClient();

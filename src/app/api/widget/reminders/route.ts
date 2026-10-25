@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { markScheduled, upcomingReminders, utcToLocal } from "@/lib/reminders";
+import { completeReminder, markScheduled, snoozeReminder, upcomingReminders, utcToLocal } from "@/lib/reminders";
 
 // THE PHONE'S REMINDER CHANNEL.
 //
@@ -21,9 +21,17 @@ import { markScheduled, upcomingReminders, utcToLocal } from "@/lib/reminders";
 //          QUIET about them, because one intention must produce one buzz and a server push minutes after
 //          the phone's alarm is exactly what "unreliable" feels like.
 //
+//   POST /api/widget/reminders?token=…   { "action": "done",   "id": "…" }
+//   POST /api/widget/reminders?token=…   { "action": "snooze", "id": "…", "minutes": 10 }
+//        → the two notification buttons he asked for (2026-10-25: "weil die Erinnerung sonst immer wieder kommt
+//          und sich nicht quittieren lässt"). "done" finishes a todo and retires the alarm; "snooze" moves the
+//          time forward and resets both receipts so the phone re-arms. Without these, dismissing a notification
+//          told the server NOTHING, the row stayed active with a past time, and the safety net re-pushed it.
+//          "minutes" is optional and clamped to 1…1440; the default is 10.
+//
 // TWO KEYS, ONE DOOR (2026-10-06, the same rule the todo widget uses): reading accepts WIDGET_TOKEN or
 // INGEST_TOKEN — the app holds the ingest token and demanding a second secret would be a second thing to
-// paste for the same owner reading his own data. WRITING requires INGGEST_TOKEN only, so a read token that
+// paste for the same owner reading his own data. WRITING requires INGEST_TOKEN only, so a read token that
 // leaks out of a KWGT formula cannot acknowledge reminders it never scheduled.
 function readAuthorised(token: string): boolean {
   const widget = process.env.WIDGET_TOKEN;
@@ -85,11 +93,72 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { scheduled?: unknown } = {};
+  let body: { scheduled?: unknown; action?: unknown; id?: unknown; minutes?: unknown } = {};
   try {
-    body = (await req.json()) as { scheduled?: unknown };
+    body = (await req.json()) as typeof body;
   } catch {
-    return NextResponse.json({ error: "expected a JSON body: { scheduled: [id, …] }" }, { status: 400 });
+    return NextResponse.json(
+      { error: 'expected a JSON body: { scheduled: [id, …] } or { action: "done" | "snooze", id: "…" }' },
+      { status: 400 }
+    );
+  }
+
+  // THE NOTIFICATION BUTTONS (2026-10-25). A tap on "Erledigt" or "+10 Min" arrives here, and it is the only
+  // report the server ever gets that a reminder has been dealt with — the phone's alarm cannot tell it anything.
+  if (typeof body.action === "string") {
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (!id) return NextResponse.json({ error: "the action needs an id" }, { status: 400 });
+
+    try {
+      if (body.action === "done") {
+        const done = await completeReminder(id);
+        if (!done) return NextResponse.json({ error: "no reminder with that id" }, { status: 404 });
+        return NextResponse.json({
+          ok: true,
+          action: "done",
+          id: done.id,
+          title: done.title,
+          status: done.status,
+          completed_todo: done.completed,
+          note: done.completed
+            ? "Als erledigt markiert — die Aufgabe ist fertig und die Erinnerung ist weg."
+            : "Erinnerung quittiert — sie kommt nicht wieder.",
+        });
+      }
+
+      if (body.action === "snooze") {
+        const minutes = typeof body.minutes === "number" ? body.minutes : Number(body.minutes ?? 10);
+        const snoozed = await snoozeReminder(id, Number.isFinite(minutes) ? minutes : 10);
+        if (!snoozed) {
+          // Either the id is unknown or the task was already finished — both mean "do not wake this up again".
+          return NextResponse.json(
+            { error: "no ACTIVE reminder with that id (unknown, or already done)" },
+            { status: 404 }
+          );
+        }
+        return NextResponse.json({
+          ok: true,
+          action: "snooze",
+          id: snoozed.id,
+          title: snoozed.title,
+          at: snoozed.at,
+          local: snoozed.local,
+          when: snoozed.when,
+          minutes: snoozed.minutes,
+          note: `Verschoben auf ${snoozed.when} — die App muss den alten Alarm löschen und den neuen setzen.`,
+        });
+      }
+
+      return NextResponse.json(
+        { error: `unknown action "${body.action}" — expected "done" or "snooze"` },
+        { status: 400 }
+      );
+    } catch (err) {
+      return NextResponse.json(
+        { error: `could not ${body.action} the reminder: ${err instanceof Error ? err.message : String(err)}` },
+        { status: 500 }
+      );
+    }
   }
 
   const ids = Array.isArray(body.scheduled) ? body.scheduled.filter((x): x is string => typeof x === "string") : [];

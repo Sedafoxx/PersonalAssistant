@@ -357,3 +357,115 @@ export async function cancelReminder(id: string): Promise<boolean> {
     .select("id");
   return !!data && data.length > 0;
 }
+
+export interface ActionedReminder {
+  id: string;
+  title: string;
+  /** The item's status AFTER the action ("done" when it was a todo). */
+  status: string;
+  /** True when the underlying item was a todo and is now finished — i.e. it left the day as well. */
+  completed: boolean;
+}
+
+/**
+ * DONE — he handled the reminder, so it must never buzz again (2026-10-25).
+ *
+ * HIS WORDS: "Dimi wünscht sich bei Reminders einen 'Done'- und 'Snooze'-Button, weil die Erinnerung sonst immer
+ * wieder kommt und sich nicht quittieren lässt."
+ *
+ * He was describing a mechanism gap, and this file had it: there was `cancel` (clears the time — the reminder
+ * vanishes as if it never existed) and `remove` (deletes or cancels), but nothing that means "handled". So the
+ * phone's notification had no way to report back, the row stayed `active` with a time in the past, and the
+ * server's safety net — the one built for "the phone was off for a day" — re-pushed it on the next sync. One
+ * intention, one buzz was true of the push logic and false of his experience.
+ *
+ * TWO DIFFERENT THINGS BECOME "DONE", and the difference is deliberate:
+ *   · a TODO → the task itself is finished (`status = "done"`), because "erledigt" means he did the thing;
+ *   · a NOTE or an idea that carried a time → only the ALARM is retired; marking a thought "done" would be
+ *     inventing an outcome he never claimed.
+ * In both cases `notification_time` is cleared and both receipts are reset, which is what makes the row
+ * invisible to `dueReminders`, `upcomingReminders` and `nextReminders` — no second buzz from any path.
+ */
+export async function completeReminder(id: string): Promise<ActionedReminder | null> {
+  const db = createServiceClient();
+  const { data: found } = await db.from("items").select("id,type,title").eq("id", id).maybeSingle();
+  const row = found as { id: string; type: string; title: string } | null;
+  if (!row) return null;
+
+  const completed = row.type === "todo";
+  const { data, error } = await db
+    .from("items")
+    .update({
+      notification_time: null,
+      notified_at: null,
+      scheduled_at: null,
+      ...(completed ? { status: "done" } : {}),
+    })
+    .eq("id", id)
+    .select("id,title,status")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const after = data as { id: string; title: string; status: string };
+  return { id, title: after.title, status: after.status, completed };
+}
+
+export interface SnoozedReminder {
+  id: string;
+  title: string;
+  /** The new UTC instant. */
+  at: string;
+  /** The same instant in Vienna, `YYYY-MM-DDTHH:MM`, so the notification needs no zone maths. */
+  local: string;
+  /** "heute 15:10" — how it is spoken back. */
+  when: string;
+  minutes: number;
+}
+
+/**
+ * SNOOZE — "not now, in N minutes" (2026-10-25).
+ *
+ * The phone's alarm buttons are the only place a snooze can be started, but the TIME has to move on the server:
+ * the app re-reads this window on its next sync, so moving `notification_time` here is what makes the new alarm
+ * appear. Both receipts are reset on purpose — `scheduled_at` because the alarm that was armed is being replaced
+ * (the app must cancel it locally, see NOVA_REMINDERS.md), and `notified_at` because the reminder is due again
+ * in the future and the server may push it if the phone never comes back.
+ *
+ * The window is clamped to 1…1440 minutes: a snooze into the past would fire instantly and a snooze of a year is
+ * a cancellation pretending to be a postpone.
+ */
+export async function snoozeReminder(
+  id: string,
+  minutes = 10,
+  now = new Date()
+): Promise<SnoozedReminder | null> {
+  const db = createServiceClient();
+  // `Number(0) || 10` was the first version and it was wrong: 0 is a legitimate input ("as soon as possible"),
+  // and a falsy check silently turned it into the default. The test caught it — 27 said "0 → 1 min" and got 10.
+  const raw = Number(minutes);
+  const clamped = Math.max(1, Math.min(1440, Math.round(Number.isFinite(raw) ? raw : 10)));
+  const at = new Date(now.getTime() + clamped * 60_000).toISOString();
+
+  const { data, error } = await db
+    .from("items")
+    .update({ notification_time: at, notified_at: null, scheduled_at: null })
+    // Only a live reminder may be postponed: a task he has already finished must not be resurrected by a stale
+    // notification he taps out of habit.
+    .eq("id", id)
+    .eq("status", "active")
+    .select("id,title,notification_time")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const row = data as { id: string; title: string; notification_time: string };
+  return {
+    id,
+    title: row.title,
+    at,
+    local: utcToLocal(at),
+    when: speakTime(at),
+    minutes: clamped,
+  };
+}
