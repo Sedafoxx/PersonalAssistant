@@ -71,7 +71,11 @@ if (passed !== null && total !== null && passed < total) {
   console.error(
     `\nFAIL — the recorded eval has ${total - passed} red case(s): ${reds.join(", ") || "(unnamed)"}\n` +
       `  ${passed}/${total} passed. A red eval does not authorise a deploy, however current it is.\n` +
-      `  Fix the case (or, if the baseline genuinely moved, \`npm run eval:baseline\` with the reason in the commit).`
+      `  Fix the case (or, if the baseline genuinely moved, \`npm run eval:baseline\` with the reason in the commit).\n` +
+      // THE WAY OUT, SPELLED OUT (2026-10-25). \`ship\` runs this guard BEFORE the eval, so a red stamp blocks
+      // the very command that could refresh it — a session reading only "fix the case" looks stuck. The door is
+      // \`npm run eval -- --compare\`, which re-measures and re-stamps without deploying anything.
+      `  To re-measure first (this is the door): npm run eval -- --compare`
   );
   process.exit(1);
 }

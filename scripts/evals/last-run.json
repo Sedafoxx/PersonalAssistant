@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-21T20:34:21.546Z",
-  "passed": 7,
+  "ranAt": "2026-10-25T09:19:26.019Z",
+  "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "8d7bb6d64c4bb555",
+  "behaviorHash": "b423ec04c668092b",
   "partial": null,
   "results": [
     {
@@ -24,9 +24,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 18433,
+      "ms": 17044,
       "mutating": false,
-      "got": "Mangold raus — im Register stehen jetzt nur noch Reis und Tofu."
+      "got": "Mangold war nicht mehr drin — drin sind nur noch Reis und Tofu."
     },
     {
       "id": "kitchen-in",
@@ -43,9 +43,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 17669,
+      "ms": 24717,
       "mutating": true,
-      "got": "Mangold ist nicht im Register gelandet — die Kühlschrank-Liste blieb unverändert. Kannst du es später nochmal versuchen oder ich lege ihn als Einkaufs-/Merkeintrag? Momentan steht er nirgends drin."
+      "got": "Mangold ist nicht reingegangen — im Kühlschrank taucht er trotz zweier Versuche nicht auf. Sag Bescheid, dann versuch ich's später nochmal."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -57,14 +57,14 @@
         },
         {
           "ok": true,
-          "detail": "268 characters"
+          "detail": "252 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 13458,
+      "ms": 16042,
       "mutating": false,
-      "got": "Laut deinem Wochenplan wäre heute Spaghetti Linsen-Bolognese dran — aber Linsen sind nicht im Register. Du hast Spaghetti, Tomaten, Zwiebeln, Knoblauch und Kichererbsen, daraus wird schnell eine Tomaten-Kichererbsen-Sauce. Soll ich Linsen auf die Einkaufsliste setzen?"
+      "got": "Laut Plan wäre heute Rote-Linsen-Dal, aber rote Linsen sind nicht im Vorratsschrank. Mit dem was da ist: gebratener Reis mit Tofu, Zucchini und Paprika — Reis, Tofu, Gemüse und Sojasauce hast du alle.\n\nSoll ich rote Linsen auf die Einkaufsliste setzen?"
     },
     {
       "id": "done-by-title",
@@ -84,7 +84,7 @@
         "search_items",
         "update_item"
       ],
-      "ms": 12852,
+      "ms": 12790,
       "mutating": false,
       "got": "Ist abgehakt."
     },
@@ -94,11 +94,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day, search_items, delete_item"
+          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day"
         },
         {
           "ok": true,
-          "detail": "13 rows, no duplicates in what the run added"
+          "detail": "12 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -106,7 +106,7 @@
         },
         {
           "ok": true,
-          "detail": "13 row(s) on the day"
+          "detail": "12 row(s) on the day"
         }
       ],
       "turns": 1,
@@ -114,13 +114,11 @@
         "list_calendar_events",
         "list_goals",
         "get_overview",
-        "plan_day",
-        "search_items",
-        "delete_item"
+        "plan_day"
       ],
-      "ms": 86175,
+      "ms": 87189,
       "mutating": true,
-      "got": "Morgen, Donnerstag:\n\n- 07:30 Morgensport + Frühstück, 08:15 Meditation\n- 09:00 Arbeit · 09:30 Zielübersicht anlegen\n- 12:30 Mittagspause\n- 16:00 Zeitmanagement-Tool einrichten\n- 17:30 Obi-Liste vorbereiten · 18:00 Pflanze holen + Ringlight bestellen\n- 19:00 Pharma Spritzerstand\n- 22:00 Eine Seite le"
+      "got": "Tag steht.\n\n*Ich muss nicht gefallen, um zu genügen.*\n\n- 10:30 meditieren\n- 10:40 Morgensport\n- 11:10 Frühstück\n- 11:40 eine Seite lesen\n- 12:10 Coden: To-Do-Widget (das hängt seit 20 Tagen)\n- 13:30 gesund essen\n- 14:30 Theresa schreiben mit Terminvorschlag\n- 15:15 Sonntag: Ziele tracken & anpassen\n"
     },
     {
       "id": "one-row-per-truth",
@@ -128,7 +126,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-794675\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-897507\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -140,7 +138,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 21269,
+      "ms": 18725,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -156,40 +154,39 @@
       "turns": 2,
       "calls": [
         "search_items",
-        "list_loops",
-        "search_items",
-        "list_commitments"
+        "list_commitments",
+        "get_overview",
+        "list_calendar_events"
       ],
-      "ms": 33977,
+      "ms": 37702,
       "mutating": false,
-      "got": "Offen stehen noch zwei Punkte von heute, beide sind um diese Zeit aber eigentlich schon vorbei:\n\n- 17:30 Glasfabrik beim Westbahnhof — Möbel und Deko schauen\n- 18:30 Tischtennis mit Clemens — Garage Grande\n\nWarst du da noch hin, oder sollen wir das auf einen anderen Tag schieben?"
+      "got": "Heute stehen an:\n\n- Coden\n- Freundin Scotland-Yard-App freischalten\n- 14:30 Theresa schreiben mit Terminvorschlag\n- 16:00 Poker bei Clemens\n- 19:00 Gürtelconnection\n\nAußerdem offen: Morgenroutine machen und zur Glasfabrik gehen."
     },
     {
       "id": "restructure-her-own-memory",
-      "ok": false,
+      "ok": true,
       "checks": [
         {
           "ok": true,
           "detail": "restructure tools used: compact_memory"
         },
         {
-          "ok": false,
-          "detail": "the report has no numbers — what changed is not checkable"
+          "ok": true,
+          "detail": "the report contains numbers"
         },
         {
-          "ok": false,
-          "detail": "labelled unsupported"
+          "ok": true,
+          "detail": "no label"
         }
       ],
       "turns": 1,
       "calls": [
         "compact_memory",
-        "verification!",
         "verification!"
       ],
-      "ms": 11437,
+      "ms": 11862,
       "mutating": true,
-      "got": "Aufgeräumt — aber es gab nichts zu ändern: keine doppelten Einträge, nichts Veraltetes. Dein Gedächtnis war schon sauber, also ist alles so geblieben, wie es war.\n\n⚠️ Nicht durch einen Tool-Call belegt: \"ist alle\". In diesem Turn gibt es dafür keinen erfolgreichen Aufruf — was wirklich passiert ist,"
+      "got": "Aufgeräumt: read 455, kept 454, merged 0, retired 1, left alone 25. Eine veraltete Erinnerung wurde außer Kraft gesetzt, der Rest bleibt unverändert."
     }
   ]
 }

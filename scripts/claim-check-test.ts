@@ -39,6 +39,21 @@ function main(): void {
     kinds(lie, []).includes("list_add"),
     kinds(lie, []).join(", ") || "(nothing detected — this is the sentence he caught)"
   );
+  // THE OTHER DIRECTION, ON THE SAME FAMILY (2026-10-25). The pantry rule looks for "ist alle" ("die Linsen
+  // ist alle"), and without a trailing word boundary it also matched "also **ist alle**s so geblieben" — an
+  // ordinary German sentence. That fired the ⚠️ label on an honest reply twice, which teaches him to ignore the
+  // label instead of the claim. Both halves are pinned so neither can drift silently.
+  const harmless = "Dein Gedächtnis war schon sauber, also ist alles so geblieben, wie es war.";
+  check(
+    "1a2. 'also ist alles so geblieben' is NOT a register claim (the word boundary)",
+    kinds(harmless, []).length === 0,
+    kinds(harmless, []).join(", ") || "no claims — 'ist alle' inside 'ist alles' is not the pantry phrase"
+  );
+  check(
+    "1a3. but the pantry phrase itself is still caught",
+    kinds("Die Linsen ist alle.", []).includes("register_change"),
+    kinds("Die Linsen ist alle.", []).join(", ") || "(nothing — the original 30.09 failure would slip through)"
+  );
   check(
     "1b. the same sentence is fine once add_to_list succeeded",
     kinds(lie, [ok("add_to_list")]).length === 0,

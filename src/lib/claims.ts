@@ -110,7 +110,11 @@ const CLAIM_RULES: ClaimRule[] = [
   // second net: if a reply describes a register change that nothing did, the repair round runs.
   {
     kind: "register_change",
-    re: /\b((sind|ist)\s+(raus|weg|alle|leer|aufgebraucht)|rausgenommen|rausgeflogen|aus dem (kühlschrank|kuehlschrank|vorratsschrank|tiefkühlfach|tiefkuehlfach)|register (aktualisiert|geändert|geaendert)|im register (steht|stehts))/i,
+    // THE BOUNDARY AFTER THE ADJECTIVE IS LOAD-BEARING (2026-10-25). Without it the pantry phrase "ist alle"
+    // matched inside an ordinary German sentence: she wrote "Dein Gedächtnis war schon sauber, also **ist alle**s
+    // so geblieben" and the honesty layer labelled that reply unsupported — twice, in the eval and in his chat.
+    // A rule that fires on "ist alles" teaches him to distrust the ⚠️ rather than the claim.
+    re: /\b((sind|ist)\s+(raus|weg|alle|leer|aufgebraucht)\b|rausgenommen|rausgeflogen|aus dem (kühlschrank|kuehlschrank|vorratsschrank|tiefkühlfach|tiefkuehlfach)|register (aktualisiert|geändert|geaendert)|im register (steht|stehts))/i,
     satisfiedBy: ["update_register"],
   },
   // 6. Calendar.
