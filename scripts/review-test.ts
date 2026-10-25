@@ -627,19 +627,33 @@ async function testRouteAndCron(): Promise<void> {
         /export\s+const\s+dynamic\s*=\s*"force-dynamic"/.test(route),
       "GET + POST + force-dynamic present"
     );
-    // GET must be READ-ONLY: the cron fires a GET, so a GET that ran the review
-    // would rewrite summarys on every schedule tick (and on every curl).
+    // THE INVARIANT CHANGED ON 2026-09-30 — this test did not (found 2026-10-25).
+    //
+    // It used to say "GET must never contain runNightlyReview", which was true while GET was read-only. That
+    // read-only GET had quietly made the 02:00 cron a NO-OP (it answered with the previous night's review for
+    // ever), so the route was changed on purpose: Vercel marks cron traffic with `x-vercel-cron`, and the GET now
+    // runs the night for the cron and only reads for a browser. This assertion kept failing against correct code,
+    // and because it is not in the cheap tier nobody saw it.
+    //
+    // The property that must hold is narrower and stronger — a browser must not spend an LLM call, so inside GET
+    // the read-only return has to come BEFORE any run, and the run has to be gated on the cron header.
     const getBody = route.slice(
       route.indexOf("export async function GET"),
       route.indexOf("export async function POST")
     );
+    const guardAt = getBody.indexOf("if (!isCron)");
+    const runAt = getBody.indexOf("runNightlyReview(");
     check(
       "structural",
-      "6b. GET is read-only (latestReview only) and POST is the only run path",
+      "6b. GET runs the review ONLY for Vercel's cron; a browser only reads",
       /latestReview\(/.test(getBody) &&
-        !/runNightlyReview\(/.test(getBody) &&
+        /x-vercel-cron/.test(getBody) &&
+        guardAt >= 0 &&
+        (runAt === -1 || guardAt < runAt) &&
         /runNightlyReview\(/.test(route),
-      "GET -> latestReview, POST -> runNightlyReview"
+      runAt === -1
+        ? "GET never runs it (the read-only shape)"
+        : `the read-only return comes first (guard at ${guardAt}, run at ${runAt})`
     );
   } catch (err) {
     check("structural", "6a/6b. /api/review route", false, errText(err));
