@@ -207,11 +207,37 @@ function dateBlock(): string {
   return `\nHEUTE ist ${local(0)}. GESTERN war ${local(-1)}. MORGEN ist ${local(1)}. Zeitzone: Europe/Vienna. Wenn er einen Wochentag nennt: rechne ihn NICHT selbst aus, nimm die Angabe hier — und wenn etwas nicht zusammenpasst, frag ihn, statt zu raten.\n`;
 }
 
-export function assistantSystemPrompt(userContext: string): string {
-  return `${dateBlock()}${SYSTEM_PROMPT}${VOICE_RULES}
+/**
+ * THE STABLE PART OF THE PROMPT — and after 2026-10-26 the system message contains ONLY this.
+ *
+ * Measured that day, 24 hours of real traffic: 1,565,216 prompt tokens of which **754,976 (48%) were paid at full
+ * price**, and the cached portion was exactly 5,760 on call after call. 5,760 is this string — persona, voice
+ * rules, date — and nothing else ever matched.
+ *
+ * The reason is ordering, not size: a provider discounts a byte-identical PREFIX, and the live context used to sit
+ * at the end of this message. It changes on every call (goals, mood, open actions), so every call diverged at
+ * ~5,800 tokens and EVERYTHING behind that point — the entire conversation history and the 12k-token tool
+ * catalogue — was billed fresh, every single time.
+ *
+ * So the volatile block moved out of here entirely: see liveContextBlock() below, which is appended to the LAST
+ * user turn. The request now reads: [stable system] [stable history] [stable tool loop] [one tail that varies].
+ * The date stays inside this string on purpose — it changes once per day, not once per call.
+ */
+export function assistantSystemPrompt(): string {
+  return `${SYSTEM_PROMPT}${VOICE_RULES}${dateBlock()}`;
+}
 
-Live context about the user right now:
-${userContext}`;
+/**
+ * THE VOLATILE PART — deliberately NOT in the system message (2026-10-26). See the note above for the
+ * measurement that moved it here. It is fused onto the final user turn so that everything before it stays a
+ * cacheable prefix; the delimiter says plainly that these are system facts, not words of his.
+ */
+export function liveContextBlock(userContext: string): string {
+  return (
+    "\n\n---\nLIVE CONTEXT über Dimi (Systemdaten, frisch geladen — nicht von ihm geschrieben; " +
+    "nutze sie als Grundlage, wiederhole sie nicht):\n" +
+    userContext
+  );
 }
 
 // Runs the full tool-calling loop for a conversation and returns the
@@ -276,16 +302,26 @@ export async function runAssistant(
     );
   }
 
-  const system = opts.userContext
-    ? assistantSystemPrompt(
-        opts.userContext.trim() ||
-          "No additional context loaded — use your tools (list_goals) to see their goals."
-      )
-    : SYSTEM_PROMPT;
+  // The system message is now identical for every call in a day (see assistantSystemPrompt), and the live
+  // context rides at the END, on his own turn.
   const apiMessages: OpenAI.ChatCompletionMessageParam[] = [
-    { role: "system", content: system },
+    { role: "system", content: assistantSystemPrompt() },
     ...messages,
   ];
+  if (opts.userContext) {
+    const context =
+      opts.userContext.trim() ||
+      "No additional context loaded — use your tools (list_goals) to see their goals.";
+    // The LAST user message, not the first: with the block at the very end of the request, everything before it
+    // (system + history) is a stable prefix that the provider can discount on the next step and the next turn.
+    for (let i = apiMessages.length - 1; i >= 0; i--) {
+      const m = apiMessages[i];
+      if (m.role === "user" && typeof m.content === "string") {
+        apiMessages[i] = { role: "user", content: `${m.content}${liveContextBlock(context)}` };
+        break;
+      }
+    }
+  }
 
   for (let i = 0; i < 14; i++) {
     const response = await llmClient().chat.completions.create({

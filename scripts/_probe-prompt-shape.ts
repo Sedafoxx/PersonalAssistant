@@ -7,7 +7,7 @@
 // Run: node --env-file=.env.local --import tsx scripts/_probe-prompt-shape.ts
 
 import { TOOL_DEFINITIONS } from "../src/lib/claude-tools";
-import { assistantSystemPrompt, SYSTEM_PROMPT } from "../src/lib/chat";
+import { assistantSystemPrompt, liveContextBlock, SYSTEM_PROMPT } from "../src/lib/chat";
 
 const json = JSON.stringify(TOOL_DEFINITIONS);
 const chars = (s: string) => s.length;
@@ -15,7 +15,7 @@ const tok = (n: number) => Math.round(n / 4); // the same 4-chars-per-token rule
 
 console.log(`tools:              ${TOOL_DEFINITIONS.length} definitions, ${chars(json).toLocaleString("de-AT")} chars ≈ ${tok(chars(json)).toLocaleString("de-AT")} tokens`);
 console.log(`persona (const):    ${chars(SYSTEM_PROMPT).toLocaleString("de-AT")} chars ≈ ${tok(chars(SYSTEM_PROMPT)).toLocaleString("de-AT")} tokens`);
-const built = assistantSystemPrompt("PLACEHOLDER-CONTEXT");
+const built = `${assistantSystemPrompt()}${liveContextBlock("PLACEHOLDER-CONTEXT")}`;
 console.log(`built prompt:       ${chars(built).toLocaleString("de-AT")} chars ≈ ${tok(chars(built)).toLocaleString("de-AT")} tokens  (persona + date block + voice + context)`);
 console.log(`\nFIXED PREFIX per call: ${tok(chars(json) + chars(built)).toLocaleString("de-AT")} tokens (tools + built prompt)`);
 

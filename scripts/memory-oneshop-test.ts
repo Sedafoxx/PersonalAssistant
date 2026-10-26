@@ -40,7 +40,7 @@ import {
   type LegacyNote,
 } from "../src/lib/memory-consolidate";
 import { extractMemories } from "../src/lib/coach";
-import { assistantSystemPrompt } from "../src/lib/chat";
+import { assistantSystemPrompt, liveContextBlock } from "../src/lib/chat";
 
 const db = createServiceClient();
 const unique = `memtest-${Date.now()}`;
@@ -251,7 +251,8 @@ async function main(): Promise<void> {
       labelled,
       labelled ? "marked" : "NOT marked — a stale fact would be asserted as current"
     );
-    const legend = assistantSystemPrompt("");
+    // Both halves: the stable system message and the tail that now carries the live context (2026-10-26).
+    const legend = `${assistantSystemPrompt()}${liveContextBlock("")}`;
     check(
       "3b2. and the prompt that reads the block defines [stale] (a marker needs a legend)",
       legend.includes("[stale]") && /\(3d\)|\(5d\)/.test(legend),

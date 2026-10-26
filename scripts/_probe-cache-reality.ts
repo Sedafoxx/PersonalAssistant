@@ -8,12 +8,12 @@
 // Run: node --env-file=.env.local --import tsx scripts/_probe-cache-reality.ts
 
 import { TOOL_DEFINITIONS } from "../src/lib/claude-tools";
-import { assistantSystemPrompt } from "../src/lib/chat";
+import { assistantSystemPrompt, liveContextBlock } from "../src/lib/chat";
 import { llmClient, LLM_MODEL } from "../src/lib/llm";
 
 async function main(): Promise<void> {
   const client = llmClient();
-  const system = assistantSystemPrompt("probe: keine Nutzerdaten");
+  const system = `${assistantSystemPrompt()}${liveContextBlock("probe: keine Nutzerdaten")}`;
 
   console.log(`asking ${LLM_MODEL} with ${TOOL_DEFINITIONS.length} tools and a ${system.length}-char system message…`);
   const started = Date.now();

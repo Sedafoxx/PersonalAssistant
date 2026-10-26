@@ -17,7 +17,7 @@
 //
 // It is also a SIZE guard: the prompt is re-sent with every turn, so growth is a real cost.
 
-import { assistantSystemPrompt, SYSTEM_PROMPT } from "../src/lib/chat";
+import { assistantSystemPrompt, liveContextBlock, SYSTEM_PROMPT } from "../src/lib/chat";
 import { TOOL_DEFINITIONS } from "../src/lib/claude-tools";
 
 let passed = 0;
@@ -188,7 +188,9 @@ function main(): void {
     "6a. the persona carries NO frozen date — it is built per request",
     !/Today's date is/.test(SYSTEM_PROMPT) && !/HEUTE ist/.test(SYSTEM_PROMPT)
   );
-  const built = assistantSystemPrompt("context");
+  // The live context is no longer part of the system message (2026-10-26): it is appended to the final user turn so
+  // the prefix stays cacheable. A test of "what the model actually reads" must therefore concatenate both.
+  const built = `${assistantSystemPrompt()}${liveContextBlock("context")}`;
   check(
     "6b. a built prompt states today, yesterday AND tomorrow (his correction was arithmetic)",
     built.includes("HEUTE ist") &&
