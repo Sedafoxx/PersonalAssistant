@@ -48,6 +48,30 @@ function check(name: string, ok: boolean, detail = ""): void {
   }
 }
 
+/** A check that could not be run in THIS environment. Never a PASS: a green tick that tested nothing is worse than
+ *  an honest gap, which is the whole lesson of review-test 6b (2026-10-25). */
+function note(name: string, why: string): void {
+  console.log(`NOTE  ${name}  (${why})`);
+}
+
+/** Jobs waiting that this test did not create — his app, running beside us.
+ *
+ *  WHY THIS EXISTS (2026-10-26): `runOneJob` claims the OLDEST pending job of ANY kind, then the fake registry
+ *  below either runs it with a stub or fails it as "unknown job kind". Against the live queue that means the suite
+ *  could claim one of HIS queued turns and kill it — a test damaging the thing it protects. And it made the gate
+ *  random: it blocked a deploy with `jobs-test` while the file passed 15/15 on its own a minute later, purely
+ *  because his app had queued something in between.
+ */
+async function foreignPending(): Promise<number> {
+  const db = createServiceClient();
+  const { count } = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .in("status", ["queued", "running"])
+    .not("kind", "in", `(${KIND},no_such_kind)`);
+  return count ?? 0;
+}
+
 async function cleanup(): Promise<number> {
   const db = createServiceClient();
   const { data } = await db.from("jobs").delete().eq("kind", KIND).select("id");
@@ -157,35 +181,60 @@ async function main(): Promise<void> {
     const unknown = await enqueueJob({ kind: KIND, payload: { n: 4 }, requestedBy: "test" });
     await db.from("jobs").update({ kind: "no_such_kind" }).eq("id", unknown.job!.id);
 
+    // Measured ONCE, before the first poke: from here on everything queued is this test's own, so one reading is
+    // enough for checks 9, 10 and 11.
+    const foreign = await foreignPending();
+
     // The REAL registry is used here on purpose: this is the check that a typo cannot sit in the queue.
-    const outcome = await runOneJob({ [KIND]: async () => "unused" });
+    const outcome = foreign > 0 ? null : await runOneJob({ [KIND]: async () => "unused" });
     const { data: unknownRow } = await db
       .from("jobs")
       .select("status,error")
       .eq("id", unknown.job!.id)
       .maybeSingle();
-    check(
-      "9. an unknown kind fails immediately with the kind named (no silent waiting)",
-      outcome.status === "failed" &&
-        /unknown job kind/.test((unknownRow as { error?: string } | null)?.error ?? ""),
-      (unknownRow as { error?: string } | null)?.error ?? JSON.stringify(outcome)
-    );
+    if (outcome) {
+      check(
+        "9. an unknown kind fails immediately with the kind named (no silent waiting)",
+        outcome.status === "failed" &&
+          /unknown job kind/.test((unknownRow as { error?: string } | null)?.error ?? ""),
+        (unknownRow as { error?: string } | null)?.error ?? JSON.stringify(outcome)
+      );
+    } else {
+      note(
+        "9. an unknown kind fails loudly — NOT EXERCISED",
+        `${foreign} foreign job(s) pending; a poke would have claimed one of HIS jobs and failed it`
+      );
+    }
 
     // --- 7. the runner path, with a fake executor --------------------------
     const runnable = await enqueueJob({ kind: KIND, payload: { n: 5 }, requestedBy: "test" });
-    const ran = await runOneJob({ [KIND]: async (job) => `fertig:${(job.payload as { n?: number }).n}` });
-    check(
-      "10. runOneJob claims, runs the executor, and completes the job",
-      ran.status === "done" && ran.ran === runnable.job?.id && ran.result === "fertig:5",
-      JSON.stringify({ status: ran.status, result: ran.result })
-    );
+    const ran =
+      foreign > 0
+        ? null
+        : await runOneJob({ [KIND]: async (job) => `fertig:${(job.payload as { n?: number }).n}` });
+    if (ran) {
+      check(
+        "10. runOneJob claims, runs the executor, and completes the job",
+        ran.status === "done" && ran.ran === runnable.job?.id && ran.result === "fertig:5",
+        JSON.stringify({ status: ran.status, result: ran.result })
+      );
+    } else {
+      note(
+        "10. runOneJob claims and completes — NOT EXERCISED",
+        `a poke would have claimed one of HIS ${foreign} pending job(s)`
+      );
+    }
 
-    const idle = await runOneJob({ [KIND]: async () => "never" });
-    check(
-      "11. and an empty queue is IDLE, not an error (most pokes find nothing)",
-      idle.status === "idle" && idle.ran === null,
-      idle.status
-    );
+    const idle = foreign > 0 ? null : await runOneJob({ [KIND]: async () => "never" });
+    if (idle) {
+      check(
+        "11. and an empty queue is IDLE, not an error (most pokes find nothing)",
+        idle.status === "idle" && idle.ran === null,
+        idle.status
+      );
+    } else {
+      note("11. an empty queue is IDLE — NOT EXERCISED", "the live queue was not empty (see above)");
+    }
 
     // --- 8. the health line and the pending count --------------------------
     await enqueueJob({ kind: KIND, payload: { n: 6 }, requestedBy: "test" });
