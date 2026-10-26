@@ -84,6 +84,16 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   const [loading, setLoading] = useState(false);
   const [attachedFile, setAttachedFile] = useState<{ name: string; text: string } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  // TYPING WHILE SHE IS STILL WORKING (2026-10-26). His words: "when NOVA replied and is still working, i cannot
+  // type into the message box field. like it is locked. but NOVA can work in the background and queue the
+  // messages, right?"
+  //
+  // Right — and the queue lives HERE, not on the server. A second POST while a turn is streaming would be two
+  // turns reading the same history at once, which is precisely how he once got two contradictory replies 11
+  // seconds apart (2026-10-20). So the box never locks: Enter during a turn parks the message, and it goes out
+  // the moment the current turn is finished, one after another.
+  const [queued, setQueued] = useState<string[]>([]);
+  const drainingRef = useRef(false);
   // The status the server streams while the turn runs ("Nova arbeitet…"). A STATE, not a message: it is
   // shown under the composer and disappears the moment the real answer starts arriving.
   const [workStatus, setWorkStatus] = useState<string | null>(null);
@@ -318,6 +328,20 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // The scroll above fires on NEW MESSAGES, and typing adds none — so while he wrote a long message
   // the composer grew, the message list was squeezed by that much, and his own last line slid out of
   // view with nothing re-anchoring it. That is the whole bug: not a missing scroll, an un-repeated one.
+  // THE COMPOSER SHRINKS AGAIN (2026-10-26), his second ask: "when i send a message, the message box needs to
+  // resize as soon as the field becomes empty".
+  //
+  // The growth used to live in onInput, which only fires on a HUMAN keystroke — so every programmatic
+  // setInput("") (the message just sent, a cleared voice transcript, the prefilled opener) left the box sitting
+  // at its last height, empty and tall. Driving it from the VALUE instead of the event gives both directions one
+  // source of truth, and it runs before the measurement effect below so that one sees the settled height.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [input]);
+
   const composerHeight = useRef(0);
   useEffect(() => {
     const el = inputRef.current;
@@ -338,10 +362,39 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
 
   function send() {
     const text = input.trim();
-    if ((!text && !attachedFile) || loading) return;
+    if (!text && !attachedFile) return;
+
+    // SHE IS BUSY: park it instead of swallowing it. The old `|| loading` guard is why the box felt locked —
+    // the message was simply dropped, so the only way to say anything was to wait. Text queues; a file cannot
+    // (it is content for ONE message and the attach button is disabled mid-turn anyway), so with a file and no
+    // text there is nothing sensible to hold.
+    if (loading) {
+      if (!text) return;
+      setQueued((q) => [...q, text]);
+      setInput("");
+      return;
+    }
+
     setInput("");
     sendText(text);
   }
+
+  // DRAIN THE QUEUE — one turn at a time, never two at once.
+  //
+  // `loading` going false is the trigger, and the ref keeps a re-render (or React's double-invoked effects in
+  // development) from sending the same parked message twice.
+  useEffect(() => {
+    if (loading || drainingRef.current) return;
+    const next = queued[0];
+    if (!next) return;
+    drainingRef.current = true;
+    setQueued((q) => q.slice(1));
+    void sendText(next).finally(() => {
+      drainingRef.current = false;
+    });
+    // sendText is re-created every render; depending on it would re-run this effect on each one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queued, loading]);
 
   // Reads a file into text: plain-text types client-side, everything else
   // (PDF/DOCX/…) via the server parser at /api/upload.
@@ -727,6 +780,30 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           <div className="mb-2 text-xs text-dg-red-hi">{fileError}</div>
         )}
 
+        {/* WHAT IS PARKED, SO IT IS NOT SENT BY SURPRISE (2026-10-26). A queued message is invisible once the
+            box clears, so it is listed here with its own ✕ — you can always take one back before it goes. */}
+        {queued.length > 0 && (
+          <div className="mb-2 space-y-1">
+            {queued.map((q, i) => (
+              <div
+                key={`${i}-${q.slice(0, 16)}`}
+                className="flex items-start gap-2 text-xs bg-dg-panel-hi/60 px-2 py-1.5 border-l-2 border-dg-cyan/50"
+              >
+                <span className="flex-shrink-0 text-dg-cyan">⏳ {i + 1}</span>
+                <span className="flex-1 break-words text-gray-300">{q}</span>
+                <button
+                  onClick={() => setQueued((prev) => prev.filter((_, idx) => idx !== i))}
+                  className="flex-shrink-0 text-dg-bevel hover:text-dg-red-hi"
+                  aria-label="Remove queued message"
+                  title="Do not send this one"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="flex gap-2 items-end dg-panel px-4 py-3 focus-within:border-dg-cyan transition-colors">
           <input
             ref={fileInputRef}
@@ -759,6 +836,8 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                 ? "Listening… tap mic to stop"
                 : transcribing
                 ? "Transcribing…"
+                : loading
+                ? "She is still working — type ahead, Enter queues it"
                 : "Message your assistant…"
             }
             rows={1}
@@ -766,12 +845,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             // viewport lets it actually expand on a real screen while the message list keeps a floor.
             className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 resize-none outline-none max-h-[45vh] overflow-y-auto leading-relaxed"
             style={{ height: "auto" }}
-            onInput={(e) => {
-              const t = e.currentTarget;
-              t.style.height = "auto";
-              t.style.height = `${t.scrollHeight}px`;
-            }}
-            disabled={loading}
+            // NO disabled={loading} ANY MORE (2026-10-26): locking the box made the app feel dead for the 30–45
+            // seconds a turn takes, and it could not be typed into at all. The height is set by the effect on
+            // `input`, so there is no onInput handler here to fall out of step with it.
           />
           <button
             onClick={toggleRecording}
@@ -794,7 +870,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           </button>
           <button
             onClick={send}
-            disabled={loading || (!input.trim() && !attachedFile)}
+            // Sending is no longer blocked by a running turn — that is what the queue is for. Only an empty
+            // composer has nothing to send.
+            disabled={!input.trim() && !attachedFile}
             className="flex-shrink-0 w-8 h-8 bg-dg-green hover:bg-dg-lime disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -810,9 +888,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           {(voiceError ?? fileError) ??
             (loading && workStatus
               ? workStatus
-              : jobWatch
-                ? "Nova arbeitet im Hintergrund — die Antwort erscheint hier, sobald sie fertig ist"
-                : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
+              : queued.length > 0
+                ? `${queued.length} message${queued.length > 1 ? "s" : ""} queued — sent as soon as she is free`
+                : jobWatch
+                  ? "Nova arbeitet im Hintergrund — die Antwort erscheint hier, sobald sie fertig ist"
+                  : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
         </p>
       </div>
     </div>

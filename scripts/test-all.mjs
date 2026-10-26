@@ -48,6 +48,7 @@ const TESTS = [
   { file: "job-not-before-test.ts", tier: "cheap", what: "a job may not be claimed before its not_before: the chat turn's own retry waits 90s so the stream cannot be answered twice (2026-10-20, two contradictory replies 11s apart)" },
   { file: "week-test.ts", tier: "cheap", what: "the week view's contract: four kinds in one list on the right day and time, a reminder never doubling as a todo, and a kind switch that leaves one block" },
   { file: "chat-timing-test.ts", tier: "cheap", what: "a turn's duration survives into the transcript: the user row is when he asked, the reply row when it answered, and the order stays strict" },
+  { file: "composer-test.ts", tier: "cheap", what: "the composer is never locked and he can type ahead: a message sent mid-turn is queued and drained one turn at a time, and the box shrinks the moment it is empty (his report, 2026-10-26)" },
   { file: "chat-turn-job-test.ts", tier: "llm", what: "the queue finishes a turn the route could not: his message is answered by a chat_turn job, in the conversation, after the question — and a job without its message fails instead of guessing" },
   { file: "register-identity-test.ts", tier: "cheap", what: "one register, one identity: Kühlschrank and kuehlschrank are the same name" },
   { file: "goal-kind-test.ts", tier: "cheap", what: "one goal, both natures: 'both' keeps a streak AND owns its number through a tree" },
