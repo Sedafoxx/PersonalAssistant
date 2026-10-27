@@ -120,6 +120,31 @@ check(
   "the measuring effect sees the settled height"
 );
 
+console.log("\n-- 3. a picture can get IN --");
+
+const cameraInput = /capture="environment"/.test(src);
+const cameraWired = /cameraInputRef\.current\?\.click\(\)/.test(src);
+check(
+  "behavioural",
+  "3a. there is a camera input that opens the rear camera, and a button that opens it",
+  cameraInput && cameraWired,
+  `capture="environment": ${cameraInput}, opened by a button: ${cameraWired}`
+);
+
+check(
+  "behavioural",
+  "3b. and the file picker OFFERS pictures instead of a bare file browser",
+  /accept="application\/pdf[^"]*image\/\*"/.test(src),
+  "accept lists documents and image/*"
+);
+
+check(
+  "behavioural",
+  "3c. a photo is introduced as something already read, not as a file",
+  /Picture: \$\{attach\.name\} — already read by the vision model/.test(src),
+  "the message header names the vision model"
+);
+
 console.log(
   failures.length === 0
     ? `\n${passed} passed, 0 failed`

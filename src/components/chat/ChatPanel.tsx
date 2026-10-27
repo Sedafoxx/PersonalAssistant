@@ -36,6 +36,12 @@ const WELCOME: Message = {
 
 const TEXT_EXTS = /\.(txt|md|csv|json|ts|tsx|js|jsx|py|sql|html|css|log|ini|yml|yaml|xml)$/i;
 const MAX_ATTACH_CHARS = 50000;
+// A PICTURE IS READ, NOT LOADED (2026-10-27). His request: "der Assistent soll Bilder erkennen können (Fotos von
+// Postern, Kassenbons, Screenshots)". The reading already existed — lib/images.ts sends the bytes to a vision model
+// and returns TEXT, and /api/upload has routed images there since 2026-10-10 — so what was missing was a way to get
+// a picture IN. The chat on his phone is this web app (the APK is widgets and reminders, no chat screen), and its
+// file input offered a file browser, no camera. Hence the button below.
+const IMAGE_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
 
 // One identity, and it has a name: Nova. The assistant and the coach were never
 // two people — the UI implied it for a while, and the header said so out loud
@@ -103,6 +109,8 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** The rear camera, separately — `capture` on one input would apply to every upload. */
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [multiSel, setMultiSel] = useState<Record<number, string[]>>({});
   // null means "the next message starts a new conversation": the id is assigned by the
   // SERVER and comes back in a response header. The client never mints identity.
@@ -483,7 +491,12 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     // Fold the file content into the user message as context for the model.
     let message = raw.trim();
     if (attach) {
-      const fileBlock = `[Attached file: ${attach.name}]\n\`\`\`\n${attach.text}\n\`\`\`\n\n`;
+      // By the time a photo reaches here it is already WORDS (lib/images.ts described it), so it is introduced as
+      // what it is — a description made by the vision model — instead of as a file whose contents happen to be text.
+      const header = IMAGE_RE.test(attach.name)
+        ? `[Picture: ${attach.name} — already read by the vision model; this is what it saw]`
+        : `[Attached file: ${attach.name}]`;
+      const fileBlock = `${header}\n\`\`\`\n${attach.text}\n\`\`\`\n\n`;
       message = message
         ? `${fileBlock}${message}`
         : `${fileBlock}Please read the attached file and help me with it.`;
@@ -765,7 +778,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           <div className="mb-2 flex items-center gap-2 bg-dg-green/10 border border-dg-cyan/30 px-3 py-1.5 text-xs text-indigo-200">
             <span>📎 {attachedFile.name}</span>
             <span className="text-dg-cyan/70">
-              ({Math.round(attachedFile.text.length / 1024)} KB loaded)
+              {IMAGE_RE.test(attachedFile.name)
+                ? `(read by vision · ${attachedFile.text.length} characters)`
+                : `(${Math.round(attachedFile.text.length / 1024)} KB loaded)`}
             </span>
             <button
               onClick={() => setAttachedFile(null)}
@@ -809,6 +824,22 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             ref={fileInputRef}
             type="file"
             className="hidden"
+            // Without `accept` a phone shows a generic file browser and no Photos entry at all.
+            accept="application/pdf,.docx,.txt,.md,.csv,.json,image/*"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleFile(f);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            className="hidden"
+            accept="image/*"
+            // The rear camera, opened directly: a poster on a wall and a receipt on a table are the two cases, and
+            // both start with "point the phone at it".
+            capture="environment"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) handleFile(f);
@@ -816,10 +847,22 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             }}
           />
           <button
+            onClick={() => cameraInputRef.current?.click()}
+            disabled={loading}
+            aria-label="Take a photo"
+            title="Photo — poster, receipt, screenshot: she reads it"
+            className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-dg-panel-hi hover:bg-dg-panel-hi disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+          </button>
+          <button
             onClick={() => fileInputRef.current?.click()}
             disabled={loading}
             aria-label="Attach file"
-            title="Attach a file (txt, pdf, docx, csv, code…)"
+            title="Attach a file or a picture (txt, pdf, docx, csv, code, photo…)"
             className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-dg-panel-hi hover:bg-dg-panel-hi disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
