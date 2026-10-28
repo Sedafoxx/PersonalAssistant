@@ -145,6 +145,29 @@ check(
   "the message header names the vision model"
 );
 
+console.log("\n-- 4. the wait is visible, and it heals itself --");
+
+check(
+  "behavioural",
+  "4a. a thread that ends on HIS message starts watching the queue on load",
+  /restored\[restored\.length - 1\]\.role === "user"\) setJobWatch\(true\)/.test(src),
+  "reload → the answer arrives on its own instead of after a manual refresh"
+);
+
+check(
+  "behavioural",
+  "4b. the working bubble also shows while the QUEUE finishes a turn",
+  /jobWatch && messages\[messages\.length - 1\]\?\.role === "user"/.test(src),
+  "not only while a stream is live"
+);
+
+check(
+  "behavioural",
+  "4c. and it counts the seconds, so silence is distinguishable from a frozen page",
+  /busySeconds/.test(src) && /setInterval\(\(\) => setBusySeconds/.test(src),
+  "a 1 s ticker behind 'Nova arbeitet… N s'"
+);
+
 console.log(
   failures.length === 0
     ? `\n${passed} passed, 0 failed`

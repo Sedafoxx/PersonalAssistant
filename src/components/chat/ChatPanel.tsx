@@ -106,6 +106,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // True while something of his is still owed in the background — the panel pokes the queue and keeps the
   // status line honest until the answer lands (see the effect below).
   const [jobWatch, setJobWatch] = useState(false);
+  // HOW LONG HAS SHE BEEN WORKING (2026-10-28). His report: "ich schicke eine Antwort ab, dann kommt irgendwie kein
+  // feedback und dann schick ich nochmal was ein und 5 min später refreshe ich und ich hab anscheinend eine antwort
+  // gekriegt dazwischen". Nothing was lost — the silence was the problem, and a spinner with no number on it is
+  // indistinguishable from a frozen page.
+  const [busySeconds, setBusySeconds] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -249,6 +254,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           // stored turn, and absent for one he sends from this screen (which inherits the previous turn's day).
           .map((r) => ({ role: r.role as "user" | "assistant", content: r.content, at: r.created_at }));
         setMessages(restored.length > 0 ? restored : [WELCOME]);
+        // A THREAD THAT ENDS ON HIS OWN MESSAGE IS NOT FINISHED (2026-10-28) — it is a turn that is still owed an
+        // answer, usually because the 60-second ceiling killed the stream and the queue is finishing it. Watching
+        // the queue here is what makes the answer appear on its own after a reload, instead of him discovering it
+        // five minutes later by refreshing: exactly what he described.
+        if (restored.length > 0 && restored[restored.length - 1].role === "user") setJobWatch(true);
         // The NEWEST turn says which day this thread last belonged to, and that is what decides the brief.
         // Fire-and-forget: the chat renders immediately either way, and a failure simply shows no bubble.
         if (opts.allowBrief) maybeBrief(rows[rows.length - 1]?.created_at ?? null);
@@ -403,6 +413,19 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     // sendText is re-created every render; depending on it would re-run this effect on each one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queued, loading]);
+
+  // THE CLOCK BEHIND "Nova arbeitet… 34 s" (2026-10-28). It runs while a turn streams AND while an unanswered
+  // message is being finished in the background, because the second state is the one that used to look like a
+  // frozen page.
+  useEffect(() => {
+    if (!loading && !jobWatch) {
+      setBusySeconds(0);
+      return;
+    }
+    setBusySeconds(0);
+    const id = setInterval(() => setBusySeconds((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [loading, jobWatch]);
 
   // Reads a file into text: plain-text types client-side, everything else
   // (PDF/DOCX/…) via the server parser at /api/upload.
@@ -754,17 +777,29 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             )}
           </div>
         ))}
-        {loading && messages[messages.length - 1]?.content === "" && (
+        {/* THE WAIT, MADE VISIBLE AND COUNTED (2026-10-28).
+            It shows while a turn streams AND while a thread has an unanswered message and the queue is finishing it
+            (a reload lands in that state). The second state is the one he was missing: nothing on screen, then an
+            answer appearing from nowhere after a manual refresh. */}
+        {(loading || (jobWatch && messages[messages.length - 1]?.role === "user")) && (
           <div className="flex justify-start mb-3">
             <div className="w-7 h-7 bg-dg-green flex items-center justify-center text-xs font-bold mr-2 flex-shrink-0 mt-1">
               AI
             </div>
             <div className="bg-dg-panel border border-dg-ink px-4 py-3">
-              <div className="flex gap-1">
-                <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:0ms]" />
-                <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:150ms]" />
-                <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:300ms]" />
+              <div className="flex items-center gap-2">
+                <div className="flex gap-1">
+                  <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:0ms]" />
+                  <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:150ms]" />
+                  <span className="w-1.5 h-1.5 bg-gray-500 animate-bounce [animation-delay:300ms]" />
+                </div>
+                <span className="text-xs text-dg-bevel">{busySeconds}s</span>
               </div>
+              <p className="mt-1.5 text-xs text-dg-bevel">
+                {jobWatch && !loading
+                  ? "die Verbindung gibt nach 60 s auf — sie rechnet im Hintergrund weiter und die Antwort erscheint hier von selbst"
+                  : "sie liest deinen Tag und arbeitet an der Antwort"}
+              </p>
             </div>
           </div>
         )}
@@ -934,7 +969,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
               : queued.length > 0
                 ? `${queued.length} message${queued.length > 1 ? "s" : ""} queued — sent as soon as she is free`
                 : jobWatch
-                  ? "Nova arbeitet im Hintergrund — die Antwort erscheint hier, sobald sie fertig ist"
+                  ? `Nova arbeitet im Hintergrund (${busySeconds}s) — die Antwort erscheint hier von selbst, du musst nicht neu laden`
                   : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
         </p>
       </div>
