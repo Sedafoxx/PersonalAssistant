@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   OPTION_KINDS,
   optionTimeLabel,
@@ -125,7 +125,11 @@ export function CalendarPanel() {
   const from = iso(days[0]);
   const to = iso(days[41]);
 
+  // ONLY THE NEWEST RANGE MAY PAINT (2026-11-02). Same class as the week view: moving the month twice quickly
+  // starts two requests, and whichever RESOLVES last wins — so the older range can land on top of the newer one.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -133,13 +137,14 @@ export function CalendarPanel() {
         fetch(`/api/calendar?from=${from}&to=${to}`).then((r) => r.json()),
         fetch(`/api/options?from=${from}&to=${to}`).then((r) => r.json()),
       ]);
+      if (seq !== loadSeq.current) return; // a newer month was asked for — this answer is history
       setEvents((cal?.events ?? []) as CalEvent[]);
       setConnected(cal?.connected !== false);
       setOptions((opts?.options ?? []) as EventOption[]);
     } catch (err) {
-      setError((err as Error).message);
+      if (seq === loadSeq.current) setError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [from, to]);
 

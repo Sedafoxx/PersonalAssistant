@@ -189,22 +189,32 @@ export function WeekView({
     return `${d.getFullYear()}-${m}-${day}`;
   }, []);
 
+  // A LATE ANSWER MUST NOT WIN (2026-11-02). His report: "i hit the next week button and it jumps back and forth".
+  // Two requests are enough to cause it: the one for the week he asked for a moment ago, and the one for the week
+  // he is looking at now — whichever RESOLVES last paints the grid, so a slow first answer paints the old week
+  // over the new one. Worse, this load() also WRITES `monday` from its own answer, so a stale response moves the
+  // calendar back and then the next response moves it forward again: exactly the back-and-forth he saw.
+  //
+  // The sequence number makes the newest request the only one allowed to write anything.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/week${monday ? `?monday=${monday}` : ""}`);
       const data = (await res.json()) as WeekWindow & { days?: string[]; monday?: string; error?: string };
       if (data.error) throw new Error(data.error);
+      if (seq !== loadSeq.current) return; // a newer week was asked for — this answer is history
       setWeek(data);
       setDays(data.days ?? []);
       // The server owns "which Monday", so the first load learns it from the answer (the client never
       // recomputes week arithmetic in a second place).
       if (data.monday) setMonday(data.monday);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (seq === loadSeq.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [monday]);
 
@@ -224,10 +234,14 @@ export function WeekView({
   const thisWeek = days.includes(today);
 
   function moveWeek(delta: number) {
-    const anchor = monday || today;
-    const d = new Date(`${anchor}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + delta * 7);
-    setMonday(d.toISOString().slice(0, 10));
+    // FUNCTIONAL, so two quick taps ADD UP instead of both computing from the same rendered value (which loses
+    // one of them and makes the second tap look ignored). A button on a phone can fire twice for one touch.
+    setMonday((prev) => {
+      const anchor = prev || today;
+      const d = new Date(`${anchor}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + delta * 7);
+      return d.toISOString().slice(0, 10);
+    });
   }
 
   function openNew(day: string, startMinutes: number) {
