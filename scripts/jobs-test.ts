@@ -83,6 +83,23 @@ async function main(): Promise<void> {
   const db = createServiceClient();
   await cleanup();
 
+  // THE SUITE NEEDS A QUIET QUEUE (2026-11-02).
+  //
+  // `claimJob()` takes the OLDEST pending job of ANY kind — that is the production behaviour and it is correct.
+  // Beside his live app it means this suite can grab one of HIS turns, mark it running, and then assert against
+  // its own job and fail. Two deploys today died on exactly that, from code that had not changed, and the more
+  // serious half is that a test was damaging the thing it protects. So: if the queue is not ours, say so and stop.
+  // This is a NOTE, never a PASS — a green tick that tested nothing is the review-test-6b mistake.
+  const busy = await foreignPending();
+  if (busy > 0) {
+    note(
+      "the queue suite — NOT RUN",
+      `${busy} of his job(s) were waiting; claimJob() takes the oldest of any kind, so a check would have taken one`
+    );
+    console.log("\n0 passed, 0 failed (queue was busy — re-run when it is quiet)");
+    return;
+  }
+
   try {
     // --- 1. one intention, one job ------------------------------------------
     const first = await enqueueJob({
