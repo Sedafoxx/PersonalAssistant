@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Item } from "@/lib/db";
+import type { GoalOverview } from "@/lib/goal-overview";
 import { ItemDetail } from "@/components/sidebar/ItemDetail";
 import { AffirmationBlock } from "@/components/today/AffirmationBlock";
 import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
@@ -90,6 +91,11 @@ export function TodayPanel({
   const [exiting, setExiting] = useState<string[]>([]);
   const [detail, setDetail] = useState<Item | null>(null);
   const [milestones, setMilestones] = useState<Record<string, string>>({});
+  // THE HORIZONS (2026-11-09). His ask: "Today-Tab soll beim Runterscrollen die Ziele featuren … Tagesziele
+  // oben, Wochen- und Monatsziele mit Fortschritt beim Weiterscrollen — aber die Tagesansicht darf nicht
+  // zugemüllt werden." So the goals live BELOW the day's list and below the backlog, quiet and one line each,
+  // and the numbers come from the server (/api/goals/overview) because a streak is derived arithmetic.
+  const [goals, setGoals] = useState<GoalOverview | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const date = useMemo(localDay, []);
@@ -107,6 +113,16 @@ export function TodayPanel({
       setMilestones(map);
     } catch {
       // ignore — the chips degrade gracefully
+    }
+  }, []);
+
+  const fetchGoals = useCallback(async () => {
+    try {
+      const res = await fetch("/api/goals/overview");
+      if (!res.ok) return;
+      setGoals((await res.json()) as GoalOverview);
+    } catch {
+      // A goals strip must never take the Today tab down with it: no strip is a fine outcome.
     }
   }, []);
 
@@ -133,7 +149,8 @@ export function TodayPanel({
   useEffect(() => {
     fetchDay();
     fetchMilestones();
-  }, [fetchDay, fetchMilestones, refreshKey]);
+    fetchGoals();
+  }, [fetchDay, fetchMilestones, fetchGoals, refreshKey]);
 
   async function patchDay(body: Record<string, unknown>): Promise<boolean> {
     try {
@@ -567,6 +584,44 @@ export function TodayPanel({
             </div>
           )}
         </section>
+
+        {/* ---- THE HORIZONS, BELOW THE DAY (2026-11-09) ----
+            Deliberately the LAST thing on the tab, and quiet: one line per goal, no boxes, no buttons. The day's
+            list above keeps its clarity — his explicit condition ("Tagesansicht darf nicht zugemüllt werden") —
+            and the stair is still there for whoever scrolls: today's streaks first, then the week, then the month. */}
+        {goals && goals.today.length + goals.week.length + goals.month.length > 0 && (
+          <section className="mt-6 border-t border-dg-ink pt-3">
+            <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">Ziele</h3>
+            {(
+              [
+                ["today", "Heute", goals.today],
+                ["week", "Diese Woche", goals.week],
+                ["month", "Dieser Monat", goals.month],
+              ] as const
+            ).map(([bucket, heading, rows]) =>
+              rows.length === 0 ? null : (
+                <div key={bucket} className="mb-3">
+                  <p className="px-1 mb-1 text-[9px] uppercase tracking-wide text-dg-bevel-dark">{heading}</p>
+                  <ul>
+                    {rows.map((g) => (
+                      <li key={g.id} className="flex items-baseline gap-2 px-1 py-[3px] text-[11px]">
+                        <span
+                          className={
+                            g.done ? "truncate text-dg-lime/70 line-through decoration-dg-lime/30" : "truncate text-gray-200"
+                          }
+                        >
+                          {g.title}
+                        </span>
+                        <span className="ml-auto flex-shrink-0 tabular-nums text-white/75">{g.label}</span>
+                        <span className="flex-shrink-0 text-[9px] text-dg-bevel">{g.meta}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            )}
+          </section>
+        )}
       </div>
 
       {detail && (
