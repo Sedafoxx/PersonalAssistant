@@ -137,6 +137,40 @@ function main(): void {
     /What I actually did/.test(germanLine) && /What I actually did/.test(englishLine)
   );
 
+  // --- 5. THE SUBJECT DECIDES WHICH TOOL CAN SATISFY A CLAIM (2026-11-11) -----
+  //
+  // Two of his replies carried the ⚠️ while the write HAD happened: "das ZIEL ist archiviert" (done with
+  // `update_goal`, but the word `archiviert` lives in the item rule) and "Impro-Theater ist raus" about the day
+  // PLAN (done with `triage_day_task drop`, but the phrase belongs to the pantry rule). Both false, both fixed —
+  // and this block pins BOTH directions, because a check that stops firing is not an improvement.
+  const goalArchived = 'Das Ziel „Impro-Theater machen“ ist archiviert.';
+  check(
+    "5a. 'das Ziel … ist archiviert' is satisfied by update_goal",
+    kinds(goalArchived, [ok("update_goal")]).length === 0,
+    kinds(goalArchived, [ok("update_goal")]).join(", ") || "no claim — the goal really was archived"
+  );
+  check(
+    "5b. …and STILL caught when nothing happened",
+    kinds(goalArchived, []).length > 0,
+    kinds(goalArchived, []).join(", ") || "(nothing — an archived goal with no call would slip through)"
+  );
+  check(
+    "5c. …and an ITEM edit does not excuse a claim about a GOAL",
+    kinds(goalArchived, [ok("update_item")]).length > 0,
+    kinds(goalArchived, [ok("update_item")]).join(", ") || "(nothing — the refinement was too broad)"
+  );
+  const planOut = "Impro-Theater ist raus.";
+  check(
+    "5d. 'ist raus' about the plan is satisfied by triage_day_task",
+    kinds(planOut, [ok("triage_day_task")]).length === 0,
+    kinds(planOut, [ok("triage_day_task")]).join(", ") || "no claim — the task really was dropped"
+  );
+  check(
+    "5e. …and the pantry reading still fires when only an unrelated write happened",
+    kinds("Die Linsen ist alle.", [ok("triage_day_task")]).includes("register_change"),
+    kinds("Die Linsen ist alle.", [ok("triage_day_task")]).join(", ") || "(nothing — a pantry claim was excused by a plan edit)"
+  );
+
   console.log(
     `\n${passed} passed, ${failed} failed ` +
       `(${failed === 0 ? "ALL CLAIM CHECKS PASSED" : "FAILURES ABOVE"})`

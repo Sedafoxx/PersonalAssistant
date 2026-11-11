@@ -38,6 +38,20 @@ interface ClaimRule {
   re: RegExp;
   /** The tool whose SUCCESS is what makes this claim true. */
   satisfiedBy: string[];
+  /**
+   * WHAT THE SENTENCE IS ABOUT OVERRIDES WHAT WORD IT USED (2026-11-11).
+   *
+   * Two real replies from his chat carried the ⚠️ label while the write HAD happened, because one word was
+   * bound to one tool family:
+   *   · "das ZIEL … ist ARCHIVIERT" — `archiviert` lives in the item rule, but the turn called `update_goal`,
+   *     and the goal really was archived (goals.updated_at = that minute). A false alarm.
+   *   · "Impro-Theater IST RAUS" — meant "out of the day plan", which `triage_day_task action:"drop"` did; the
+   *     phrase belongs to the PANTRY rule, which wants `update_register`. Another false alarm.
+   * Two false alarms in two days is what teaches a person to ignore the ⚠️ instead of the claim — the same
+   * lesson as the "ist alles" bug of 2026-10-25, one level up. So a sentence that names its SUBJECT gets the
+   * tools that subject can be changed with, and the narrow reading still applies to the sentences that do not.
+   */
+  instead?: { re: RegExp; satisfiedBy: string[] }[];
 }
 
 // Sentences that contain any of these are about something NOT happening. Skipped entirely.
@@ -75,6 +89,16 @@ const CLAIM_RULES: ClaimRule[] = [
     kind: "item_change",
     re: /\b(verschoben|verlegt|rescheduled|moved|abgehakt|completed|marked .{0,10}done|gelöscht|geloescht|weggeräumt|weggraeumt|entfernt|archiviert|deleted|removed)\b|\b(habe|hab)\b[^.!?]{0,40}\berledigt\b|\berledigt\b[^.!?]{0,30}\b(todo|to-do|aufgabe|task|streak)\b|\b(todo|to-do|aufgabe|task|streak)\b[^.!?]{0,30}\berledigt\b/i,
     satisfiedBy: ["update_item", "delete_item", "triage_day_task", "add_day_task"],
+    // "archiviert" of a GOAL is `update_goal`, not an item edit — see the note on `instead` above.
+    instead: [
+      {
+        // ONLY goal tools: a sentence that says a GOAL was archived is not made true by editing a TASK. My first
+        // version listed update_item here "to be safe", and the test caught it — that is exactly the blanket
+        // weakening this refinement was not supposed to be.
+        re: /\b(ziel|ziele|goal|goals|streak|meilenstein|milestone)\b/i,
+        satisfiedBy: ["update_goal", "create_goal", "log_streak_day", "update_milestone", "complete_milestone"],
+      },
+    ],
   },
   // 4. Goals, milestones and streaks.
   //
@@ -116,6 +140,23 @@ const CLAIM_RULES: ClaimRule[] = [
     // A rule that fires on "ist alles" teaches him to distrust the ⚠️ rather than the claim.
     re: /\b((sind|ist)\s+(raus|weg|alle|leer|aufgebraucht)\b|rausgenommen|rausgeflogen|aus dem (kühlschrank|kuehlschrank|vorratsschrank|tiefkühlfach|tiefkuehlfach)|register (aktualisiert|geändert|geaendert)|im register (steht|stehts))/i,
     satisfiedBy: ["update_register"],
+    // "ist raus" about the PLAN is a dropped task, not a pantry line — his sentence on 2026-11-11 was
+    // "Impro-Theater ist raus", and `triage_day_task drop` had done exactly that. Says which subject it is about;
+    // a sentence that names no subject keeps the pantry reading.
+    instead: [
+      {
+        re: /\b(plan|heute|tag|aufgabe|todo|to-do|termin|thread|loop|impro|training|projekt)\b/i,
+        satisfiedBy: [
+          "triage_day_task",
+          "update_item",
+          "delete_item",
+          "update_loop",
+          "close_commitment",
+          "add_day_task",
+          "update_register",
+        ],
+      },
+    ],
   },
   // 6. Calendar.
   {
@@ -153,7 +194,13 @@ export function findClaims(reply: string): Claim[] {
       if (!m) continue;
       // One claim per sentence per kind: three verbs in one sentence are one statement.
       if (out.some((c) => c.kind === rule.kind && c.word === m[0].toLowerCase())) continue;
-      out.push({ kind: rule.kind, word: m[0].toLowerCase(), satisfiedBy: rule.satisfiedBy });
+      // The SUBJECT decides which tools can satisfy it (see `instead` on ClaimRule).
+      const narrowed = rule.instead?.find((alt) => alt.re.test(sentence));
+      out.push({
+        kind: rule.kind,
+        word: m[0].toLowerCase(),
+        satisfiedBy: narrowed?.satisfiedBy ?? rule.satisfiedBy,
+      });
     }
   }
   return out;
