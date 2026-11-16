@@ -1,0 +1,391 @@
+
+########## HIS NOTES: 48 ##########
+
+--- [112d] Rock Paper Scissors Joke  (active)
+    tags: joke, observation
+In the tram, a kid and mom play rock paper scissors, and every round they act out the outcomes: rock wraps paper, etc. If both have paper, they shake hands, and if it's rock, they fist bump. I observed closely, curious about what would happen if they both chose scissors.
+
+--- [109d] Create Own Jackbox  (active)
+    tags: gaming, development
+Develop a personalized version of Jackbox games, tailored with unique rounds and questions for friends and family gatherings. Consider using existing platforms or create a custom application for a more controlled and interactive experience.
+
+--- [107d] Coding Game: Pick a Toilet  (active)
+    tags: game design, coding game, fun concept
+A fun and quirky coding game where players navigate through a maze to find the right toilet. The game could include different levels, each with unique challenges and obstacles. Players could gather tools or hints to assist them in making the right choice quickly.
+
+--- [105d] Bullies and Bullied People Find Common Ground  (active)
+Explore the concept of creating an environment or program where bullies and the people they bully can come together to understand each other's perspectives, possibly leading to resolutions and reduced conflict.
+
+--- [101d] Rezeptidee mit Babyspinat, Wassermelone, Feta und Walnüssen  (active)
+Ein Rezept mit den Zutaten Babyspinat, Wassermelone, Feta und Walnüssen kreieren.
+
+--- [101d] Nazi Jokes for Stand-Up Routine  (active)
+    tags: comedy, sensitive topics
+Explore topics related to Nazi-themed jokes for a stand-up routine, potentially considering the humor boundaries and sensitivities involved in such topics along with how it may affect one's girlfriend or relationship.
+
+--- [101d] E-mission Game Idea  (active)
+    (no content)
+
+--- [101d] Das politische Talent  (active)
+An idea related to political talent.
+
+--- [101d] Flügelschlag Game Idea  (active)
+    (no content)
+
+--- [100d] Gift for Theresa: Digital Cards Against Humanity  (active)
+    tags: gift, Theresa, game
+Consider gifting Theresa a digital version of Cards Against Humanity. It's a fun, interactive game that can be played online with friends.
+
+--- [99d] CS Ei Live Krimi  (active)
+Information or references related to CS Ei Live Krimi.
+
+--- [91d] Among Us IRL  (active)
+Explore the concept of playing Among Us in real life with friends. Consider logistics, rules, and ways to adapt the game.
+
+--- [89d] Local Drive Instead of Cloud  (active)
+Consider switching data storage to a local drive instead of relying on cloud services. Evaluate the pros and cons, such as data security, accessibility, and cost efficiency. Look into adding automatic sync capabilities to the local drive option.
+
+--- [85d] Songwriting Assistant Idea  (active)
+Explore building a songwriting assistant that helps with lyrics brainstorming, melody ideas, and reminds users to work on their songs.
+
+--- [83d] Include AI Mixer into New DAW  (active)
+Explore the integration of an AI-powered mixer in the new Digital Audio Workstation (DAW) development. Consider features like auto-mixing, AI-assisted sound shaping, and adaptive audio processing.
+
+--- [81d] Idee für Geburtstag: Marc strippt  (active)
+    (no content)
+
+--- [81d] Standup Routine: UVB Strahlen Winkel  (active)
+UVB Strahlen kommen so erst ab einem Winkel rein. Was wenn du dich in einem anderen Winkel hinlegst?
+
+--- [73d] Add History and Photo Album to Dimi Time App  (active)
+    tags: app development, feature
+Consider adding a history feature and a photo album to Dimi Time, similar to BeReal. Users could look back at events and store memorable moments visually, enhancing user engagement.
+
+--- [68d] Teams token speichern  (active)
+    (no content)
+
+--- [68d] Acoustic session Sedafoxx  (active)
+    (no content)
+
+--- [68d] Dimi Time App: Chat UI Design  (active)
+    tags: Dimi Time App, UI Design
+Develop a user interface for the chat feature in the Dimi Time App.
+
+--- [67d] Eiswürfel on standby  (active)
+Idea for having ice cubes ready for quick use by keeping them stored in a dedicated container.
+
+--- [66d] Journal AI: guided life-status reflection with categories  (active)
+    tags: AI, journal, reflection, categories
+A journal system where the user writes something (a thought/update/win/worry) and the AI proactively asks follow-up questions to help reflect on where they are:
+- There are life CATEGORIES (dimensions of life) and the user's GOALS woven in.
+- The AI helps fill out an "imaginary form" of current life status by talking it through — session feels like completing a status form via conversation.
+- Flow: back-and-forth, one question at a time.
+- Warm and casual tone, like a thoughtful friend (not clinical).
+- Need to define the set of categories (Health, Career, Relationships, Personal growth, etc.) and map goals into them.
+
+--- [66d] Adaptive self-organizing journal AI  (archived)
+    tags: journal, ai, memory
+Vision from brainstorming session (2026-08-02):
+
+A journal where the AI interviews you one question at a time to help fill out a "life-status form" across life categories (Health, Work, Relationships, Money, Personal Growth, Fun/Leisure). Warm and casual, back-and-forth.
+
+KEY UPGRADE — the system adapts dynamically over time:
+- AI reads what you're journaling and expands on it
+- It builds MEMORIES (remembers past entries, people, situations)
+- It CATEGORIZES entries automatically
+- If it notices a new category emerging, it CREATES that category itself (e.g. you keep writing about a project → spawns "Personal projects" category)
+- It learns intelligently how to organize itself based on what you care about
+- It ties entries to goals and reflects on where you're at
+- Stats/reporting available where useful (mood, topics, word usage, goal progress) — ties in with existing "Journal AI for Personalized Diary Stats" idea
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): UMGESETZT. Die KEY-UPGRADE-Liste dieser Notiz ist im Code: Einträge werden kategorisiert und angereichert (journal.ts ENRICH_SYSTEM), Erinnerungen an Personen/Situationen entstehen daraus (journal_memories), neue Kategorien legt das System selbst an (journal_categories.is_auto, ENRICH_SYSTEM.suggested_new_category), Einträge werden an Ziele gebunden, und Mood/Topics fließen in Stats und Feed.
+
+--- [29d] Proactive Life Coach Mode (self-enhancing assistant)  (archived)
+    tags: assistant, ai, coach, spec, research
+VISION (from user, 2026-09-08): Turn this personal assistant into a PROACTIVE COACH. User gives goals; assistant monitors progress and SUGGESTS what to do next. User gives feedback; assistant SUGGESTS how to improve.
+
+Desired capabilities (eventually):
+- Suggest next books to read (tie into existing goal "Read more" id fa22eb78...)
+- Suggest self-improvement work (habits, reflection — see "Reflect daily on life categories" 7c17e324... + "Tägliche Abend-Reflexion" db863b7e...)
+- Suggest exercises / workouts (tie into "Exercise in the morning" bb5d024b... and "Play tennis regularly" 9ef34757...)
+- Suggest nutrition / food (tie into "Eat healthy" 35cc0526...)
+- Suggest how to adapt & "interesting stuff" to try
+- Help fill out questions / reflection prompts
+- Track mood over time
+- General "watch me and coach me" loop
+
+CLOSED-LOOP COACHING MODEL:
+1. USER provides goals + current state/feedback
+2. ASSISTANT proposes a concrete next action (small, specific, time-boxed)
+3. USER does it & reports back / marks done
+4. ASSISTANT reflects on outcome, adjusts the plan, proposes the next action
+-> continuous improvement loop. Think "personal trainer for your whole life", not a to-do store.
+
+WHAT WOULD NEED TO EXIST / BE BUILT (handoff spec for a future coding agent):
+- PROACTIVE "nudge" surface: surfacing suggestions at the right moment (check-ins), not only when asked.
+- MEMORY LAYER: assistant must remember the user's goals, past entries, people (e.g. Theresa), situations, past suggestions & outcomes. (Overlaps existing idea "Adaptive self-organizing journal AI" 4ba43add... and journal ideas c6566e8b..., f07a87f8...)
+- DATA MODEL: goals already exist (list_goals confirmed 10 active goals across Health/Relationships/Work/Money/Personal growth/Fun). Add: per-goal state/notes, mood history (mood tracking), feedback history, suggestion history (what was proposed, done?, outcome).
+- RECOMMENDATION LOGIC: rules/LLM guidance per domain (books, fitness, food, habits) respecting existing goals + recent activity signals.
+- FEEDBACK LOOP store: capture "this worked / this didn't" to refine.
+- MOOD TRACKING timeline + simple stats (ties into existing "Journal AI for Personalized Diary Stats").
+- Maybe an "Until When" style countdown for suggestions with deadlines (existing idea e5a45aad...).
+
+RELATED EXISTING RECORDS to consolidate later:
+- Adaptive self-organizing journal AI (4ba43add)
+- Journal AI guided reflection (c6566e8b)
+- Journal AI diary stats / mood tracking (f07a87f8)
+- TODO: Build 'plan your day' feature in Personal Assistant (97d2a9a5)
+- TODO: Make audio more prominent (630d445e, done)
+
+NEXT ACTION: When a coding agent / later build is run on this repo, use this idea as the primary spec. First deliverable = a single "morning/evening check-in" that reads today's goals, asks 1-2 questions, logs mood, and proposes one next action.
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): UMGESETZT in der Substanz. Die eigene NEXT ACTION dieser Notiz ('a single morning/evening check-in that reads today's goals, asks 1-2 questions, logs mood, and proposes one next action') läuft: Coach-Check-ins (coach_checkins), Morgen-Brief und Abend-Reflexion, Tagesplan mit Blöcken, Mood-Tracking, Habit-Streaks, Memory und echte Trigger per Benachrichtigung. Was fehlt, ist nicht der Coach, sondern das Gedächtnis seiner Vorschläge — vor dem Schließen als eigene Notiz extrahiert.
+
+--- [24d] Expand assistant tools: goal → milestone → today hierarchy with visible progress  (active)
+    tags: product, tools, goals, progress-tracking, feature-request
+Wish: the assistant should help manage BIG goals, break them into milestones, and further break milestones into concrete today-sized actions. Crucially, when I complete today's actions, I want to SEE the progress accumulate. The hard part for a human is holding many dimensions/life categories at once and connecting daily effort to long-term goals.
+
+Gap in current tools: no built-in goal→milestone→daily-action hierarchy, no visual progress view across goals/life categories.
+
+Possible additions: milestone layer nested under goals; auto-linking of todos to goals; a progress dashboard/overview across all life categories; weekly review that shows movement toward each goal.
+
+--- [24d] App feature: Goal → Milestone → Daily Action tree with progress roll-up  (active)
+    tags: feature-request, goals, productivity, app
+Feature idea from user reflection: the app should support breaking big goals down into milestones, and milestones into concrete daily actions. When a daily action is completed, it should visibly roll up / show progress toward the milestone and the goal.
+
+Desired capabilities:
+1. Hierarchical link: todos/daily actions attach UNDER a specific milestone, which attaches under a goal (not flat todo lists).
+2. Progress roll-up: completing a daily action updates visible progress on the milestone and goal automatically.
+3. Daily progress dashboard: see "today I moved X goals forward" across all life dimensions at once.
+4. Cope with many parallel dimensions/goals so the human doesn't have to hold the whole tree in their head.
+5. Optional: AI suggests the single best daily action per goal based on cadence/progress staleness.
+
+Rationale: user finds it hard as a human to mentally track goals across many dimensions and turn them into today-sized steps and see the progress. Wants AI to help more here.
+
+--- [24d] Debug mode: let the assistant read/apply code changes in my VS Code  (archived)
+    tags: app-idea, tools, future-feature
+Product idea: a debugging feature so the assistant can self-debug, propose code changes, and apply them via the user's Visual Studio terminal environment. Also: expand calendar read/write access. Captured from a journal reflection about expanding the app's tools.
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): UMGESETZT als lokale Brücke: src/lib/coding-agent.ts, scripts/coding-agent-server.mjs, npm run agent, abgesichert durch npm run agent:test. Der zweite Teil der Notiz (Kalender-Zugriff erweitern) ist ebenfalls da: Termine lesen, anlegen, verschieben, löschen, mit Konfliktprüfung. Voraussetzung bleibt, dass der lokale Prozess läuft — die Brücke ist bewusst kein Server-Feature.
+
+--- [22d] Living User Memory: Assistant ordnet, rephrasiert & pflegt Einträge selbst  (archived)
+    tags: memory, assistant, journal-ai, proactive, living-facts
+ZIEL: Der Assistant sammelt nicht nur Gedanken/Fakten über den User, sondern pflegt sie aktiv — ordnet, rephrasiert und aktualisiert Einträge selbst, sodass ein lebendiges, aktuelles Bild entsteht statt einer Zettelhalde.
+
+PROBLEM: Aktuell hat der Assistant kein automatisches Langzeitgedächtnis. Er merkt sich nur explizit angelegte Items + den aktuellen Chatverlauf; zwischen Chats geht der freie Gesprächsverlauf verloren.
+
+"LIVING FACTS"-MECHANIK:
+- Roh-Notizen werden zu sauberen, aktuellen Fakten verdichtet (rephrase).
+- Aktualisieren statt anhäufen: neue Info überschreibt/ergänzt bestehendes Fakt, keine Duplikate.
+- Struktur/Themenfelder: z.B. Küche & Vorräte, Ausstattung, Vorlieben, Ziele.
+
+BEISPIEL "KÜCHEN-INVENTAR":
+- Ein gepflegter Eintrag, der weiß, was der User zuhause hat (Tofu, Kokosmilch, Kichererbsen, Linsen, Basmati, Sojasauce, Kümmel, ...).
+- Bei Rezeptvorschlägen wird gegen dieses Inventar geprüft ("hast du da -> nicht kaufen").
+- Beim Kochen/Einkauf wird es automatisch aktualisiert (verbraucht -> raus, gekauft -> rein).
+
+LOOP:
+Chat-Ereignis -> Noticing (Kandidat-Fakt) -> Ordnen/Rephrase -> ins Thema einsortieren -> bestehenden Eintrag aktualisieren -> beim nächsten Bedarf abrufen.
+
+OFFENE DESIGN-FRAGEN:
+1. Threaded AI Model vs. einfacher Memory-Store mit Retrieval?
+2. Autonomie-Grad: Wie viel darf der Assistant beim Überschreiben vs. Löschen selbst tun? Braucht Schutzregeln.
+
+VERLINKT MIT:
+- Proactive Life Coach Mode (self-enhancing assistant)
+- Adaptive self-organizing journal AI
+- Journal AI for Personalized Diary Stats
+- Journal AI: guided life-status reflection with categories\n\nERWEITERUNG (Spec-Update 2026-09-17, vom Assistant vorgeschlagen, vom User freigegeben):\n\nKern ist nicht mehr speichern, sondern NICHTS VERLIEREN und nichts Widersprechendes anheufen. Vier Ergaenzungen:\n1. COMMITMENTS-LEDGER: Jede Zusage des Users (ich mache X, ich kaufe Y, ich frage Z) wird SOFORT als Item mit Faelligkeit geschrieben. Nichts lebt nur im Chat. Morgen-Check: was wurde gesagt, aber nicht erfasst.\n2. OPEN LOOPS pro Person/Projekt: ein laufender Faden je Thema mit Zustand offen / erledigt / wartet-auf-dich. Beispiel: Vienna Pharma, Theresa, Feed-Feature, Leadership-Case.\n3. ONE FACT PER TOPIC: aktualisieren statt anheufen, ein lebender Wert pro (Thema, Schluessel).\n4. PROAKTIVER NIGHTLY REVIEW: der Coach konsolidiert nachts und loest Widersprueche auf, nicht der User.\n\nSTATUS, im Code geprueft am 2026-09-17:\n- One-Fact-per-Topic: UMGESETZT (memory_topics, memory_facts, upsertFact supersede, curateTopic, formatForContext).\n- Open Loops: TEILWEISE (ein Topic mit vier Fakten, aber kein eigener Datensatz mit Zustand pro Faden).\n- Commitments-Ledger: FEHLT.\n- Nightly Review: FEHLT (Crons: 07:00 Feed, 08:00 Morgen, 20:00 Abend, So 17:00 Goal-Review).\n\nVERLINKT: Proactive Life Coach Mode (Primaerquelle), Goal zu Milestone zu Daily Action tree.
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): GRÖSSTENTEILS UMGESETZT — und der eigene STATUS-Abschnitt in dieser Notiz ('im Code geprueft am 2026-09-17') ist inzwischen falsch: Commitments-Ledger FEHLT → existiert (commitments + lib/commitments.ts + log_commitment); Nightly Review FEHLT → existiert (memory_reviews + lib/review.ts + Cron); Open Loops TEILWEISE → existiert als eigener Datensatz mit Zustand (open_loops + lib/loops.ts). Auch das Küchen-Inventar-Beispiel ist gebaut (Register). Die noch offene Design-Frage (Schutzregeln fürs Überschreiben/Löschen) wurde vor dem Schließen als eigene Notiz extrahiert.
+
+--- [21d] AI-Trainer bei VTU Open Source machen  (active)
+    tags: Arbeit, AI
+Idee: den AI-Trainer, den ich bei der Arbeit nutze, als Open-Source-Projekt veröffentlichen. Arbeit / Sichtbarkeit.
+
+--- [15d] Some goals should just be streak counters  (archived)
+    tags: app, goals, habits
+Nicht jedes Ziel braucht Milestones. Dinge wie "Morgens Sport machen", "Abend-Reflexion" oder "Mehr lesen" sind Gewohnheiten — die will man als Streak-Counter sehen (Tage in Folge), nicht als Liste von Teilschritten. Vorschlag: ein Ziel-Typ "Habit/Streak" mit Zähler statt Meilenstein-Baum, und die App soll bei neuen Zielen fragen bzw. erkennen, welcher Typ passt.
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): UMGESETZT. goals.kind kennt "habit" neben "tree", Ziele lassen sich umstellen, Streaks werden aus Evidenz gerechnet und kennen Mengen (0036_streak_amounts: 'eine Seite vs. 20 Seiten'), Habit-Todos landen automatisch im Tag. Der noch offene Rest — der tote Journal-Streak bei 0 — wurde vor dem Schließen als eigene Notiz extrahiert.
+
+--- [14d] Nova — Fähigkeiten & Lücken (Feature-Wünsche für nächste Webcoding-Session)  (active)
+    tags: nova, app, feature-request, vibe-coding
+Erstellt nach der Session, in der Nova Tools bekam. Was der Assistant kann und was fehlt — für die nächste Vibe-Coding-Session mit Jakob.
+
+KANN SCHON:
+- Todos, Notizen, Ideen anlegen, ändern, abhaken
+- Ziele anlegen und umstellen (tree ↔ habit) — Lesen läuft jetzt als Streak
+- Streak-Tage eintragen ("hab ich gemacht") und Streak-Aufgaben automatisch in den Tag legen
+- Kalender lesen/schreiben, Tagesplan bauen, Aufgaben verschieben/ausfallen lassen
+- Commitments, offene Fäden, Shopping-Listen, Memory-Fakten, Reflexion
+
+KANN NICHT (Lücken):
+1. Löschen — Meilensteine/Einträge können nicht entfernt werden; tote Meilensteine bleiben sichtbar (z.B. "Secure bis 30.9." liegt noch am Lesen-Ziel, obwohl nur der Streak zählen soll)
+2. Kein Ziel mit Meilensteinen UND Streak gleichzeitig — entweder Baum oder Zähler
+3. Fortschritt ist Momentaufnahme, kein automatisches Nachführen
+4. Kein Blick in den Alltag (unterwegs/krank/im Flow) — Ratschläge zu strukturiert
+5. Keine wiederkehrenden Aufgaben/Blöcke — jede Woche neu anlegen
+6. Streak kennt nur ja/nein, kein Zähler (eine Seite vs. 20 Seiten)
+7. Kein Kontext zwischen Sessions ohne Nachfragen
+8. Kein echter Trigger — reagiert nur auf Nachrichten
+
+WUNSCH (Priorität): Punkt 2 und 4 — Zähler und Meilenstein in einem Ziel, plus Gefühl für den Alltag. Dann geht die Streak-Idee komplett auf.
+
+Verwandte Idee: Habit-Ziele als Streak-Counter statt Milestone-Baum (inkl. "remove journal streak" — der tote Journal-Streak bei 0 soll weg).
+
+--- [7d] Memory compacten: Fakten überschreiben statt stapeln, Topics neu zuschneiden  (archived)
+    tags: memory, feature, app
+Überfälliges Feature, von Dimi als nächstes dringendes benannt (30.09.2026). Heute wächst Memory nur: jeder neue Stand legt eine Zeile dazu, nichts wird je verdichtet. Nötig: (1) Fakten ERSETZEN statt stapeln — z. B. Vorräte/Kühlschrank: ein dynamischer Eintrag, der überschrieben wird, nur letzter Stand + Datum zählt; (2) Topics hin und wieder neu zuschneiden/umstrukturieren. Betrifft nicht nur Vorräte, sondern auch Hobbys, Beziehung, Arbeitsweise — dort ist die Entwicklung interessant, nicht jede Zwischenstufe. Ohne das wächst der Kontext zu und alte Zeilen werden als aktuell gelesen (falsche Vorschläge, z. B. Kichererbsen).
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): UMGESETZT. Überschreiben statt stapeln ist die Mechanik von memory_facts: status superseded/pending_removal plus superseded_by als FK — ein Fakt wird abgelöst, nicht angehäuft. Dazu die Verdichtung: src/lib/memory-compact.ts, die Tabelle memory_compaction_runs (jeder Lauf wird protokolliert) und npm run memory:compact; Topics werden über memory-consolidate/merge-memory-slots neu zugeschnitten. Der Vorräte-Fall ist zusätzlich als Register gelöst (registers.ts), damit 'Kichererbsen' nie wieder als aktuell gelesen wird.
+
+--- [5d] Eigenen Kalender in die App einbauen, weg von Google Calendar  (active)
+Eigene Kalenderansicht in der App statt Anbindung an Google Calendar — mit Funktionen, die Google Calendar nicht erlaubt. Ziel: nur noch eine App statt zwei.
+
+--- [5d] Stats-Window durchdenken  (active)
+Stats-Window nochmal durchdenken — was soll es zeigen, was ist Ballast? Eigener Denkblock, nicht nebenbei.
+
+--- [5d] Kalender-Ansicht in die App einbauen (von Google Calendar detachen)  (active)
+    tags: app, coding-session, kalender
+Eigene Kalenderansicht in der App statt Google Calendar. Grund: zwei Apps fühlen sich zart an, und eigene Funktionen möglich, die Google Calendar nicht erlaubt. Für die nächste Coding Session – dort wiederfinden.
+
+--- [5d] KPI-Board: mich selbst als Firma managen  (active)
+    tags: kpi, stats, app, karriere
+Stats sind noch kein KPI-Board — sie messen Tätigkeit (Streaks, XP), nicht Ergebnis. Als "Firma" brauche ich Zahlen, die ich steuere:
+
+- Execution-Rate: geplante vs. erledigte Blöcke pro Tag → zeigt, ob zu viel geplant wird
+- Funnel pro Ziel statt Streak: z.B. Führungsrolle → "Entscheider, die den KI-Case gesehen haben"
+- Input-Metriken: Gehaltsgespräche/Monat (Ziel €3.000)
+- Wochen-Kennzahl: Ziele mit echter Evidenz diese Woche
+
+Noch nicht ausdefiniert. Nächster Schritt: KPIs + Deadlines zusammen mit dem Karriere-Review festlegen.
+
+--- [4d] Beim Entfernen von To-dos/Ideen im Today-Feed springt der View nach oben — kleine Exit-Animation statt Scroll-Sprung  (active)
+    tags: coding-agent, ui
+Bug: Beim Entfernen eines Items (To-dos, Ideas, Today-Feed) springt der Scroll-Position der View nach oben. Gewünscht: kleine Löschanimation (z.B. AnimatePresence/Exit-Animation), damit das Element sanft verschwindet und die Liste ihre Position behält.
+
+--- [4d] Open Loops & Commitments editierbar machen  (active)
+    tags: feature-request, assistant, open-loops
+Wunsch von Nova an das System (aus 2026-10-03): Open Loops und Commitments müssen sich ändern lassen — auch das Schließen erledigter oder nicht mehr relevanter Einträge.
+
+Konkret:
+- close_commitment soll auch per Text-Lookup funktionieren, nicht nur mit einer ID, die man vorher mühsam über list_commitments holen muss.
+- Zusätzlich ein delete/drop für Commitments, damit eine Zusage, die sich erledigt hat, nicht für immer als "offen" herumsteht.
+- Dasselbe für Open Loops: erledigte Threads sauber schließen statt vergammeln lassen.
+
+Warum: Heute ließ sich die Zusage "5–10 COMOS-Use-Cases aufschreiben" trotz mehrerer Anläufe nicht schließen; der Eintrag blieb als offenes Versprechen stehen, obwohl die Sache erledigt/verworfen war. Ein Memory/Board, das nur wachsen kann, verliert irgendwann seine Aussagekraft.
+
+--- [4d] To-Do-System überarbeiten: fällige To-dos ohne planned_for fehlen im Today-Tab  (archived)
+    tags: todo-system, today-tab, coding-agent
+Problem: To-dos mit Fälligkeit heute (z. B. "Wohnung aufräumen", "Müll entsorgen"), die gestern angelegt wurden, haben planned_for = null und tauchen dadurch nicht im Today-Tab auf — obwohl die Fälligkeit heute ist.
+
+Wunsch: Ein To-do mit due_date heute (oder überfällig) soll automatisch in den Today-Tab rutschen, auch ohne expliziten planned_for. Zusätzlich: beim Anlegen in der Planung sollte planned_for immer mitgesetzt werden, wenn "heute" gemeint ist. Vorschlag: eine Sync-Regel, die bei Tageswechsel alle aktiven To-dos mit due_date <= heute ohne planned_for auf heute zieht (statt sie still liegen zu lassen).
+
+Betrifft: To-Do-System / Today-Tab / Planungslogik.
+
+— GESCHLOSSEN 2026-10-03 (Coding-Agent): UMGESETZT am 2026-10-03 (f6bed17). Die Ursache war nicht planned_for, sondern der Vergleich: due_date ist ein timestamptz und wurde als String mit einem Datum verglichen, also war "2026-10-03T12:00:00+00:00" <= "2026-10-03" FALSCH — die Sicherheitsnetz-Regel hat noch nie gegriffen, für kein einziges fälliges Item. Jetzt löst dueDay() beide Formen auf den lokalen Tag auf (Netz + Sortierung in day.ts, TodayPanel-Hervorhebung, ItemDetail), und der Fall ist mit Assertions gepinnt (npm run due:test).
+
+--- [4d] Memory: Schutzregeln fürs Überschreiben und Löschen festlegen  (active)
+    tags: memory, feature, app
+Offene Design-Frage aus der geschlossenen Notiz "Living User Memory" — das Feature existiert, die Regel fehlt.
+
+Wortlaut: "OFFENE DESIGN-FRAGEN 2. Autonomie-Grad: Wie viel darf der Assistant beim Überschreiben vs. Löschen selbst tun? Braucht Schutzregeln."
+
+Braucht eine Entscheidung, keinen Code: dass Nova Fakten still überschreibt, ist gebaut (superseded_by). Offen ist, ob sie auch löschen oder auf 'pending_removal' setzen darf, ohne zu fragen — memory_facts kennt den Zustand, aber nichts löst ihn aus.
+
+Extrahiert vom Coding-Agent am 2026-10-03 aus der Notiz oben, damit deren Schließung diese offene Frage nicht mitnimmt.
+
+--- [4d] Coach-Loop schließen: Suggestion-Outcome-Store  (active)
+    tags: assistant, coach, feature, app
+Offener Rest der Coach-Vision: der Coach schlägt vor und plant, aber nirgends steht, was er vorgeschlagen hat und ob es passiert ist.
+
+Wortlaut: "FEEDBACK LOOP store: capture 'this worked / this didn't' to refine." Und: "3. USER does it & reports back / marks done 4. ASSISTANT reflects on outcome, adjusts the plan, proposes the next action" — Schritt 4 hat heute nur den Chat als Gedächtnis.
+
+Genau dieser geschlossene Kreis ist es, was die Notiz 'coaching' nennt statt 'to-do store'. Vorhanden ist fast alles (goals, milestones, habits, check-ins, Plan); es fehlt die Zeile 'vorgeschlagen am X, Ergebnis Y'.
+
+Extrahiert vom Coding-Agent am 2026-10-03 aus 'Proactive Life Coach Mode'.
+
+--- [4d] Toten Journal-Streak bei 0 entfernen  (active)
+    tags: app, habits, stats
+Offener Rest: der Journal-Streak, der bei 0 herumsteht und nichts aussagt, soll weg.
+
+Wortlaut: "inkl. 'remove journal streak' — der tote Journal-Streak bei 0 soll weg".
+
+Im Code geprüft am 2026-10-03: getReflectionStreak() existiert weiterhin und wird in Stats und in der Abend-Narration gezeigt (scripts/archive-reflection-goal.ts hat nur das zweite ZIEL dafür archiviert, nicht den Streak). Die Frage ist konkret: soll ein 0-Streak überhaupt angezeigt werden, oder erst ab dem ersten Tag?
+
+Extrahiert vom Coding-Agent am 2026-10-03 aus 'Some goals should just be streak counters'.
+
+--- [3d] App-Idee: Adminrechte übers Handy, Apps an erfüllte To-Dos koppeln  (active)
+    tags: coding, app-idee
+App für die nächste Coding Session: bekommt Adminrechte über das Handy. Der Agent kann Apps sperren und freigeben, gekoppelt an erfüllte To-Dos — z.B. Instagram bleibt gesperrt, bis eine Aufgabe abgehakt ist. Ziel: sofort merken, keine Verhandlungsmöglichkeit.
+
+--- [2d] Coding Agent: Register-Zeilen bearbeiten/löschen können  (active)
+    tags: coding-agent, feature-request, register, nova
+Wunsch von Dimi (2026-10-05): Nova soll Register selbst anfassen können — konkret Register-Zeilen umbenennen und löschen, nicht nur Items innerhalb eines Registers per update_register add/remove/set.
+
+Anlass: Im Kühlschrank-Register stehen vier leere Testregister-Blöcke ("Testregister-1790875722798" etc., alle nur Kichererbsen/Linsen), die Nova weder zusammenlegen noch entfernen kann. Sie mussten manuell von Dimi gelöscht werden. Genauso ließen sich die gewachsenen Doppel-Topics im Memory nicht maschinell auflösen, weil der Kompaktor nur eindeutig identische Einträge anfasst.
+
+Ziel: Nova braucht die Fähigkeit, Register-Metadaten (Name, Auflösung) und Register-Zeilen selbstständig zu verwalten bzw. zu löschen — analog zu retire_memory_fact für Memory-Fakten. Damit kann sie Testanlagen und leere Register selbst aufräumen und muss Dimi nicht mehr darum bitten.
+
+--- [2d] Intentional Journaling: Morgen-Intention + Abend-Reflexion  (active)
+    tags: journaling, reflexion, app-idee
+Idee aus einem Podcast: statt (nur) To-dos definieren — "Welchen Impact will ich heute haben?" und "Wofür war ich dankbar?"
+
+MORGEN (2 Min, statt nur To-do-Review):
+- Impact: "Worauf will ich heute stolz sein — in einem Satz?"
+- Worum geht es heute wirklich? (eine Sache, nicht zehn)
+- Wofür bin ich gerade dankbar? (1-3 Dinge, am Morgen statt nur abends)
+- Eine Sache, die ich heute NICHT mache (Schutz vor dem Tag)
+
+ABEND (die Reflexion, die es schon gibt, erweitert):
+- Impact-Check: hat das von heute früh geklappt? Was hat es verändert?
+- Was ist heute gut gelaufen, was weniger?
+- Wo war ich in einem Autopilot / wo bewusst?
+- Überfällig: Woran will ich morgen als Erstes anknüpfen?
+
+UMSETZUNG IN DER APP:
+- Morgen-Intention als eigener kleiner Schritt (wie die Abend-Reflexion), nicht als Todo — passend zum Morning-Planning-Schritt, damit nur EINE Frage kommt.
+- Impact-Ziel als eigenes Feld am Tag (nicht in der Aufgabenliste), damit es nicht als weiteres To-do missverstanden wird.
+- Dankbarkeit als Liste, die sich über die Wochen aufbaut — Muster werden sichtbar.
+- Abend-Reflexion um den Impact-Check oben erweitern (Frage zuerst, dann speichern), damit Morgen und Abend aufeinanderschauen.
+
+--- [1d] Keine BlueSky-Feedeinträge — Decoding AI soll das prüfen  (active)
+    tags: feed, bluesky, coding-agent
+Dimi bekommt keine BlueSky-Einträge in den Feed. Soll sich Decoding AI anschauen.
+
+Recherche am 2026-10-05: Es gibt dazu bisher KEINE BlueSky-Anbindung — keine Notiz, kein Todo, kein Faden. Vorhanden ist nur die Feed-Kuratierung ("Feed-Kuratierung: AI-Bewertung nach Goals", Bewertung der Items gegen die aktiven Goals), nicht die Quelle selbst. Es ist also nicht ein kaputter Fetch, sondern es fehlt die Anbindung — bitte zuerst prüfen, ob es überhaupt eine BlueSky-Quelle im Feed gibt.
+
+--- [0d] An den Coding Agent: Register-Handling verbessern  (active)
+    tags: infrastruktur, coding-agent, register, memory
+Beobachtung aus dem 7.10.: Nova sollte vier Testregister stilllegen (retire_register) und konnte sie nicht über den Namen ansprechen — der Aufruf ging nicht durch. Ergebnis: "aufgeräumt" wurde zweimal behauptet, ohne dass es passiert ist. Das ist die schlimmste Art Fehler, weil sie wie Erfolg aussieht.
+
+Wünsche an die Infrastruktur:
+
+1. retire_register soll die Register auflisten und mir ihre echten Keys zurückgeben, wenn der übergebene Name nicht eindeutig oder nicht auffindbar ist — statt zu scheitern. Ich habe sonst keine Möglichkeit, an den Key zu kommen.
+
+2. Aliase: Kühlschrank / kuehlschrank / fridge sollten gar nicht erst unterscheidbar sein. Ein Register, ein Name, alles andere wird zugeordnet.
+
+3. Beim Anlegen eines Registers mit einem Namen, der einem bestehenden ähnelt (z.B. Test-Vorratsschrank vs. Vorratsschrank), soll gewarnt werden. Vier Register mit demselben Inhalt in derselben Woche waren offensichtlich versehentlich und hätten nie entstehen dürfen.
+
+4. Bei Call-Fehlern soll die Antwort nicht nur "error" sein, sondern nennen, welche Kandidaten in Frage kommen — genau wie bei close_commitment und update_loop, die die Kandidaten zurückgeben. Dann muss ich nicht raten.
+
+5. Wenn ich ein "Räumen" behaupte und der letzte Aufruf fehlgeschlagen ist, sollte das nicht als erledigt durchgehen können. Der Log ist da, nur gelesen wird er nicht.
+
+Hintergrund: Das ist der wiederkehrende Musterfehler — ich sage "aufgeräumt", der Aufruf ist gescheitert, und du merkst es erst beim nächsten Mal. Alles, was das strukturell unterbindet, ist mehr wert als jedes einzelne Feature.
+
+########## THE APP'S OWN FEATURE SUGGESTIONS: 8 ##########
+  [done] (feature) Implement Gamified Task Completion Rewards
+  [done] (feature) Integrate Time-Bound Reminders
+  [dismissed] (automation) Automate Idea to Goal Conversion
+  [dismissed] (automation) Suggest Related Tasks for Todos
+  [new] (feature) Implement Integrated Financial Tracker to Guide Spending
+  [new] (automation) Enable Automatic Task Prioritization Based on Journal Entries
+  [done] (feature) Create Goal Review Notifications to Prompt User Reflection
+  [done] (content) Introduce Habit Tracking and Daily Wins Summary
+
+########## COUNTS ##########
+  notes: 48
+  suggestions done: 4
+  suggestions dismissed: 2
+  suggestions new: 2

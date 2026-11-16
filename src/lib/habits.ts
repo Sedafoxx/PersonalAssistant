@@ -89,14 +89,100 @@ export function weekIndex(day: string): number {
   return Math.floor((days + 3) / 7);
 }
 
-/** The period key a day belongs to: the day itself, or its week index. */
+/** The period key a day belongs to: the day itself, its week index, or its month ("2026-11"). */
 function periodKey(day: string, period: HabitPeriod): string {
-  return period === "week" ? String(weekIndex(day)) : day;
+  if (period === "week") return String(weekIndex(day));
+  if (period === "month") return day.slice(0, 7);
+  return day;
 }
 
 /** Step one period back, for walking a streak. */
 function prevKey(key: string, period: HabitPeriod): string {
-  return period === "week" ? String(Number(key) - 1) : shiftDay(key, -1);
+  if (period === "week") return String(Number(key) - 1);
+  if (period === "month") {
+    const [year, month] = key.split("-").map(Number);
+    return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+  }
+  return shiftDay(key, -1);
+}
+
+/** How a streak looks in the flame grid (2026-11-16, his ask) — and the answer to "was ist frozen?".
+ *
+ *  His words: "when eine streak bei duolingo frozen ist, dann heißt das dass ich 1x geskippt hab … ich krieg eine
+ *  2. chance. grau heißt ich habs für heute noch nicht erledigt." So there are FOUR states, not three:
+ *
+ *    done   — this period counts (a flame, full)
+ *    open   — this period is not done yet, but the last one was: the streak is alive and waiting for him (grey)
+ *    frozen — this period AND the last one are missed, the one before counts: the freeze rescued exactly ONE skip,
+ *             so the streak is still standing and one more miss ends it (blue flame)
+ *    dead   — two missed periods in a row: the streak is gone (grey, 0)
+ *
+ *  And the NUMBER under the flame is a fraction of whole periods plus the period in progress: his example was
+ *  "6 1/3" — six weeks done and one of three days into the seventh. */
+export type StreakState = "done" | "open" | "frozen" | "dead";
+
+export interface StreakView {
+  state: StreakState;
+  /** Whole periods in the streak (the current one included when it counts). */
+  periods: number;
+  /** How much of the CURRENT period is done (summed amounts of its evidence). */
+  stage: number;
+  /** How much makes one period count. Never 0. */
+  target: number;
+  /** "6 1/3" — what the tile shows. */
+  label: string;
+}
+
+export function streakView(
+  rows: { day: string; amount?: number | null }[],
+  period: HabitPeriod,
+  target: number | null,
+  today = logicalDay()
+): StreakView {
+  const need = Math.max(1, target ?? 1);
+  const keys = new Set(countingKeys(rows, period, need));
+  const current = periodKey(today, period);
+  const stage = rows.reduce(
+    (n, r) => (r.day && periodKey(r.day, period) === current ? n + (r.amount ?? 1) : n),
+    0
+  );
+
+  /** Consecutive counting periods starting at `start` and walking back. */
+  const runFrom = (start: string): number => {
+    let count = 0;
+    let cursor = start;
+    while (keys.has(cursor)) {
+      count += 1;
+      cursor = prevKey(cursor, period);
+    }
+    return count;
+  };
+
+  /** The fraction is only shown while it says something: not when the period is done, not when it is empty. */
+  const number = (periods: number, showFraction: boolean): string =>
+    showFraction && stage > 0 && stage < need ? `${periods} ${stage}/${need}` : `${periods}`;
+
+  if (keys.has(current)) {
+    const periods = runFrom(current);
+    return { state: "done", periods, stage, target: need, label: number(periods, false) };
+  }
+  const previous = prevKey(current, period);
+  if (keys.has(previous)) {
+    const periods = runFrom(previous);
+    return { state: "open", periods, stage, target: need, label: number(periods, true) };
+  }
+  const rescued = prevKey(previous, period);
+  if (keys.has(rescued)) {
+    const periods = runFrom(rescued);
+    return { state: "frozen", periods, stage, target: need, label: number(periods, true) };
+  }
+  return {
+    state: "dead",
+    periods: 0,
+    stage,
+    target: need,
+    label: stage > 0 ? `${stage}/${need}` : "0",
+  };
 }
 
 /**

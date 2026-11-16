@@ -23,7 +23,7 @@ import {
   type EvidenceSource,
 } from "./goals";
 import { getHabitSummaries, habitLine, keptInPeriod, recordEvidence, shiftDay, syncHabitProgress } from "./habits";
-import { kindHasStreak, kindHasTree, parseHabitPeriod, type HabitPeriod } from "./goal-kind";
+import { kindHasStreak, kindHasTree, type HabitPeriod } from "./goal-kind";
 import {
   addOrMoveDayTask,
   writePlan,
@@ -923,11 +923,12 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
           habit_period: {
             type: "string",
-            enum: ["day", "week"],
+            enum: ["day", "week", "month"],
             description:
-              "For a STREAK: whether it counts per DAY (default) or per WEEK. Use 'week' for 'at least once " +
-              "a week' goals (sport once a week, seeing friends once a week) — the target is then per week " +
-              "and the streak counts WEEKS.",
+              "For a STREAK: whether it counts per DAY (default), per WEEK or per MONTH. Use 'week' for 'at least " +
+              "once a week' goals (sport once a week, seeing friends once a week) and 'month' for 'once a month' " +
+              "goals (a fair, a talk, a concert) — the target is then per week or per month and the streak counts " +
+              "WEEKS or MONTHS.",
           },
         },
         required: ["title"],
@@ -1006,11 +1007,11 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
           habit_period: {
             type: "string",
-            enum: ["day", "week"],
+            enum: ["day", "week", "month"],
             description:
-              "Whether the streak counts per DAY (default) or per WEEK — use 'week' to convert a daily " +
-              "streak into 'at least once a week'. With 'week' the target is per week and the streak counts " +
-              "weeks.",
+              "Whether the streak counts per DAY (default), per WEEK or per MONTH — use 'week' to convert a daily " +
+              "streak into 'at least once a week', 'month' for 'once a month'. The target is per period and the " +
+              "streak counts periods.",
           },
         },
         required: ["id"],
@@ -2027,7 +2028,7 @@ async function runTool(
         habit_sources: input.habit_sources as EvidenceSource[] | undefined,
         habit_target: (input.habit_target as number | null | undefined) ?? undefined,
         habit_period:
-          input.habit_period === "week" || input.habit_period === "day"
+          input.habit_period === "day" || input.habit_period === "week" || input.habit_period === "month"
             ? (input.habit_period as HabitPeriod)
             : undefined,
       });

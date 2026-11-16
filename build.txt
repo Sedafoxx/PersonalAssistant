@@ -1,0 +1,89 @@
+
+> personal-assistant@0.1.0 build
+> next build
+
+   ▲ Next.js 15.5.19
+   - Environments: .env.local
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 21.4s
+   Linting and checking validity of types ...
+
+./src/app/api/feed/route.ts
+9:25  Warning: 'mediumDef' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/components/journal/JournalPanel.tsx
+66:6  Warning: React Hook useEffect has a missing dependency: 'load'. Either include it or remove the dependency array.  react-hooks/exhaustive-deps
+
+./src/lib/claims.ts
+244:9  Warning: 'list' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/lib/useVoiceInput.ts
+55:10  Warning: 'debug' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules
+   Collecting page data ...
+   Generating static pages (0/19) ...
+   Generating static pages (4/19) 
+   Generating static pages (9/19) 
+   Generating static pages (14/19) 
+ ✓ Generating static pages (19/19)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                  Size  First Load JS
+┌ ○ /                                     31.7 kB         134 kB
+├ ○ /_not-found                             999 B         103 kB
+├ ƒ /api/alexa                              233 B         103 kB
+├ ƒ /api/auth/[...nextauth]                 233 B         103 kB
+├ ƒ /api/backfill-embeddings                233 B         103 kB
+├ ƒ /api/backup                             233 B         103 kB
+├ ƒ /api/brief                              233 B         103 kB
+├ ƒ /api/chat                               233 B         103 kB
+├ ƒ /api/conversations                      233 B         103 kB
+├ ƒ /api/day                                233 B         103 kB
+├ ƒ /api/feed                               233 B         103 kB
+├ ƒ /api/feed/discover                      233 B         103 kB
+├ ƒ /api/feed/feedback                      233 B         103 kB
+├ ƒ /api/feed/interests                     233 B         103 kB
+├ ƒ /api/feed/more                          233 B         103 kB
+├ ƒ /api/feed/refresh                       233 B         103 kB
+├ ƒ /api/feed/text                          233 B         103 kB
+├ ƒ /api/intention                          233 B         103 kB
+├ ƒ /api/items                              233 B         103 kB
+├ ƒ /api/items/[id]                         233 B         103 kB
+├ ƒ /api/journal                            233 B         103 kB
+├ ƒ /api/journal/reflect                    233 B         103 kB
+├ ƒ /api/lists                              233 B         103 kB
+├ ƒ /api/memory                             233 B         103 kB
+├ ƒ /api/milestones                         233 B         103 kB
+├ ƒ /api/milestones/[id]                    233 B         103 kB
+├ ƒ /api/notifications/send                 233 B         103 kB
+├ ƒ /api/notifications/send/backup-check    233 B         103 kB
+├ ƒ /api/notifications/send/evening         233 B         103 kB
+├ ƒ /api/notifications/send/goal-review     233 B         103 kB
+├ ƒ /api/notifications/subscribe            233 B         103 kB
+├ ƒ /api/reflection                         233 B         103 kB
+├ ƒ /api/review                             233 B         103 kB
+├ ƒ /api/rewards                            233 B         103 kB
+├ ƒ /api/stats                              233 B         103 kB
+├ ƒ /api/stats/overview                     233 B         103 kB
+├ ƒ /api/suggestions/generate               233 B         103 kB
+├ ƒ /api/tool-events                        233 B         103 kB
+├ ƒ /api/transcribe                         233 B         103 kB
+├ ƒ /api/upload                             233 B         103 kB
+├ ƒ /api/widget/block                       233 B         103 kB
+├ ƒ /api/widget/todos                       233 B         103 kB
+├ ƒ /api/widget/usage                       233 B         103 kB
+└ ƒ /login                                10.1 kB         113 kB
++ First Load JS shared by all              102 kB
+  ├ chunks/1255-5c680abb9db89955.js       46.2 kB
+  ├ chunks/4bd1b696-f785427dddbba9fb.js   54.2 kB
+  └ other shared chunks (total)              2 kB
+
+
+ƒ Middleware                              55.4 kB
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

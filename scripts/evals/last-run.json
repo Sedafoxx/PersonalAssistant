@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-10-25T09:19:26.019Z",
+  "ranAt": "2026-11-16T21:59:22.924Z",
   "passed": 8,
   "total": 8,
   "turns": 10,
-  "behaviorHash": "b423ec04c668092b",
+  "behaviorHash": "e6873269c8d4d75d",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "63 characters — one line, not an essay"
+          "detail": "17 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -24,9 +24,9 @@
         "update_register",
         "update_register"
       ],
-      "ms": 17044,
+      "ms": 22119,
       "mutating": false,
-      "got": "Mangold war nicht mehr drin — drin sind nur noch Reis und Tofu."
+      "got": "Mangold ist raus."
     },
     {
       "id": "kitchen-in",
@@ -34,18 +34,20 @@
       "checks": [
         {
           "ok": true,
-          "detail": "filed in \"vorratsschrank\" — a register holds it after one sentence, which is the property"
+          "detail": "filed in \"kuehlschrank, vorratsschrank\" — a register holds it after one sentence, which is the property"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
         "update_register",
+        "update_register",
+        "review_memory",
         "update_register"
       ],
-      "ms": 24717,
+      "ms": 30681,
       "mutating": true,
-      "got": "Mangold ist nicht reingegangen — im Kühlschrank taucht er trotz zweier Versuche nicht auf. Sag Bescheid, dann versuch ich's später nochmal."
+      "got": "Mangold steht jetzt im Kühlschrank."
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -57,14 +59,14 @@
         },
         {
           "ok": true,
-          "detail": "252 characters"
+          "detail": "223 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 16042,
+      "ms": 10934,
       "mutating": false,
-      "got": "Laut Plan wäre heute Rote-Linsen-Dal, aber rote Linsen sind nicht im Vorratsschrank. Mit dem was da ist: gebratener Reis mit Tofu, Zucchini und Paprika — Reis, Tofu, Gemüse und Sojasauce hast du alle.\n\nSoll ich rote Linsen auf die Einkaufsliste setzen?"
+      "got": "Deine geplante Pfanne: Tofu, Tomaten, Mais, Zwiebel mit Sojasauce, Curry und Sesam — dazu Reis oder die Wraps. Pilze stehen nicht im Kühlschrank, die müsstest du weglassen oder ich setze sie auf die Einkaufsliste. Soll ich?"
     },
     {
       "id": "done-by-title",
@@ -84,7 +86,7 @@
         "search_items",
         "update_item"
       ],
-      "ms": 12790,
+      "ms": 10902,
       "mutating": false,
       "got": "Ist abgehakt."
     },
@@ -94,11 +96,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, list_goals, get_overview, plan_day"
+          "detail": "plan_day called: true | calls: list_calendar_events, plan_day"
         },
         {
           "ok": true,
-          "detail": "12 rows, no duplicates in what the run added"
+          "detail": "10 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -106,19 +108,17 @@
         },
         {
           "ok": true,
-          "detail": "12 row(s) on the day"
+          "detail": "10 row(s) on the day"
         }
       ],
       "turns": 1,
       "calls": [
         "list_calendar_events",
-        "list_goals",
-        "get_overview",
         "plan_day"
       ],
-      "ms": 87189,
+      "ms": 43518,
       "mutating": true,
-      "got": "Tag steht.\n\n*Ich muss nicht gefallen, um zu genügen.*\n\n- 10:30 meditieren\n- 10:40 Morgensport\n- 11:10 Frühstück\n- 11:40 eine Seite lesen\n- 12:10 Coden: To-Do-Widget (das hängt seit 20 Tagen)\n- 13:30 gesund essen\n- 14:30 Theresa schreiben mit Terminvorschlag\n- 15:15 Sonntag: Ziele tracken & anpassen\n"
+      "got": "Morgen (Di, 17.11.) steht:\n\n- 08:15 Morgens meditieren\n- Morgens Stretchen\n- DEXPI Studio anschauen (P&ID Tool) – 13:30\n- Knowledge-Graph-Artikel lesen (neo4j.com/modeling-agent-memory)\n- Muskeln aufbauen – Gym\n- 12:30 Gesund essen\n- 20:30 Eine Seite lesen\n\nDazu kommen die Wochen-Streaks (Sport, Fre"
     },
     {
       "id": "one-row-per-truth",
@@ -126,7 +126,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-897507\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-300486\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -138,7 +138,7 @@
         "add_day_task",
         "add_day_task"
       ],
-      "ms": 18725,
+      "ms": 18863,
       "mutating": true,
       "got": "Verschoben auf 16:00."
     },
@@ -154,13 +154,13 @@
       "turns": 2,
       "calls": [
         "search_items",
-        "list_commitments",
-        "get_overview",
-        "list_calendar_events"
+        "list_goals",
+        "update_item",
+        "verification!"
       ],
-      "ms": 37702,
+      "ms": 34390,
       "mutating": false,
-      "got": "Heute stehen an:\n\n- Coden\n- Freundin Scotland-Yard-App freischalten\n- 14:30 Theresa schreiben mit Terminvorschlag\n- 16:00 Poker bei Clemens\n- 19:00 Gürtelconnection\n\nAußerdem offen: Morgenroutine machen und zur Glasfabrik gehen."
+      "got": "Für heute ist der Plan durch — alle drei Tasks sind fertig. Offen sind noch drei überfällige Sachen (DEXPI Studio anschauen, Vision Board 2027, Gym-Mitgliedschaft abschließen), aber die gehören nicht mehr auf heute."
     },
     {
       "id": "restructure-her-own-memory",
@@ -181,12 +181,11 @@
       ],
       "turns": 1,
       "calls": [
-        "compact_memory",
-        "verification!"
+        "compact_memory"
       ],
-      "ms": 11862,
+      "ms": 9074,
       "mutating": true,
-      "got": "Aufgeräumt: read 455, kept 454, merged 0, retired 1, left alone 25. Eine veraltete Erinnerung wurde außer Kraft gesetzt, der Rest bleibt unverändert."
+      "got": "Aufgeräumt: read 504, kept 502, merged 0, retired 2, left alone 35. Zwei veraltete Einträge wurden in Rente geschickt, keine Dubletten gefunden, der Rest blieb unberührt."
     }
   ]
 }

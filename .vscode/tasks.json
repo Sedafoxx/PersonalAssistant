@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // Keeps the Zoo Code task histories healthy. Zoo Code trims a conversation to fit the
+      // model's context window, and that trim can cut an assistant tool_calls away from its
+      // tool results; its own converter then emits an orphan `tool` message and DeepSeek
+      // rejects the request. This watcher repairs that damage and condenses any thread as soon
+      // as a request reaches ~200k tokens, so the extension never has to trim at all.
+      //
+      // It is global (it watches the extension's whole task store, not this workspace), so one
+      // running copy covers every project. The watcher takes a lock, so starting it from here
+      // and from the logon task at the same time is harmless.
+      "label": "zoo:watch (Zoo Code task-history guard)",
+      "type": "shell",
+      "command": "node scripts/watch-roo-history.mjs --prune-over=200000 --keep=120 --warn-over=200000",
+      "isBackground": true,
+      "runOptions": {
+        "runOn": "folderOpen"
+      },
+      "presentation": {
+        "reveal": "silent",
+        "panel": "dedicated",
+        "group": "zoo"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
