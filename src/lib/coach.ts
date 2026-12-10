@@ -34,6 +34,9 @@ import { getBacklog, formatBacklogForContext } from "./backlog";
 import { getHabitSummaries, habitLine } from "./habits";
 import { kindHasStreak, kindHasTree } from "./goal-kind";
 import { registersForContext } from "./registers";
+import { soulBlock } from "./soul";
+import { getIntention } from "./intention";
+import { ritualBlock, ritualFor, type RitualKind } from "./ritual-playbook";
 
 // --- types ------------------------------------------------------------------
 
@@ -210,6 +213,37 @@ export async function buildAssistantContext(
   // knew the DATE: it could not tell which part of the day it was in. (dates.ts dayPhaseLine.)
   parts.push(dayPhaseLine());
 
+  // HER SOUL — character, not law (2026-12-05). It rides in the per-request context rather than the persona for two
+  // reasons: it is meant to CHANGE (she may revise a section in a turn), and the persona's character budget is a
+  // ratchet that should pay for rules, not for who she is. Best-effort like every other section: a soul read that
+  // fails must not cost a turn.
+  parts.push(await soulBlock().catch(() => ""));
+
+  // WHICH RITUAL, IF ANY — and only then its playbook (2026-12-08, his ask: "can't you do like an evening reflection
+  // skill?"). Two triggers, because a ritual spans several turns while only the first carries the word:
+  //   · he named it ("machen wir die abend reflexion"), or
+  //   · it is mid-flight: an intention row that is not completed, or (after 18:00) a reflection that is still open.
+  // The playbook is the METHOD (lib/ritual-playbook.ts) — never a question bank, and never part of the persona.
+  try {
+    let ritual: RitualKind | null = ritualFor(opts.intent ?? "");
+    if (!ritual) {
+      const today = logicalDay();
+      const hour = Number(
+        new Intl.DateTimeFormat("de-AT", { hour: "2-digit", hour12: false, timeZone: "Europe/Vienna" }).format(new Date())
+      );
+      const intention = await getIntention(today);
+      if (intention && !intention.completed) ritual = "intention";
+      else if (hour >= 18) {
+        const evening = await getReflection(today);
+        if (!evening?.completed) ritual = "reflection";
+      }
+    }
+    const method = ritualBlock(ritual);
+    if (method) parts.push(method);
+  } catch {
+    // no intention/reflection table, or no clock: she simply runs the ritual without the written method
+  }
+
   // THE REGISTER — what he HAS right now, before anything about goals or plans.
   //
   // It is injected WHOLE rather than retrieved, because the failure it fixes was a miss and not a
@@ -238,10 +272,19 @@ export async function buildAssistantContext(
                 ? `[${habitLine(summary)} · milestones ${tree}]`
                 : `[${habitLine(summary)}]`
               : `[${tree}]`;
+            // WHAT HAPPENED ON THE LAST DAYS, not just that they counted (2026-12-05). His question "was hab ich am
+            // chest tag gemacht, wir haben fix min 4 übungen gemacht" had to be answerable from the context; before
+            // this the ledger could only say a day counted, so the answer had to be invented or refused.
+            // Typed explicitly: `habitSummaries` falls back to `new Map()` on error, so the sum type here is `any`.
+            const recentNotes: { day: string; note: string }[] = summary?.recentNotes ?? [];
+            const recent = recentNotes
+              .slice(0, 3)
+              .map((n) => `${n.day.slice(5)} ${n.note}`)
+              .join("; ");
             const kind =
               g.kind === "both" ? " {habit + milestones}" : g.kind === "habit" ? " {habit}" : "";
             const cadence = g.cadence ? ` (${g.cadence})` : "";
-            return `- ${g.title}${g.description ? ` — ${g.description}` : ""} ${metric}${cadence}${kind}`;
+            return `- ${g.title}${g.description ? ` — ${g.description}` : ""} ${metric}${recent ? ` · zuletzt: ${recent}` : ""}${cadence}${kind}`;
           })
           .join("\n")
     );
@@ -254,15 +297,38 @@ export async function buildAssistantContext(
   let dayDone = 0;
   let dayTotal = 0;
   let dayDue: Item[] = [];
+  let dayWeek: Item[] = [];
   try {
     const day = await getDay();
     dayTasks = day.today.slice(0, 10);
     dayDone = day.counts.done;
     dayTotal = day.counts.total;
     dayDue = day.due.slice(0, 10);
+    dayWeek = day.week.slice(0, 10);
   } catch {
     dayTasks = [];
     dayDue = [];
+    dayWeek = [];
+  }
+
+  // YESTERDAY, IN HIS OWN WORDS (2026-12-08). The intention and the evening reflection are only conversations if she
+  // can refer to what he actually said: "gestern wolltest du strategischer priorisieren — hat das geklappt?" is a
+  // question; "worum geht es heute wirklich?" is a slot in a form. One short block, best-effort like the rest, and
+  // clipped: it rides in every turn of the day it is relevant to.
+  try {
+    const yesterday = logicalDay(new Date(Date.now() - 86_400_000));
+    const prior = await getReflection(yesterday);
+    const well = (prior?.went_well ?? "").trim().slice(0, 400);
+    const improve = (prior?.could_improve ?? "").trim().slice(0, 300);
+    if (well || improve) {
+      parts.push(
+        `## Gestern, in seinen Worten\n` +
+          (well ? `Gut: ${well}\n` : "") +
+          (improve ? `Vorsatz: ${improve}\n` : "")
+      );
+    }
+  } catch {
+    // no reflection yesterday, or no table — never cost him a turn
   }
 
   if (dayOutcomeHasTasks(dayTasks, dayTotal)) {
@@ -282,6 +348,17 @@ export async function buildAssistantContext(
       `## Today's plan\n` +
         `${dayDone}/${dayTotal} done\n` +
         dayTasks.map(formatDayLine).join("\n")
+    );
+  }
+
+  // THIS WEEK (2026-11-22, his ask: "if i say i wanna do sth this week … i want the todos to be collected
+  // there"). Shown for two reasons: she can pull one into today when it genuinely fits, and "was steht diese
+  // Woche an?" is answerable from context instead of a guess. The heading says what it is — a week todo is NOT
+  // an obligation for today, and reporting it as one would be the "everything is due now" noise he dislikes.
+  if (dayWeek.length) {
+    parts.push(
+      `## This week (week todos — no day yet; pull one into today only if he wants)\n` +
+        dayWeek.map((i) => `- ${i.status === "done" ? "[done] " : ""}${i.title}`).join("\n")
     );
   }
 
@@ -459,16 +536,34 @@ export async function buildAssistantContext(
       // the plan can weave it in without asking, and the note that carries it is named so the sentence is
       // never mysterious. It is not a task and has no box to tick.
       try {
-        const { affirmationOfDay } = await import("./affirmations");
-        const a = await affirmationOfDay();
+        // THE DAY'S OWN LINE FIRST (2026-12-08). When she wrote one from his morning intention, it is the sentence that
+        // fits today — and the label says where it came from, so a sentence of hers is never passed off as one of his.
+        const { affirmationForToday } = await import("./affirmation-day");
+        const a = await affirmationForToday();
         if (a.text) {
+          const from =
+            a.source === "nova"
+              ? "written by you this morning from his intention"
+              : `from his own pool${a.count > 1 ? `, ${a.count} sentences` : ""}`;
           parts.push(
-            `## Affirmation of the day (from his note "${a.source}"${a.count > 1 ? `, ${a.count} sentences` : ""})\n` +
+            `## Affirmation of the day (${from})\n` +
               `"${a.text}"\nWeave it into a plan when one is made — do NOT ask whether to include it, and never turn it into a task.`
           );
         }
+        if (a.week?.lines.length) {
+          parts.push(
+            `## Diese Woche, qualitativ (${a.week.weekStart}${a.week.isCurrent ? "" : ", die letzte Woche mit Zeilen"})\n` +
+              a.week.lines.map((l) => `- ${l}`).join("\n") +
+              `\nA direction, not tasks: never add a checkbox for these. ` +
+              // THE TWO PLACES ARE NOT THE SAME PLACE (2026-12-09). He said "add sth to my weekly affirmations" and she
+              // wrote into his daily pool, then told him "in den Affirmationen steht jetzt …" — and the block he was
+              // looking at never changed. Naming the tool call is the cheapest way to stop that happening again.
+              `If he asks to change these, use add_affirmation with where="week" — the "Affirmation of the day" above ` +
+              `is his own separate, daily list.`
+          );
+        }
       } catch {
-        // an unreadable affirmation note must never break the context
+        // an unreadable affirmation must never break the context
       }
 
       // EVENT OPTIONS (his note, 2026-10-10): what he COULD do, in the context, so the day planner can
@@ -1073,7 +1168,8 @@ Scheduling rules:
 - Cover the useful waking hours (usually 08:00–22:00). Include meals and at least one real break and downtime in the evening.
 - Anchor around existing events (don't overlap them; leave travel/buffer around them).
 - Derive tasks from the user's active-goal MILESTONES: break an open milestone into one small, doable block, and use the exact goal title.
-- Tie most working/focus blocks to ONE of their active goals (use the exact goal title), so the day moves goals forward. If a block serves no goal, say so honestly in "why" — habits, meals, rest and genuine admin are allowed to serve none.
+- Tie most working/focus blocks to ONE of their active goals (use the exact goal title), so the day moves goals forward. If a block serves no goal, say so honestly in "why" — meals, rest and genuine admin are allowed to serve none.
+- NEVER plan a STREAK or habit goal as a block, and never use type "habit". Streaks live as the flames on his Today tab: he taps them there and the ledger keeps the day, so a streak block or todo is a SECOND copy of something he already tracks — the app drops such a block instead of writing it. Plan only concrete work: work, appointments, milestone steps, meals, a real break.
 - Do NOT pad the day. Do not fill hours because hours exist, and do not make every block the same kind of small chore: at most one admin/errand block unless something is genuinely urgent today. A shorter honest day beats a full-looking one.
 - Keep blocks 30–120 min. AT MOST 10 blocks — count them before you return, and cut the weakest rather than exceeding it. Be humane: no back-to-back grind; if mood is low, lighter and fewer.
 - Include any urgent open todos as "task" blocks.
@@ -1086,7 +1182,7 @@ Return ONLY JSON:
 {"headline":"one-line theme for the day",
  "strategy":"2-4 sentences of plain prose written TO the user: what needs movement and the evidence, the two or three ways you weighed and their trade-off, and the one you chose and why. Never restate the schedule here — this is the thinking, not the timetable.",
  "backlog_used":[{"title":"exact title of a backlog item you scheduled","reason":"one clause: why today is a reasonable day for it"}],
- "blocks":[{"start":"09:00","end":"10:00","title":"...","type":"focus|task|habit|break|event|social|admin","goal":"exact goal title or null","why":"...","required":true,"priority":2}],
+ "blocks":[{"start":"09:00","end":"10:00","title":"...","type":"focus|task|break|event|social|admin","goal":"exact goal title or null","why":"...","required":true,"priority":2}],
  "note":"one-sentence coach tip"}`;
 
 // Coerce an LLM-supplied priority into the app's 1–5 scale. Anything malformed
@@ -1186,18 +1282,19 @@ export async function planDay(day = localDay()): Promise<DayPlan> {
         })
         .join("\n")}`
     );
-  // Say what a streak IS, and what keeps it: the planner otherwise treats a habit like a project
-  // and either ignores it or proposes a milestone-style push.
+  // Say what a streak IS and what keeps it — and, since 2026-11-20, that it is NOT a plan row. His spec:
+  // "Streaks dürfen NICHT als Tasks im Tagesplan auftauchen. Sie laufen stattdessen als Flammen im
+  // Today-Tab … Der Tagesplan soll nur echte, konkrete Aufgaben enthalten." The numbers stay in the prompt
+  // because a plan that ignores what he is trying to keep is a bad plan; what changed is that the plan no
+  // longer CONTAINS them.
   if (habitIds.length)
     parts.push(
-      "## Streaks\nA STREAK is a daily thing, not a project: it advances when its todo for today is " +
-        "completed or the evening reflection proves it, and it breaks on the first silent day. Priorities " +
-        "in a streak are reliability, not volume — a small block that happens every day beats a big one " +
-        "that happens once. Today's streaks also get a todo each; give each one a slot if it needs one " +
-        "(type 'habit'). CRUCIAL: if you schedule a streak as its own block, NAME THAT STREAK IN THE " +
-        "BLOCK'S `goal` FIELD. A block linked to a streak IS that streak's todo for the day, so no second " +
-        "entry is added — and without the link the plan cannot tell that 'Morgensport / Workout' and " +
-        "'Morgens Sport machen' are the same daily commitment, so the same thing appears twice on the list."
+      "## Streaks\nA STREAK is a recurring commitment, not a project: it advances from the evidence ledger " +
+        "— the flames on his Today tab, where one tap per period is the record — and it breaks on the first " +
+        "silent period. Priorities in a streak are reliability, not volume. Treat these as context ONLY: " +
+        "they tell you what he is protecting and how he is doing at it. DO NOT schedule one — no block, no " +
+        "todo, no type 'habit', and never name a streak goal on a block; a block like that is refused when " +
+        "the plan is written. Plan the real work around them: work, appointments, milestone steps, meals, rest."
     );
   try {
     const msLines: string[] = [];
@@ -1316,6 +1413,16 @@ export async function applyPlan(input: ApplyPlanInput): Promise<{ events: number
   let events = 0;
   let todos = 0;
 
+  // A STREAK IS NOT A TASK (2026-11-20, his spec — see the note in planDay). The planner is told not to emit
+  // streak blocks; this is the second line of defence, because an old stored plan or a model that ignores the
+  // rule must not silently become a row. His flame grid is the home of a streak, and a todo here would be the
+  // duplicate he complained about for months ("todos were created in 2 ways like Morgensport and sth else").
+  const streakGoalIds = new Set(
+    (await getGoals("active")).filter((g) => kindHasStreak(g.kind)).map((g) => g.id)
+  );
+  const isStreakBlock = (b: PlanBlock, goalId: string | null): boolean =>
+    b.type === "habit" || (!!goalId && streakGoalIds.has(goalId));
+
   for (let i = 0; i < input.blocks.length; i++) {
     const b = input.blocks[i];
     if (input.asCalendar) {
@@ -1333,6 +1440,11 @@ export async function applyPlan(input: ApplyPlanInput): Promise<{ events: number
     }
     if (input.asTodos && b.type !== "break") {
       try {
+        // Resolve the block's goal TITLE to an id so the todo is tied to the
+        // goal; stays null when the title does not match an active goal.
+        const goalId = await resolveGoal(b.goal);
+        if (isStreakBlock(b, goalId)) continue;
+
         // Applying a plan twice must not create the work twice. On 2026-09-18 the
         // same block was written to the day twice, which is how three duplicate
         // pairs of todos ended up in the list. An open todo with the same title
@@ -1340,9 +1452,6 @@ export async function applyPlan(input: ApplyPlanInput): Promise<{ events: number
         const already = await findDayTaskByTitle(input.day, b.title);
         if (already) continue;
 
-        // Resolve the block's goal TITLE to an id so the todo is tied to the
-        // goal; stays null when the title does not match an active goal.
-        const goalId = await resolveGoal(b.goal);
         await createItem({
           type: "todo",
           title: b.title,
@@ -1366,24 +1475,13 @@ export async function applyPlan(input: ApplyPlanInput): Promise<{ events: number
 
   // --- every streak gets a todo, every time the day is planned --------------
   //
-  // Requested 2026-09-22: "every time i plan my day with NOVA, i want a todo to be created for each
-  // streak". Deliberately NOT left to the model: a habit that is not on the list is a habit that
-  // gets forgotten, and the number only moves when the day's todo is completed — completing an item
-  // linked to a goal records task evidence (see updateItem in lib/db.ts), which is exactly what the
-  // streak counts. So this is the closed loop: plan the day → the streak has a todo → tick it → the
-  // streak advances.
+  // NO STREAK TODOS ANY MORE (2026-11-20, his spec: "Streaks dürfen NICHT als Tasks im Tagesplan auftauchen …
+  // Sie laufen stattdessen als Flammen im Today-Tab … Der Tagesplan soll nur echte, konkrete Aufgaben enthalten").
   //
-  // Idempotent through findDayTaskByTitle, which matches any non-archived status, so a re-plan (or a
-  // block the model already wrote under the same title) returns the existing row instead of a twin.
-  // The goal's own title is the todo title, so the same habit always reads the same in the list.
-  if (input.asTodos) {
-    // The rule itself lives in day.ts (ensureHabitTodos), so that it holds for EVERY planning path
-    // and not only for this one. Imported inside the function body, the same way this file pulls in
-    // milestones, to keep the module graph flat.
-    const { ensureHabitTodos } = await import("./day");
-    const streaks = await ensureHabitTodos(input.day).catch(() => ({ created: 0, titles: [] }));
-    todos += streaks.created;
-  }
+  // This branch used to write one todo per active streak into the day — requested on 2026-09-22, when a streak
+  // could ONLY advance by completing an item, and reversed now that the flame grid is the home of a streak and
+  // its tap records the evidence directly. The flag is still accepted because callers pass it; it now creates
+  // nothing, and `todos` counts only the real tasks below.
 
   return { events, todos };
 }

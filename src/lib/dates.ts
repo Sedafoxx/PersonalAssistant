@@ -116,6 +116,30 @@ export function todayLocal(date: Date = new Date()): string {
   }).format(date);
 }
 
+/**
+ * `day` moved by whole calendar days, as YYYY-MM-DD. Pure.
+ *
+ * UTC arithmetic on a plain date, so it cannot drift across a DST change and cannot depend on the runtime's zone —
+ * which is what a day string deserves. Added 2026-12-08 for the calendar's DAY view, where ‹ › step one day.
+ */
+export function shiftIsoDay(day: string, delta: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The Monday of the week containing `day` — the calendar's first column, and the key the week route expects. Pure.
+ *
+ * The calendar client needs it (the day view must know which week to load when it steps past a Sunday), and it must
+ * not import lib/day.ts or lib/affirmation-day.ts for one line of arithmetic: those read a database.
+ */
+export function weekMonday(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  const offset = (d.getUTCDay() + 6) % 7; // Mon = 0 … Sun = 6
+  return shiftIsoDay(day, -offset);
+}
+
 /** The zone every day boundary in this app is anchored to. */
 const TZ = "Europe/Vienna";
 

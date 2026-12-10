@@ -1,5 +1,11 @@
 import { createServiceClient } from "./supabase";
 import { logicalDay } from "./dates";
+import type { ChatMedia } from "./media";
+
+// Columns every reader returns. `media` is the picture a turn carried (migration 0053): the screen renders it,
+// the model gets its reading (lib/media.ts contentForModel), and a transcript without it would show a photo as
+// an empty message.
+const MESSAGE_COLS = "role,content,created_at,media";
 
 // Persist chat turns so the suggestion engine can learn from how the user
 // actually talks to the assistant (where it fails, what they repeat, what they
@@ -35,7 +41,7 @@ export interface LogChatOptions {
  * empty array means nothing was written — a logging failure is never fatal.
  */
 export async function logChatMessages(
-  msgs: { role: "user" | "assistant"; content: string }[],
+  msgs: { role: "user" | "assistant"; content: string; media?: ChatMedia | null }[],
   opts: LogChatOptions = {}
 ): Promise<string[]> {
   // EXPLICIT, INCREASING created_at (2026-10-04). Both rows used to be written in one insert with the
@@ -49,16 +55,30 @@ export async function logChatMessages(
   // The user row carries when he ASKED; the assistant row carries when it ANSWERED (2026-10-14).
   // Still explicit and still strictly increasing, so the ordering fix of 2026-10-04 above is untouched —
   // the gap simply became meaningful instead of one millisecond.
+  //
+  // STRICTLY INCREASING FOR ANY BATCH, not just the two-row turn (2026-12-10). `asked + index` on top of the
+  // per-role choice COLLIDED as soon as one call carried more than one turn: with four rows (question, answer,
+  // question, answer) both the first answer and the second question landed on `asked + 2`, so every reader that
+  // takes "the newest n" by `created_at` had a tie to break — and `conversations-test` caught it returning the
+  // OLDEST pair as the model's window. A stamp that must be comparable may never depend on the role.
   const asked = typeof opts.startedAt === "number" ? opts.startedAt : base;
+  let stamp = Math.min(asked, base) - 1;
   const rows = msgs
-    .map((m, index) => ({
-      role: m.role,
-      content: m.content.trim(),
-      client_id: opts.clientId ?? null,
-      conversation_id: opts.conversationId ?? null,
-      created_at: new Date((m.role === "user" ? Math.min(asked, base) : Math.max(base, asked + 1)) + index).toISOString(),
-    }))
-    .filter((m) => m.content.length > 0);
+    .map((m) => {
+      const wanted = m.role === "user" ? Math.min(asked, base) : Math.max(base, asked + 1);
+      stamp = Math.max(stamp + 1, wanted);
+      return {
+        role: m.role,
+        content: m.content.trim(),
+        media: m.media ?? null,
+        client_id: opts.clientId ?? null,
+        conversation_id: opts.conversationId ?? null,
+        created_at: new Date(stamp).toISOString(),
+      };
+    })
+    // A PICTURE WITHOUT WORDS IS STILL A TURN (2026-11-23): "sending only a photo" is the common case now that
+    // the photo is the message, and a row with no text must not be dropped on the floor.
+    .filter((m) => m.content.length > 0 || m.media !== null);
   if (rows.length === 0) return [];
   try {
     const db = createServiceClient();
@@ -73,21 +93,39 @@ export async function logChatMessages(
 /** One message by id — what a background retry needs to know what it is answering (2026-10-18). */
 export async function getChatMessage(
   id: string
-): Promise<{ id: string; role: string; content: string; created_at: string; conversation_id: string | null } | null> {
+): Promise<{
+  id: string;
+  role: string;
+  content: string;
+  created_at: string;
+  conversation_id: string | null;
+  media: ChatMedia | null;
+} | null> {
   const db = createServiceClient();
   const { data, error } = await db
     .from("chat_messages")
-    .select("id,role,content,created_at,conversation_id")
+    .select("id,role,content,created_at,conversation_id,media")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return (data as { id: string; role: string; content: string; created_at: string; conversation_id: string | null } | null) ?? null;
+  return (
+    (data as {
+      id: string;
+      role: string;
+      content: string;
+      created_at: string;
+      conversation_id: string | null;
+      media: ChatMedia | null;
+    } | null) ?? null
+  );
 }
 
 export interface ChatMessageRow {
   role: string;
   content: string;
   created_at: string;
+  /** The picture/file this turn carried, if any (migration 0053). */
+  media?: ChatMedia | null;
 }
 
 /**
@@ -109,11 +147,33 @@ export function orderTurns(rows: ChatMessageRow[]): ChatMessageRow[] {
   });
 }
 
+/**
+ * THE CHEAPEST QUESTION IN THE APP: "what is the newest row in this conversation?" (2026-12-09)
+ *
+ * His report — *"manchmal ist eine Nachricht von Nova schon ready, aber ich muss den browser refreshen"* — is a
+ * question about HOW the panel learns that something arrived. It knew of three doors, and only ever watched one: its
+ * own stream. An answer can also be written by the queue (a `chat_turn` job that outlived its request), by the phone's
+ * poke, or by the morning run — and then the row exists while the screen knows nothing. So the panel asks this
+ * instead: one row, one column, no model, no thread. When the timestamp moves, it re-reads.
+ */
+export async function newestMessageAt(conversationId: string): Promise<string | null> {
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("chat_messages")
+    .select("created_at")
+    .eq("conversation_id", conversationId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return (data as { created_at: string } | null)?.created_at ?? null;
+}
+
 export async function getRecentChat(limit = 40): Promise<ChatMessageRow[]> {
   const db = createServiceClient();
   const { data, error } = await db
     .from("chat_messages")
-    .select("role,content,created_at")
+    .select(MESSAGE_COLS)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
@@ -134,7 +194,7 @@ export async function getConversationTurns(
   const db = createServiceClient();
   const { data, error } = await db
     .from("chat_messages")
-    .select("role,content,created_at")
+    .select(MESSAGE_COLS)
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -172,7 +232,7 @@ export async function getConversationWindow(
   const db = createServiceClient();
   let query = db
     .from("chat_messages")
-    .select("role,content,created_at")
+    .select(MESSAGE_COLS)
     .eq("conversation_id", conversationId)
     .gte("created_at", dayWindowStart(days));
   // `before` exists because the route now writes his message BEFORE it answers (2026-10-15): the history read
@@ -206,7 +266,7 @@ export async function getConversation(
   const db = createServiceClient();
   const { data, error } = await db
     .from("chat_messages")
-    .select("role,content,created_at")
+    .select(MESSAGE_COLS)
     .eq("client_id", clientId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -224,7 +284,7 @@ export async function getThread(
   const db = createServiceClient();
   const { data, error } = await db
     .from("chat_messages")
-    .select("role,content,created_at")
+    .select(MESSAGE_COLS)
     .eq("client_id", clientId)
     .order("created_at", { ascending: false })
     .limit(limit);

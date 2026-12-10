@@ -13,7 +13,8 @@ import { getTaskTrend, getDayMetrics, getMovementToday, localDay } from "@/lib/d
 import { getMoodHistory, getDailyWins } from "@/lib/coach";
 import { getLifeKpis } from "@/lib/kpis";
 import { balance as coinBalance } from "@/lib/rewards";
-import { getUsageSummary } from "@/lib/usage";
+import { recentLedgerNotes } from "@/lib/stats-notes";
+import { recentReflectionWords } from "@/lib/week-words";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +46,16 @@ export async function GET() {
     // over, so it was a frozen number. The reflection streak is the live one.
     const reflectionStreak = num(await getReflectionStreak().catch(() => 0));
 
-    // The phone, gathered by the Android app and read here (lib/usage.ts). Best-effort like every other
-    // source in this route: a missing table must not blank the Stats tab. `null` is deliberate and the
-    // panel renders it as "could not read", never as a day without phone use — those are different facts.
-    const usage = await getUsageSummary().catch(() => null);
+    // THE PHONE CARD IS GONE (2026-12-06). Its table (`app_usage`) is written by the Android app, which is
+    // discontinued, and the query failed outright in this project — so the card was a permanent "nothing recorded
+    // today yet", which reads as a day without phone use. A source that can never arrive is not a statistic.
+    //
+    // WHAT HE ACTUALLY DID is now the ledger's notes: the one store that knows a gym session's sets and reps.
+    const ledgerNotes = await recentLedgerNotes().catch(() => []);
+
+    // AND WHAT HE SAID ABOUT IT (2026-12-06). His correction: "not everything can be measured in x/7. it is more of
+    // a feeling and how i report." So the week's own words travel with the numbers — and they are the headline.
+    const weekWords = await recentReflectionWords().catch(() => []);
 
     const activeGoals: Goal[] = await getGoals("active").catch(() => []);
 
@@ -127,7 +134,8 @@ export async function GET() {
         tasksCompleted: num(life.tasksCompleted),
       },
       reflectionStreak,
-      usage,
+      ledgerNotes,
+      weekWords,
       goals: goalsWithMilestones,
       milestoneTasks,
       habits: Object.fromEntries(habitSummaries),

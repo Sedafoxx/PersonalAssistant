@@ -11,9 +11,11 @@
 // The push is idempotent (`notified_at`) for the same reason a reminder is: one job, one buzz.
 
 import { getChatMessage, getConversationWindow, logChatMessages } from "./chat-log";
+import { contentForModel } from "./media";
 import { claimJob, completeJob, markJobNotified, retryOrFail, type Job } from "./jobs";
 import { pushToAll } from "./notify-run";
 import { weeklyReview } from "./weekly-review";
+import { toPlainText } from "./inline-format";
 
 /**
  * What a runner returns. A plain string is DELIVERED: posted into the conversation and pushed. An object with
@@ -78,21 +80,29 @@ export const JOB_RUNNERS: Record<string, JobRunner> = {
       import("./coach"),
     ]);
 
+    // A PICTURE IS A PICTURE (2026-11-23): the row stores the photo and the vision model's reading separately, so
+    // the retry has to put the reading back in front of his words — exactly as the route does. Without this, a
+    // turn rescued by the queue would answer "was ist auf dem Bild?" with no idea what the picture shows.
+    const asked = contentForModel(question.content, question.media);
+
     const [history, userContext] = await Promise.all([
       // Everything BEFORE his sentence: the history as it was when he asked, which is what the route reads too.
       getConversationWindow(conversationId, { days: 2, maxTurns: 40, before: question.created_at }),
-      buildAssistantContext({ intent: question.content }).catch(() => undefined),
+      buildAssistantContext({ intent: asked }).catch(() => undefined),
     ]);
 
     const reply = await runAssistant(
       [
         ...history.map((m) => ({
           role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
-          content: m.content,
+          content: contentForModel(m.content, m.media),
         })),
-        { role: "user" as const, content: question.content },
+        { role: "user" as const, content: asked },
       ],
-      { userContext, conversationId }
+      // lane "job": this turn was finished by the queue, not by the stream. The ledger now records which door a
+      // turn came through, so "slow answers" can be split into "the model was slow" and "the stream gave up and
+      // the queue finished it" instead of being one undifferentiated complaint.
+      { userContext, conversationId, lane: "job" }
     );
 
     const answer = reply.split("[[CHOICES]]")[0].trim();
@@ -111,10 +121,17 @@ export interface RunOutcome {
   error?: string;
 }
 
-/** The first line of a result, short enough for a notification body. */
+/**
+ * The first line of a result, short enough for a notification body.
+ *
+ * The marks come OFF here (2026-12-05): she is now allowed — and encouraged — to bold the key noun of a bullet,
+ * and a push notification has no styles at all, so without this the buzz would read "**Gym** — dritte Einheit".
+ * The message in the app keeps its formatting; only the notification is plain.
+ */
 function headline(text: string): string {
   const line = text.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "";
-  return line.length > 140 ? `${line.slice(0, 137)}…` : line;
+  const plain = toPlainText(line);
+  return plain.length > 140 ? `${plain.slice(0, 137)}…` : plain;
 }
 
 /**

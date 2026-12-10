@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { MessageBubble, type Message, type Choices } from "./MessageBubble";
 import { useVoiceInput } from "@/lib/useVoiceInput";
+import { MAX_UPLOAD_BYTES, shrinkImage, tooBigMessage, uploadFailureMessage } from "@/lib/image-shrink";
 import { BRIEF_DAY_KEY, shouldShowBrief, turnDay } from "@/lib/brief-day";
 import { logicalDay } from "@/lib/dates";
 import { dayDividerLabels } from "@/lib/chat-days";
@@ -88,7 +89,15 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   const [messages, setMessages] = useState<Message[]>([WELCOME]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [attachedFile, setAttachedFile] = useState<{ name: string; text: string } | null>(null);
+  // `path`/`url` are set for a PICTURE that has been stored (2026-11-23): the bytes live in the private bucket and
+  // the message references them, so the bubble can show the image instead of a transcript. `text` is the vision
+  // model's reading — it still goes to the model, and never into the bubble.
+  const [attachedFile, setAttachedFile] = useState<{
+    name: string;
+    text: string;
+    path?: string;
+    url?: string;
+  } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   // TYPING WHILE SHE IS STILL WORKING (2026-10-26). His words: "when NOVA replied and is still working, i cannot
   // type into the message box field. like it is locked. but NOVA can work in the background and queue the
@@ -106,6 +115,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // True while something of his is still owed in the background — the panel pokes the queue and keeps the
   // status line honest until the answer lands (see the effect below).
   const [jobWatch, setJobWatch] = useState(false);
+  // THE SENTENCE SHOWN WHILE THE ANSWER IS OWED (2026-12-09). His report: "manchmal ist eine Nachricht von Nova schon
+  // ready, aber ich muss den browser refreshen — ich will sie sofort sehen wenn sie da ist." A state and not a chat
+  // bubble on purpose: a placeholder message would bury the state machine (the thread must keep ENDING on his
+  // message while an answer is owed, or nothing can tell "answered" from "still waiting").
+  const [waiting, setWaiting] = useState<string | null>(null);
   // HOW LONG HAS SHE BEEN WORKING (2026-10-28). His report: "ich schicke eine Antwort ab, dann kommt irgendwie kein
   // feedback und dann schick ich nochmal was ein und 5 min später refreshe ich und ich hab anscheinend eine antwort
   // gekriegt dazwischen". Nothing was lost — the silence was the problem, and a spinner with no number on it is
@@ -229,6 +243,9 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     async (id: string | null, opts: { allowBrief?: boolean } = {}) => {
       setConversationId(id);
       setMultiSel({});
+      // A re-read of the thread answers the wait by definition — whether the answer came from the stream, the queue or
+      // another device.
+      setWaiting(null);
       if (!id) {
         setMessages([WELCOME]);
         setBrief(null);
@@ -252,7 +269,25 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
           .filter((r) => r.role === "user" || r.role === "assistant")
           // `at` rides along so the day dividers can group the thread: it is the server's timestamp for a
           // stored turn, and absent for one he sends from this screen (which inherits the previous turn's day).
-          .map((r) => ({ role: r.role as "user" | "assistant", content: r.content, at: r.created_at }));
+          // A stored picture comes back as a picture: `media.path` → /api/media/<path>, which sits behind the login.
+          .map((r) => {
+            const media = (r as { media?: { path?: unknown; name?: unknown } | null }).media;
+            const path = media && typeof media.path === "string" ? media.path : "";
+            return {
+              role: r.role as "user" | "assistant",
+              content: r.content,
+              at: r.created_at,
+              ...(path
+                ? {
+                    media: {
+                      path,
+                      url: `/api/media/${path}`,
+                      name: typeof media?.name === "string" ? media.name : undefined,
+                    },
+                  }
+                : {}),
+            };
+          });
         setMessages(restored.length > 0 ? restored : [WELCOME]);
         // A THREAD THAT ENDS ON HIS OWN MESSAGE IS NOT FINISHED (2026-10-28) — it is a turn that is still owed an
         // answer, usually because the 60-second ceiling killed the stream and the queue is finishing it. Watching
@@ -418,14 +453,14 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
   // message is being finished in the background, because the second state is the one that used to look like a
   // frozen page.
   useEffect(() => {
-    if (!loading && !jobWatch) {
+    if (!loading && !jobWatch && !waiting) {
       setBusySeconds(0);
       return;
     }
     setBusySeconds(0);
     const id = setInterval(() => setBusySeconds((n) => n + 1), 1000);
     return () => clearInterval(id);
-  }, [loading, jobWatch]);
+  }, [loading, jobWatch, waiting]);
 
   // Reads a file into text: plain-text types client-side, everything else
   // (PDF/DOCX/…) via the server parser at /api/upload.
@@ -468,26 +503,134 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     };
   }, [jobWatch, conversationId, openConversation]);
 
+  // ---- THE THREAD WATCH: "sofort sehen, wenn sie da ist" (2026-12-09, his report) ----
+  //
+  // The panel used to learn about an answer from ONE door: its own stream. There are three — the stream, the QUEUE (a
+  // chat_turn job that outlives the request) and ANOTHER DEVICE (his phone pokes /api/widget/jobs, the morning run
+  // finishes the queue). The ledger shows what that costs: 88 chat_turn jobs in three days, a dozen of them STARTED
+  // four to ten hours after the turn, i.e. the answer was written while no tab was watching. The row existed; the
+  // screen never knew; a refresh re-read it. That is his symptom, exactly.
+  //
+  // So while an answer is OWED, ask the cheapest question there is — "what is the newest row?" (one row, no thread, no
+  // model) — and re-read the thread only when that timestamp MOVES. The first answer is the baseline (his own
+  // message, already on screen). The tab also asks once more the moment it becomes visible again: a suspended phone
+  // is precisely when the answer lands unseen.
+  const awaitingAnswer =
+    loading || jobWatch || waiting !== null || messages[messages.length - 1]?.role === "user";
+
+  useEffect(() => {
+    if (!awaitingAnswer || !conversationId) return;
+    let cancelled = false;
+    let seen: string | null = null;
+    let reloads = 0;
+    const startedAt = Date.now();
+
+    const check = async (): Promise<void> => {
+      if (cancelled) return;
+      // A wait that never resolves must not poll for ever — longer than any turn, so a real answer always wins.
+      if (Date.now() - startedAt > 25 * 60_000 || reloads > 3) return;
+      try {
+        const res = await fetch(`/api/chat?head=1&conversation_id=${encodeURIComponent(conversationId)}`);
+        const data = (await res.json()) as { at?: string | null };
+        if (cancelled || !data.at) return;
+        if (seen === null) {
+          seen = data.at; // the row already on screen
+          return;
+        }
+        if (data.at !== seen) {
+          seen = data.at;
+          reloads += 1;
+          await openConversation(conversationId, { allowBrief: false });
+        }
+      } catch {
+        // A failed check is nothing he needs to see: the next one tries again (and the visible tab checks last).
+      }
+    };
+
+    void check();
+    const id = window.setInterval(() => void check(), 3000);
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible") void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [awaitingAnswer, conversationId, openConversation]);
+
   async function handleFile(file: File) {
     setFileError(null);
     try {
       let text: string;
       if (TEXT_EXTS.test(file.name)) {
-        if (file.size > 4 * 1024 * 1024) {
+        if (file.size > MAX_UPLOAD_BYTES) {
           setFileError("Text file too large (max 4 MB).");
           return;
         }
         text = await file.text();
-      } else {
-        const fd = new FormData();
-        fd.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) {
-          setFileError(data.error ?? "Upload failed");
+      } else if (IMAGE_RE.test(file.name)) {
+        // A PICTURE IS STORED, THEN READ (2026-11-23). His words: "when i send an image it is converted to text i
+        // think. i want this to happen in the background while the user sees the image as an image in the chat."
+        //
+        // So the bytes go to /api/media (a private bucket), the reading comes back as `text`, and the SCREEN gets
+        // a path + url. The bubble renders the photo; `text` is handed to the model as media.description. Still
+        // shrunk first: a camera picture is 3–8 MB and the platform accepts ~4.5 MB of request body.
+        const prepared = await shrinkImage(file);
+        if (prepared.size > MAX_UPLOAD_BYTES) {
+          setFileError(tooBigMessage(prepared.size));
           return;
         }
-        text = data.text ?? "";
+        const fd = new FormData();
+        fd.append("file", prepared);
+        const res = await fetch("/api/media", { method: "POST", body: fd });
+        // NEVER assume JSON (2026-11-22): a platform 413 or a proxy page is not ours, and res.json() on it threw
+        // the platform's message into his face instead of naming the problem.
+        const raw = await res.text();
+        let parsed: { path?: unknown; url?: unknown; text?: unknown; warning?: unknown } = {};
+        try {
+          parsed = JSON.parse(raw) as { path?: unknown; url?: unknown; text?: unknown; warning?: unknown };
+        } catch {
+          // not our JSON — uploadFailureMessage() says what the status means
+        }
+        if (!res.ok || typeof parsed.path !== "string") {
+          setFileError(uploadFailureMessage(res.status, raw, prepared.size));
+          return;
+        }
+        const path = parsed.path;
+        setAttachedFile({
+          name: file.name,
+          text: typeof parsed.text === "string" ? parsed.text : "",
+          path,
+          url: typeof parsed.url === "string" ? parsed.url : `/api/media/${path}`,
+        });
+        if (typeof parsed.warning === "string") {
+          // The picture IS stored; only the reading failed. Saying that is better than a silent empty description.
+          setFileError(`Das Bild ist gespeichert, aber lesen ging nicht: ${parsed.warning}`);
+        }
+        return;
+      } else {
+        const prepared = await shrinkImage(file);
+        if (prepared.size > MAX_UPLOAD_BYTES) {
+          setFileError(tooBigMessage(prepared.size));
+          return;
+        }
+        const fd = new FormData();
+        fd.append("file", prepared);
+        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const raw = await res.text();
+        let parsed: { error?: unknown; text?: unknown } = {};
+        try {
+          parsed = JSON.parse(raw) as { error?: unknown; text?: unknown };
+        } catch {
+          // not our JSON — uploadFailureMessage() says what the status means
+        }
+        if (!res.ok) {
+          setFileError(uploadFailureMessage(res.status, raw, prepared.size));
+          return;
+        }
+        text = typeof parsed.text === "string" ? parsed.text : "";
       }
       if (!text.trim()) {
         setFileError("No readable text found in that file.");
@@ -507,19 +650,22 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
 
     const attach = attachedFile;
     if (attach) setAttachedFile(null);
-    const displayText =
-      raw.trim() || (attach ? `(attached file: ${attach.name})` : "");
-    if (!displayText) return;
+    const isPicture = !!attach?.path;
 
-    // Fold the file content into the user message as context for the model.
+    // A PICTURE IS A PICTURE (2026-11-23): when the composer stored the bytes, the message is HIS WORDS plus the
+    // image — the vision model's reading travels as `media.description` and never appears on screen. A DOCUMENT
+    // still travels as text, because a PDF has no thumbnail and its text IS the content.
+    const media =
+      attach && isPicture
+        ? { path: attach.path as string, name: attach.name, url: attach.url, description: attach.text }
+        : undefined;
+
+    const displayText = raw.trim() || (attach && !isPicture ? `(attached file: ${attach.name})` : "");
+    if (!displayText && !media) return;
+
     let message = raw.trim();
-    if (attach) {
-      // By the time a photo reaches here it is already WORDS (lib/images.ts described it), so it is introduced as
-      // what it is — a description made by the vision model — instead of as a file whose contents happen to be text.
-      const header = IMAGE_RE.test(attach.name)
-        ? `[Picture: ${attach.name} — already read by the vision model; this is what it saw]`
-        : `[Attached file: ${attach.name}]`;
-      const fileBlock = `${header}\n\`\`\`\n${attach.text}\n\`\`\`\n\n`;
+    if (attach && !isPicture) {
+      const fileBlock = `[Attached file: ${attach.name}]\n\`\`\`\n${attach.text}\n\`\`\`\n\n`;
       message = message
         ? `${fileBlock}${message}`
         : `${fileBlock}Please read the attached file and help me with it.`;
@@ -529,13 +675,20 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
     const cleared = messages.map((m) =>
       m.choices && !m.answered ? { ...m, answered: true } : m
     );
-    const userMessage: Message = { role: "user", content: displayText };
+    const userMessage: Message = {
+      role: "user",
+      content: displayText,
+      ...(media
+        ? { media: { path: media.path, url: media.url ?? `/api/media/${media.path}`, name: media.name } }
+        : {}),
+    };
     setMessages([...cleared, userMessage]);
     // Whether the server registered a background job for this turn (2026-10-18). The panel only uses it to
     // decide whether to keep poking the queue — the recovery itself is server-side, so it works even if this
     // tab dies with the stream.
     let turnJobQueued = false;
     setLoading(true);
+    setWaiting(null);
 
     try {
       // We send only the new message + which conversation it belongs to. The server owns
@@ -547,6 +700,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message,
+          // The picture is REFERENCED, not re-sent: the bytes are already stored, and the reading goes with it so
+          // the row the server writes carries what the model needs (lib/media.ts).
+          ...(media
+            ? { media: { path: media.path, name: media.name, description: media.description } }
+            : {}),
           ...(conversationId ? { conversation_id: conversationId } : {}),
           client_id: getBaseClientId(),
         }),
@@ -584,22 +742,32 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         assistantText += decoder.decode(value, { stream: true });
         const { text: visible, choices } = splitChoices(assistantText);
 
-        // Split the stream into the STATUS (a line while she works) and the ANSWER, so the status can be
-        // rendered as a state instead of as words in her mouth.
-        const statusAt = visible.indexOf(WORK_MARKER);
-        let content = visible;
-        if (statusAt !== -1) {
-          const after = visible.slice(statusAt + WORK_MARKER.length);
-          const newline = after.indexOf("\n");
-          setWorkStatus((newline === -1 ? after : after.slice(0, newline)).trim() || null);
-          content = visible.slice(0, statusAt) + (newline === -1 ? "" : after.slice(newline + 1));
-        }
+        // Split the stream into the STATUS (lines while she works) and the ANSWER, so the status is rendered as a
+        // state instead of as words in her mouth.
+        //
+        // MORE THAN ONE STATUS ARRIVES NOW (2026-11-30): the loop reports each step — thinking, which tools, checking
+        // its own answer — so the line moves while the turn runs instead of sitting still for a minute. The LAST
+        // status is the current one, and EVERY marker line is removed from the answer: the first version used
+        // indexOf, which with several markers would have left the earlier status lines inside her reply.
+        const statuses = [...visible.matchAll(/\u200b\[\[WORK\]\] ([^\n]*)\n?/g)].map((m) => m[1]);
+        const content = visible.replace(/\u200b\[\[WORK\]\] [^\n]*\n?/g, "");
+        // ONCE WORDS ARE ON SCREEN THE STATUS HAS DONE ITS JOB (2026-11-30): the answer now ARRIVES as it is written,
+        // so the streaming text is the progress and a "Nova arbeitet… 34 s" line beside it would only contradict it.
+        // Until the first word arrives that line is the only sign of life, and the newest status is the true one.
+        const newestStatus = statuses.length ? statuses[statuses.length - 1].trim() || null : null;
+        setWorkStatus(content.trim() ? null : newestStatus);
 
         setMessages((prev) => [
           ...prev.slice(0, -1),
           { role: "assistant", content, choices },
         ]);
       }
+
+      // AN EMPTY STREAM IS A DEAD STREAM (2026-12-09). A killed connection can end CLEANLY with no body — the note at
+      // the top of /api/chat has known this since 2026-10-18 — and this path used to treat that as a finished turn: an
+      // empty bubble stayed on screen and the queue's answer was never announced. Send it through the failure path,
+      // which re-reads the thread and keeps waiting.
+      if (!assistantText.trim()) throw new Error("the stream ended without an answer");
 
       onItemsChange();
       // The turn is over, but something may have been handed to the background (a delegated review, for
@@ -632,19 +800,22 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
       // what failed the first time (a killed stream can end cleanly and never throw).
       const queued = turnJobQueued;
 
+      // THE WAIT IS A STATE, NOT A BUBBLE (2026-12-09). This used to push an assistant MESSAGE ("Das dauert länger…"),
+      // which then sat in the thread as if she had said it — and, worse, made "the thread ends on his message" false,
+      // which is the one signal that tells the panel an answer is still owed. The sentence is shown under the composer
+      // instead, the empty bubble the stream opened is dropped, and the thread watch keeps asking whether it landed.
       setMessages((prev) => {
-        const base = restored ?? prev;
-        if (alreadyAnswered) return base;
-        return [
-          ...base,
-          {
-            role: "assistant",
-            content: queued
-              ? "Das dauert länger als die Verbindung hält — ich antworte im Hintergrund und melde mich, sobald ich fertig bin."
-              : "Die Antwort ist nicht angekommen. Deine Nachricht ist gespeichert — schick sie gern nochmal.",
-          },
-        ];
+        const base = restored && restored.length > 0 ? restored : prev;
+        const last = base[base.length - 1];
+        return last && last.role === "assistant" && !last.content.trim() ? base.slice(0, -1) : base;
       });
+      setWaiting(
+        alreadyAnswered
+          ? null
+          : queued
+            ? "Die Verbindung hat aufgegeben — ich rechne im Hintergrund weiter und melde mich, sobald ich fertig bin."
+            : "Die Antwort ist nicht angekommen. Deine Nachricht ist gespeichert — schick sie gern nochmal."
+      );
     } finally {
       setLoading(false);
       setWorkStatus(null);
@@ -781,7 +952,7 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
             It shows while a turn streams AND while a thread has an unanswered message and the queue is finishing it
             (a reload lands in that state). The second state is the one he was missing: nothing on screen, then an
             answer appearing from nowhere after a manual refresh. */}
-        {(loading || (jobWatch && messages[messages.length - 1]?.role === "user")) && (
+        {(loading || waiting || (jobWatch && messages[messages.length - 1]?.role === "user")) && (
           <div className="flex justify-start mb-3">
             <div className="w-7 h-7 bg-dg-green flex items-center justify-center text-xs font-bold mr-2 flex-shrink-0 mt-1">
               AI
@@ -796,9 +967,10 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
                 <span className="text-xs text-dg-bevel">{busySeconds}s</span>
               </div>
               <p className="mt-1.5 text-xs text-dg-bevel">
-                {jobWatch && !loading
-                  ? "die Verbindung gibt nach 60 s auf — sie rechnet im Hintergrund weiter und die Antwort erscheint hier von selbst"
-                  : "sie liest deinen Tag und arbeitet an der Antwort"}
+                {waiting ??
+                  (jobWatch && !loading
+                    ? "die Verbindung gibt nach 60 s auf — sie rechnet im Hintergrund weiter und die Antwort erscheint hier von selbst"
+                    : "sie liest deinen Tag und arbeitet an der Antwort")}
               </p>
             </div>
           </div>
@@ -811,10 +983,24 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
         {/* Attached file chip */}
         {attachedFile && (
           <div className="mb-2 flex items-center gap-2 bg-dg-green/10 border border-dg-cyan/30 px-3 py-1.5 text-xs text-indigo-200">
-            <span>📎 {attachedFile.name}</span>
-            <span className="text-dg-cyan/70">
-              {IMAGE_RE.test(attachedFile.name)
-                ? `(read by vision · ${attachedFile.text.length} characters)`
+            {/* A photo shows ITSELF here too — the point of the whole change is that he sees the picture, not a
+                line of text describing it. */}
+            {attachedFile.url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={attachedFile.url}
+                alt={attachedFile.name}
+                className="w-10 h-10 object-cover flex-shrink-0"
+              />
+            ) : (
+              <span>📎</span>
+            )}
+            <span className="truncate">{attachedFile.name}</span>
+            <span className="text-dg-cyan/70 flex-shrink-0">
+              {attachedFile.path
+                ? attachedFile.text
+                  ? "gelesen"
+                  : "ohne Text"
                 : `(${Math.round(attachedFile.text.length / 1024)} KB loaded)`}
             </span>
             <button
@@ -968,9 +1154,11 @@ export function ChatPanel({ onItemsChange }: { onItemsChange: () => void }) {
               ? workStatus
               : queued.length > 0
                 ? `${queued.length} message${queued.length > 1 ? "s" : ""} queued — sent as soon as she is free`
-                : jobWatch
-                  ? `Nova arbeitet im Hintergrund (${busySeconds}s) — die Antwort erscheint hier von selbst, du musst nicht neu laden`
-                  : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
+                : waiting
+                  ? `${waiting} (${busySeconds}s)`
+                  : jobWatch
+                    ? `Nova arbeitet im Hintergrund (${busySeconds}s) — die Antwort erscheint hier von selbst, du musst nicht neu laden`
+                    : "Enter to send · Shift+Enter for new line · 🎤 to dictate · 📎 to attach a file or an event poster")}
         </p>
       </div>
     </div>

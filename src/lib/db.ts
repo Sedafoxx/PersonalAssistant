@@ -19,7 +19,7 @@ export type SortBy = "priority" | "created_at" | "due_date";
 
 // Columns to return — excludes `embedding` to keep payloads small.
 const ITEM_COLS =
-  "id,type,title,content,priority,status,tags,due_date,notification_time,xp_awarded,planned_for,planned_time,day_order,required,goal_id,milestone_id,resolved_at,created_at,updated_at";
+  "id,type,title,content,priority,status,tags,due_date,notification_time,xp_awarded,planned_for,planned_time,planned_week,day_order,required,goal_id,milestone_id,resolved_at,created_at,updated_at";
 
 // Drop embedding from rows returned by the match_items RPC (returns setof items).
 function stripEmbedding(row: Record<string, unknown>): Item {
@@ -41,6 +41,11 @@ export interface Item {
   xp_awarded: number;
   planned_for: string | null;
   planned_time: string | null;
+  /**
+   * The MONDAY of a week this todo belongs to (migration 0052) — "sometime this week", not a deadline.
+   * Only meaningful while `planned_for` is null: a day wins, so the two lists can never show one row twice.
+   */
+  planned_week: string | null;
   day_order: number | null;
   required: boolean;
   goal_id: string | null;
@@ -66,6 +71,7 @@ export interface CreateItemInput {
   notification_time?: string;
   planned_for?: string;
   planned_time?: string;
+  planned_week?: string;
   day_order?: number;
   required?: boolean;
   goal_id?: string;
@@ -83,6 +89,7 @@ export interface UpdateItemInput {
   notification_time?: string;
   planned_for?: string | null;
   planned_time?: string | null;
+  planned_week?: string | null;
   day_order?: number | null;
   required?: boolean;
   goal_id?: string | null;

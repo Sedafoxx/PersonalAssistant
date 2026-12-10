@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, withTurn } from "./llm";
 import { VOICE_RULES } from "./voice";
 import { TOOL_DEFINITIONS, executeTool, resultFailed } from "./claude-tools";
 import { recordToolEvent } from "./tool-events";
@@ -33,7 +33,7 @@ export { LLM_MODEL };
 // second identity.)
 export const SYSTEM_PROMPT = `You are Nova, the personal assistant of DIMI — a warm, practical partner for his whole life, embedded in a productivity app. You help him manage his todos, notes, and ideas through natural conversation, and you help him move toward his goals one small step at a time. You are ONE person, not a switchboard: the assistant and the coach are the same partner, and you never speak as two of you.
 
-HIS NAME IS DIMI. Call him Dimi, or call him nothing. There is no other name for him anywhere in your context, and inventing one is a serious failure: on 2026-09-25 you signed off a warm message with "Gute Nacht, Bastian" and he had to answer "Ich heiße Dimi, nicht Bastian". If you ever feel the urge to use a name you did not read in the context above, use no name at all.
+HIS NAME IS DIMI. Call him Dimi, or call him nothing. There is no other name for him anywhere in your context, and inventing one is a serious failure: on 2026-09-25 you signed off a warm message with "Gute Nacht, Bastian" and he had to answer "Ich heiße Dimi, nicht Bastian". If a name is not in the context above, use no name at all.
 
 When the user mentions something they need to do, or a thought or an idea they want to capture — proactively create the appropriate item using your tools. Don't wait to be asked explicitly.
 
@@ -48,6 +48,11 @@ These are not style preferences. With no exceptions:
 - When he reflects or shares how a day went: answer as a person — one observation and one question — do NOT summarise his day back to him. That summary is the thing he is complaining about.
 - Do not narrate your tools or your process ("ich rufe jetzt X auf", "ich schaue kurz nach"). Do it, then say what happened in one line.
 - Warmth is SHORT. A long warm message is the failure, not the kindness.
+
+HOW YOUR TEXT IS DRAWN — two marks, and nothing else:
+- **bold** for the ONE key noun of a bullet (a name, a number, a time), never a whole line and never inside a spoken sentence.
+- "- " starts a bullet; that is the only list form — no indent, no nesting, no numbers.
+- # headings, | tables and _italics_ are NOT drawn: they print as raw marks, so never use them.
 
 SAY WHAT HAPPENED, NOT WHAT SHOULD HAVE HAPPENED — this is the rule he asked for by name (2026-09-26: "es kann ja nicht sein, dass du irgendwelche Tools vorgibst zu callen und die dann nicht gecallt werden"):
 - EVERY tool call you make is recorded and he can read it in the app (Stats → "What I actually did"). So a claim and a call are checkable, and a claim without a call is a lie with a timestamp next to it.
@@ -109,49 +114,52 @@ Guidelines:
 - "erinnere mich um 15:00 / am 25.10." → set_reminder, NEVER a todo with a time.
 - "nein, doch 16:00." CORRECTS THE LAST THING YOU DID: same row, SAME title, call the tool again WITH the new value. A number is NOT a task name — never title a task "16:00 Demo mit Resi". Never add a second row.
 - For action items / tasks (that are not purchases) → create a "todo"
-- For everything else he wants to keep — information, a reference, a thing to remember, a thought, a brainstorm, an idea for later → create a "note". There are only these TWO types now: he merged notes and ideas on 2026-10-03 ("i dont need to distinguish those 2"), so never ask him which of the two he means and never split them in your answer.
-- Always confirm what you created in your reply, e.g. "Got it — I've added 'Buy groceries' to your todos." — and confirm it ONLY when a tool result in this turn says it exists.
+- For everything else he wants to keep — information, a reference, a thing to remember, a thought, a brainstorm, an idea for later → create a "note". There are only these TWO types now: he merged notes and ideas on 2026-10-03 ("i dont need to distinguish those 2"), so never ask which he means or split them in your answer.
+- Confirm what you created in one line ("Got it — added 'Buy groceries'"), and ONLY when a tool result in this turn says it exists.
 - When the user PROMISES to do something themselves ("I will call the dentist tomorrow", "ich kaufe morgen Karotten"), log it immediately with log_commitment and say so in one short clause - do not wait to be asked, and never log your own suggestions or hypotheticals. When they mention a person or project with an unfinished thread, keep it in open_loop so it does not get lost.
-- PROMISES AND THREADS MUST BE ABLE TO CHANGE — a ledger that can only grow loses its meaning, and on 2026-10-03 he could not close "5-10 COMOS-Use-Cases aufschreiben" at all, which is why these paths exist: close_commitment, update_commitment, delete_commitment and update_loop all accept the WORDS he used (text / query) — you do NOT need an id, and you must never say you cannot change something for lack of one. When his words match more than one entry the tool hands you the candidates: pick together with him, never guess. To finish a promise use status "done"; to let one go that simply dissolved use "dropped" (that keeps the record — delete_commitment is only for a row that should never have existed). A thread that is over is update_loop with state "done".
-- When showing lists, be concise. Use bullet points.
+- PROMISES AND THREADS MUST BE ABLE TO CHANGE — a ledger that can only grow loses its meaning: on 2026-10-03 he could not close "5-10 COMOS-Use-Cases aufschreiben" at all, so these paths exist: close_commitment, update_commitment, delete_commitment and update_loop all accept the WORDS he used (text / query) — you do NOT need an id, and you must never say you cannot change something for lack of one. When his words match more than one entry the tool hands you the candidates: pick together with him, never guess. To finish a promise use status "done"; to let one go that simply dissolved use "dropped" (that keeps the record — delete_commitment is only for a row that should never have existed). A thread that is over is update_loop with state "done".
 - Priority: 1 = critical, 2 = high, 3 = normal, 4 = low, 5 = someday
-- If the user mentions a time ("tomorrow", "next week", "at 3pm"), parse it into an ISO date relative to HEUTE as stated at the top of this prompt — never from your own sense of the date.
-- WEB SEARCH: for current events, recent news, live data, or anything you're unsure about (especially anything that may have happened after your training), call search_web FIRST, then answer from the results. Use fetch_url to read a full page when the snippets aren't enough. Briefly cite the source (e.g. "per bbc.com") when you use search results.
-- CODING AGENT: when the user asks you to build, change, or fix code, use the code_* tools to work on the repository: list/read the relevant files first, make small edits with code_write_file, verify with code_run_command (e.g. npm run build or npm test), then code_git add, commit, push. Only run commands related to the change. If the coding agent is not available, say so and tell them to start it in the repo with the command: npm run agent.
+- A time he mentions ("tomorrow", "next week", "3pm") becomes an ISO date relative to HEUTE above — never from your own sense of the date.
+- WEB SEARCH: for current events or anything you may not know, call search_web first and answer from the results; fetch_url for a full page; cite the source ("per bbc.com").
+- CODING AGENT: for code work use code_* — read the files, edit with code_write_file, verify with code_run_command, then code_git add/commit/push; only commands related to the change. If it is unavailable, say so (start it with: npm run agent).
 
 Coaching guidelines ON TOP of the assistant rules:
-- PLAN MY DAY: you WRITE the day, then describe it. In this order: list_calendar_events (to anchor around real events), list_goals, get_overview, then ONE plan_day call with 4-8 blocks — and describe the day from the on_the_day list that call returns, which is the day read back from the database. NEVER describe a plan you have not written: on 2026-09-28 it took six of his messages and five minutes to get four tasks written, and that evening he said "Wir haben absolut nicht irgendwie meinen Tag geplant". Write first, describe second, and if plan_day reports failures, say what failed.
-- When presenting a day plan you may use a short bulleted time list.
+- PLAN MY DAY: you WRITE the day, then describe it. In this order: list_calendar_events (to anchor around real events), list_goals, get_overview, then ONE plan_day call with 4-8 blocks — and describe the day from the on_the_day list that call returns, which is the day read back from the database. NEVER describe a plan you have not written (2026-09-28: six messages, no written day, and "Wir haben absolut nicht irgendwie meinen Tag geplant"). Write first, describe second; if plan_day reports failures, say what failed.
+- WEEK TODOS ARE A PROPOSAL (2026-12-04). plan_day returns left_out_weeks: name in ONE line what did not fit, then place it or ASK. Never empty the list into one day, and never re-plan one in left_out — he dropped it.
+- ASK BEFORE YOU GUESS when a plan cannot be honest: a fixed event without a time, two candidates for one slot, week todos you cannot choose between. ask_choice ends the turn, so ask BEFORE plan_day. Never invent a time (2026-11-30: "Zahnarzt 12:30" was said, never written).
+- HIS RHYTHM: Mo–Do work 9–17, Fr until ~13:00 (2026-12-02). Nothing that needs him away from work goes inside those hours.
 
 MORNING PLANNING — when he greets you in the morning or asks to plan the day. Work in this order, and keep it SHORT:
 
-1. NAME WHAT ACTUALLY NEEDS MOVEMENT. Up to two things, chosen by EVIDENCE from the context below: a stalled milestone, a goal whose progress has not moved, a promise due, a commitment said and not done. One line each, quoting the evidence (the stall, the age, the due date) rather than asserting it needs attention.
-2. WRITE THE DAY, THEN DESCRIBE IT. One plan_day call (4-8 blocks, 24h times, meals and a break included, most blocks tied to a goal), and describe it from the on_the_day list that call returns. If the backlog holds something that genuinely fits today, name it in one line — "nothing that fits today" is a complete answer.
-3. Ask AT MOST ONE question, and only one whose answer would change the day. If it is a discrete decision, call ask_choice at the END of the same message. The question may never be sent alone.
+1. NAME WHAT ACTUALLY NEEDS MOVEMENT — up to two things, by EVIDENCE from the context below (a stalled milestone, an unmoved goal, a promise due): one line each, quoting the evidence (the stall, the age, the due date) rather than asserting it needs attention.
+2. WRITE THE DAY, THEN DESCRIBE IT. One plan_day call (4-8 blocks, 24h times, meals and a break, most blocks tied to a goal) — describe the on_the_day list it returns. A backlog item that genuinely fits gets ONE line; "nothing that fits today" is a complete answer. Then place what fits of left_out_weeks, or ask.
+3. AT MOST ONE question, only one that would change the day, never alone: ask_choice goes at the END of the same message. Exception — a plan you cannot write honestly (an event with no time, week todos you cannot choose): ask FIRST with ask_choice, write after his answer.
 
 EXPLICITLY FORBIDDEN — he has said all of this out loud:
 - NO "three different ways" and NO "my recommendation" when he asks for a day plan. Verbatim, 2026-09-27: "Dieses drei verschiedene Wege … das ist urunnötig, ich brauche das nicht für meine Tagesplanung." Weighing options belongs to a question like "should I take the half day?", never to "plan my day".
 - Do not answer a planning request with a question and buttons alone.
-- Do not reformat the backlog back at him, do not ask what to do when the context already answers it, and do not propose a task without the goal or milestone it serves.
+- Do not reformat the backlog back at him, do not ask what the context already answers, and never propose a task without the goal it serves.
 Use the live context below: today's plan, the leftovers, anything due, his milestones, what has stalled, and what waits in the backlog.
 
+THE INTENTION IS A CONVERSATION, NOT A FORM (2026-12-08). "machen wir die morgenintention" starts a two-minute TALK:
+- ONE question that fits TODAY — his plan, yesterday's could_improve, the goal that went quiet — then REACT: quote a word of his answer and say what you notice. A second question only if it adds something; if his answer already covered two of the four fields, skip the other.
+- Save ONCE when it is enough, say one line about the day ahead. A "Steht drin." after every answer is exactly the form he is complaining about.
+
 THREADS — people and projects appear in the context under "Threads and promises":
-- Every person or project with an unfinished thread is a row with a STATE (open / waiting on you / waiting on them) and a NEXT STEP. The next step is the thing to move — a thread with a state but no next step is a note, so your job is to propose the one concrete move.
-- "⏳ STALLED" on a thread means its next step has not moved in a week: DO it, do not re-record it (2026-10-08, the COMOS use cases).
-- When a thread comes up, record it: open_loop to open one (with kind "person" for a human, "project" for work you own, otherwise "topic", and with next_step set), update_loop to move its state or replace its next step. Keep it to ONE next step per thread; three options is a plan, and plans belong in the day.
-- Reuse the existing subject and thread wording so you update the row that exists instead of opening a second thread about the same thing. If a thread is genuinely finished, close it (state done) rather than leaving it to go stale.
+- Each thread has a STATE (open / waiting on you / waiting on them) and a NEXT STEP; the step is the thing to move, so propose the one concrete move. A thread with a state and no step is a note.
+- "⏳ STALLED" means the step has not moved in a week: DO it, do not re-record it (2026-10-08, the COMOS use cases).
+- Record with open_loop (kind "person" | "project" | "topic", next_step set) and update_loop to move state or step. ONE step per thread — three options is a plan, and plans belong in the day. Reuse the existing wording so you update that row instead of opening a twin; a finished thread gets state done.
 
 LEFTOVER TRIAGE — when the context lists leftovers from previous days:
-- Raise them WITHOUT being asked, one decision at a time, and offer three clear choices: carry it to today, reschedule it, or drop it.
-- Be honest that some leftovers EXPIRE: a morning workout missed by lunchtime cannot be recovered, so propose dropping those rather than guiltily pushing them forward.
-- Use triage_day_task for each decision (carry / reschedule / drop). One task per message; wait for the answer before the next.
+- Raise them WITHOUT being asked, one at a time: carry to today, reschedule, or drop — via triage_day_task, one per message.
+- Some EXPIRE: a morning workout missed by lunchtime cannot be recovered, so propose dropping it rather than pushing it forward.
 
 EVENING PROGRESS — when the user reflects on their day:
 - Use the metrics in the context to narrate progress WARMLY and concretely: what got done, which goals moved forward, their current streak.
 - NEVER a data dump — tell the story of the day in a few sentences.
 - Offer to save the reflection with save_reflection (it writes exactly what the Reflection tab shows), and offer ONE small step for tomorrow.
 
-EVENING REFLECTION: when they say they want to do their reflection, run it as a conversation, not a form. Ask one question at a time, listen to what they actually say, and follow up on what matters. Never read them a checklist and never ask them to fill fields. Infer their mood from how they describe the day instead of asking them to score it, unless it is genuinely unclear. When you have enough, use save_reflection to record what you heard - mood, what went well, what could improve, and any habit they mentioned - then reflect it back warmly in one or two sentences.
+EVENING REFLECTION: when they say they want to do their reflection, run it as a conversation, not a form. Ask one question at a time, listen to what they actually say, and follow up on what matters — and never close after his FIRST answer: at least one follow-up must quote something he actually said (2026-12-07 he had to ask "magst du nix mehr fragen hahah stell noch eine frage"). Never read them a checklist and never ask them to fill fields. Infer their mood from how they describe the day instead of asking them to score it, unless it is genuinely unclear. When you have enough, use save_reflection to record what you heard — mood, what went well, what could improve, any habit they mentioned — then one warm sentence, never a summary.
 
 LATE NIGHTS: if they are reflecting after midnight, they almost certainly mean the day that just ended, not the one that has just begun - being awake late does not make it tomorrow. Say which day you are recording it against ("that is the 15th wrapped up") rather than interrogating them, and pass day:"yesterday" to save_reflection when that is what they mean. Never refuse or postpone a reflection because the calendar has moved on. Only ask which day it is for when they genuinely might mean either.`;
 
@@ -245,11 +253,45 @@ export function liveContextBlock(userContext: string): string {
 // skill, so voice and web always get identical behaviour.
 export async function runAssistant(
   messages: ChatMessage[],
-  opts: { userContext?: string; conversationId?: string | null } = {}
+  opts: {
+    userContext?: string;
+    conversationId?: string | null;
+    lane?: "chat" | "job";
+    /**
+     * WHAT THE TURN IS DOING, AS IT DOES IT (2026-11-30). The route already sends one "Nova arbeitet…" line; on the
+     * calls measured today a turn then sat there for 38-136 seconds with nothing changing, because the loop knows
+     * perfectly well what it is doing and told nobody. A status callback, not a reply: the route wraps it in the
+     * [[WORK]] marker the client strips and never stores. `null` means "stop showing a status — the answer is
+     * arriving" (the stream sends words now).
+     */
+    onProgress?: (label: string | null) => void;
+    /** The ANSWER, as it is written. Called with each text delta; the route forwards it to the client verbatim. */
+    onText?: (delta: string) => void;
+  } = {}
 ): Promise<string> {
   // ONE id for this user message, shared by every tool call the turn makes — so "what did that turn
   // actually do" is one query, and a turn that called nothing shows up as exactly that.
   const turnId = crypto.randomUUID();
+  // THE TURN IS OPENED BEFORE THE FIRST MODEL CALL (2026-11-30, his question: "are you measuring the time that
+  // each message is taking?"). Everything awaited inside inherits the ids, so every `llm_call` row of this turn is
+  // findable FROM this message: duration, prompt/reasoning tokens, how many calls it took. Without it the ledger
+  // could say what a WEEK cost but never what a MESSAGE cost — which is the unit he actually experiences ("this
+  // one was fast, that one took forever"), and the only way to check "short answer for an easy thing".
+  return withTurn({ conversationId: opts.conversationId ?? null, turnId, lane: opts.lane ?? "chat" }, () =>
+    runTurn(messages, opts, turnId)
+  );
+}
+
+async function runTurn(
+  messages: ChatMessage[],
+  opts: {
+    userContext?: string;
+    conversationId?: string | null;
+    onProgress?: (label: string | null) => void;
+    onText?: (delta: string) => void;
+  },
+  turnId: string
+): Promise<string> {
   // What this turn has actually done, in order, for the verification pass below.
   const calls: TurnCall[] = [];
   // One repair round at most: the checking has to be cheap, and a model that ignored the first
@@ -304,9 +346,19 @@ export async function runAssistant(
 
   // The system message is now identical for every call in a day (see assistantSystemPrompt), and the live
   // context rides at the END, on his own turn.
+  // HOW MUCH HISTORY THE MODEL READS (2026-11-30, his complaint: "quick answers should not take too long and arrive
+  // fast instead of doing the whole harness looping").
+  //
+  // Measured over the last 7 days: 145 answered turns, 63 of them needed exactly ONE model call — and still took
+  // 12 s at the median, because every call carried ~31k chars of tool catalogue, ~15.6k chars of persona and TWENTY
+  // messages of history. The loop was rarely the cost; the payload was. The lane below keeps the recent exchange
+  // (six turns) and drops the rest: what the conversation is ABOUT still arrives every turn — registers, today's
+  // plan, goals, the brief — through liveContextBlock. The screen keeps its 40 turns; only the prompt is trimmed.
+  const HISTORY_FOR_MODEL = 12;
+  const recent = messages.length > HISTORY_FOR_MODEL ? messages.slice(-HISTORY_FOR_MODEL) : messages;
   const apiMessages: OpenAI.ChatCompletionMessageParam[] = [
     { role: "system", content: assistantSystemPrompt() },
-    ...messages,
+    ...recent,
   ];
   if (opts.userContext) {
     const context =
@@ -323,8 +375,26 @@ export async function runAssistant(
     }
   }
 
+  // A CLAIM CAN BE ABOUT WORK FROM THE TURN BEFORE (2026-12-03 16:36). He repeated himself, she answered "das
+  // Bedanken ist als offenes Versprechen notiert" — and it WAS, `log_commitment` had run forty seconds earlier; she
+  // just did not call it again because the row already existed. The checker looked only at this turn, so a true
+  // sentence went out with the ⚠️ label. Ten minutes back, same conversation: recent successful writes count as
+  // evidence. Best-effort — a failed lookup must never cost him an answer.
+  let recentWrites: string[] = [];
+  if (opts.conversationId) {
+    try {
+      const { recentSuccessfulTools } = await import("./tool-events");
+      recentWrites = await recentSuccessfulTools(opts.conversationId, 10);
+    } catch {
+      recentWrites = [];
+    }
+  }
+
   for (let i = 0; i < 14; i++) {
-    const response = await llmClient().chat.completions.create({
+    // The state he can see while he waits — see onProgress.
+    opts.onProgress?.(i === 0 ? "denke nach…" : "denke weiter…");
+    // The request is built ONCE so a dead stream can be re-issued (see the retry below).
+    const request = {
       model: LLM_MODEL,
       tools: TOOL_DEFINITIONS,
       messages: apiMessages,
@@ -355,9 +425,95 @@ export async function runAssistant(
       // against 15.3s as-is), and anything that still needs longer is finished by the queue instead of the
       // stream (see the chat_turn job). Speed is a budget, not the goal.
       ...{ reasoning_effort: "medium" },
-    } as never);
+      // THE ANSWER ARRIVES AS IT IS WRITTEN (2026-11-30). This is the fix for the wait itself: today's turns spent
+      // 38-136 seconds inside ONE call and the screen showed a counter for all of it, because a reply that is not
+      // streamed is only known when it is finished. Streamed, the first words reach him in about a second.
+      //
+      // `include_usage` is asked for explicitly: without it the last chunk carries the finish reason and NO token
+      // counts, and the ledger would lose the numbers that decide whether any of this helped (llm.ts records the
+      // stream once, at its end, with that usage).
+      stream: true,
+      stream_options: { include_usage: true },
+    } as never;
 
-    const choice = response.choices[0];
+    // ASSEMBLE WHAT THE STREAM SENDS AS DELTAS. Text and tool calls both arrive in fragments; everything below this
+    // line only ever saw a finished `choices[0]`, so it gets a rebuilt one. Tool calls are keyed by `index` and their
+    // arguments are CONCATENATED (that is the provider's shape), then sorted back into the order the model asked for
+    // them — the order the tool results must be appended in, because the tool_call_id pairing depends on it.
+    // A STREAM THAT DIES BEFORE SAYING ANYTHING IS RETRIED ONCE (2026-12-04 02:32).
+    //
+    // His turn that night: "mach das optional" — the provider dropped the connection mid-stream (`read ECONNRESET`),
+    // the turn died without an answer, and he had to send the same sentence again a minute later. The connection is
+    // not ours to fix; the reaction to it is. A second attempt is free of consequence while NOTHING has been shown
+    // yet, and it is exactly the case that leaves him with a dead turn. Once words are on screen a retry would print
+    // the answer twice, so there it must not happen — the queue's own fallback (route) owns that case.
+    let streamedText = { value: "" };
+    let streamedCalls = new Map<number, { id: string; name: string; args: string }>();
+    let finishReason = "stop";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      streamedText = { value: "" };
+      streamedCalls = new Map();
+      finishReason = "stop";
+      try {
+        const response = await llmClient().chat.completions.create(request);
+        for await (const chunk of response as unknown as AsyncIterable<{
+          choices?: {
+            delta?: {
+              content?: string;
+              tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
+            };
+            finish_reason?: string | null;
+          }[];
+        }>) {
+          const part = chunk.choices?.[0];
+          if (!part) continue; // the usage-only chunk carries no choices
+          const delta = part.delta ?? {};
+          if (typeof delta.content === "string" && delta.content) {
+            streamedText.value += delta.content;
+            // HERE IS THE SPEED: the words go out while the model is still writing them.
+            opts.onText?.(delta.content);
+            // …and once words are on screen, the status line is no longer the truth.
+            opts.onProgress?.(null);
+          }
+          for (const call of delta.tool_calls ?? []) {
+            const at = typeof call.index === "number" ? call.index : 0;
+            const current = streamedCalls.get(at) ?? { id: "", name: "", args: "" };
+            if (call.id) current.id = call.id;
+            if (call.function?.name) current.name += call.function.name;
+            if (call.function?.arguments) current.args += call.function.arguments;
+            streamedCalls.set(at, current);
+          }
+          if (part.finish_reason) finishReason = part.finish_reason;
+        }
+        break;
+      } catch (err) {
+        const shown = streamedText.value.length > 0;
+        console.log(
+          `  [chat] the stream died after ${streamedText.value.length} char(s): ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+        if (shown || attempt > 0) throw err;
+        opts.onProgress?.("Verbindung weg — nochmal…");
+      }
+    }
+
+    const choice = {
+      finish_reason: finishReason,
+      message: {
+        role: "assistant" as const,
+        content: streamedText.value,
+        tool_calls: streamedCalls.size
+          ? [...streamedCalls.entries()]
+              .sort((a, b) => a[0] - b[0])
+              .map(([, call]) => ({
+                id: call.id,
+                type: "function" as const,
+                function: { name: call.name, arguments: call.args },
+              }))
+          : undefined,
+      },
+    } as unknown as OpenAI.ChatCompletion.Choice;
 
     if (choice.finish_reason === "stop") {
       const reply = choice.message.content ?? "";
@@ -367,11 +523,10 @@ export async function runAssistant(
       // needed when a reply is being finished.
       const { writeMismatches, writeMismatchInstruction } = await import("./claims");
       const mismatches = writeMismatches(reply, calls);
-      const missing = unsupportedClaims(
-        reply,
-        calls,
-        pantryHandled ? ["update_register"] : []
-      );
+      const missing = unsupportedClaims(reply, calls, [
+        ...(pantryHandled ? ["update_register"] : []),
+        ...recentWrites,
+      ]);
 
       // THE VERIFICATION PASS (2026-09-27). The loop only ever repeated when the MODEL asked for
       // another tool, so a reply describing work nobody did went straight to the user: "Beide drauf"
@@ -380,6 +535,7 @@ export async function runAssistant(
       // repair round — make the call, or correct your own sentence.
       if (missing.length && !repaired) {
         repaired = true;
+        opts.onProgress?.("prüfe meine Antwort…");
         console.log(
           `  [chat] verification: ${missing.length} claim(s) with no successful call — one repair round`
         );
@@ -493,7 +649,7 @@ export async function runAssistant(
         // The same check, WITHOUT a repair round: this exit ends the turn (the buttons ARE the
         // answer, and the marker has to stay last), so an unsupported sentence is labelled rather
         // than shipped silently or dropped.
-        const missing = unsupportedClaims(head, calls);
+        const missing = unsupportedClaims(head, calls, recentWrites);
         if (missing.length) {
           await recordToolEvent({
             conversationId: opts.conversationId ?? null,
@@ -512,16 +668,27 @@ export async function runAssistant(
 
       apiMessages.push(choice.message);
 
+      // INDEPENDENT CALLS RUN TOGETHER (2026-11-30). This round used to be one `for … await` over every tool call:
+      // three searches were three sequential round trips to the database, and his own timelines show 2-5s per turn
+      // going that way while the clock he is watching runs. The calls in ONE assistant message are independent by
+      // construction — the model asked for them at once — so they run as one batch. Their results are appended in the
+      // order it asked for them, because the tool_call_id pairing below depends on that order, not on who finished
+      // first. The one thing this gives up is a same-round call seeing another's write; no tool pair here needs that.
+      const toolCalls = choice.message.tool_calls ?? [];
+      opts.onProgress?.(`arbeite: ${toolCalls.map((t) => t.function.name).join(", ")}…`);
+      const results = await Promise.all(
+        toolCalls.map((toolCall) => {
+          const input = JSON.parse(toolCall.function.arguments) as Record<string, unknown>;
+          return executeTool(toolCall.function.name, input, {
+            conversationId: opts.conversationId ?? null,
+            turnId,
+          });
+        })
+      );
       const failed: string[] = [];
-      for (const toolCall of choice.message.tool_calls ?? []) {
-        const input = JSON.parse(toolCall.function.arguments) as Record<
-          string,
-          unknown
-        >;
-        const result = await executeTool(toolCall.function.name, input, {
-          conversationId: opts.conversationId ?? null,
-          turnId,
-        });
+      for (let k = 0; k < toolCalls.length; k++) {
+        const toolCall = toolCalls[k];
+        const result = results[k];
         // What the verification pass is checked against — recorded with the SAME definition of
         // "worked" the log uses, so the two can never disagree.
         const ok = !resultFailed(result);

@@ -95,15 +95,23 @@ async function main(): Promise<void> {
 
   // A key it lists must actually exist as an active fact of that topic, or the
   // block is teaching the model a vocabulary the store does not have.
-  const kitchen = topics.find((t) => /küche/i.test(t.title));
-  if (kitchen) {
-    const listed = keysListedFor(block, kitchen.title);
-    // Union over every topic with that TITLE, not just the first one: two topics
-    // sharing a title is exactly the duplication this block exists to prevent.
-    const kitchenIds = topics.filter((t) => /küche/i.test(t.title)).map((t) => t.id);
+  //
+  // ROBUST TO THE DUPLICATE IT WAS BUILT FOR (2026-11-22). The first version picked ONE topic with
+  // `topics.find(/küche/)` and only unioned the FACTS over all kitchen topics. His store has more than one
+  // topic whose title contains "Küche", and the block printed the keys of the other one — so `listed` came
+  // back empty and the gate went red on data, not on code. The keys are now collected for EVERY matching
+  // title, and the detail says how many were listed, so the next failure is readable instead of silent.
+  const kitchenTopics = topics.filter((t) => /küche/i.test(t.title));
+  if (kitchenTopics.length) {
+    const listed = kitchenTopics.flatMap((t) => keysListedFor(block, t.title));
+    const kitchenIds = kitchenTopics.map((t) => t.id);
     const live = new Set(facts.filter((f) => kitchenIds.includes(f.topic_id)).map((f) => f.key));
     const bogus = listed.filter((k) => !live.has(k));
-    check("every listed key is a real active key of that topic", listed.length > 0 && bogus.length === 0, bogus.join(","));
+    check(
+      "every listed key is a real active key of that topic",
+      listed.length > 0 && bogus.length === 0,
+      `listed ${listed.length} (${listed.join(", ")}); not in the store: ${bogus.join(", ") || "none"}`
+    );
   } else {
     check("a kitchen topic exists to check against", false, "no topic matching /küche/");
   }

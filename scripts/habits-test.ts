@@ -24,12 +24,17 @@ import {
   getHabitSummary,
   daysInWindow,
   shiftDay,
+  isRestDay,
+  latestActiveDay,
+  activeDaysInWeek,
+  keptInPeriod,
+  habitLine,
 } from "../src/lib/habits";
 import { createGoal, updateGoal, getGoals, deleteGoal, incrementGoalProgress } from "../src/lib/goals";
 import { createMilestone, toggleMilestone, getMilestones } from "../src/lib/milestones";
 import { upsertReflection } from "../src/lib/reflection";
 import { logicalDay } from "../src/lib/dates";
-import { ensureHabitTodos } from "../src/lib/day";
+import { clearStreakTodos } from "../src/lib/day";
 
 const db = createServiceClient();
 const marker = `habit-test-${Date.now()}`;
@@ -312,48 +317,39 @@ async function main(): Promise<void> {
     `total=${binarySummary.total} lastAmount=${binarySummary.lastAmount}`
   );
 
-  // The feature requested on 2026-09-22: "every time i plan my day with NOVA, i want a todo to be
-  // created for each streak". Checked on a day far in the past so it cannot disturb the real list,
-  // and cleaned up immediately — the counting rule (every streak, exactly once) is what matters.
+  // THE RULE INVERTED ON 2026-11-20 (his spec: "Streaks dürfen NICHT als Tasks im Tagesplan auftauchen … Sie
+  // laufen stattdessen als Flammen im Today-Tab … Der Tagesplan soll nur echte, konkrete Aufgaben enthalten").
+  //
+  // Until then this block asserted that planning CREATED one todo per streak. Now it asserts the opposite, and
+  // both halves matter: the leftover row must GO, and nothing may take its place.
   const planTestDay = "2026-01-03";
-  const allHabitTitles = (await getGoals()).filter((g) => g.kind === "habit").map((g) => g.title);
-  const firstRun = await ensureHabitTodos(planTestDay);
-  const secondRun = await ensureHabitTodos(planTestDay);
+  await db.from("items").insert({
+    type: "todo",
+    title: habit.title,
+    status: "active",
+    priority: 3,
+    planned_for: planTestDay,
+    goal_id: habit.id,
+  });
+  const cleared = await clearStreakTodos(planTestDay);
   check(
-    "planning a day creates one todo per streak, and a re-plan creates none",
-    firstRun.created === allHabitTitles.length && secondRun.created === 0,
-    `streaks=${allHabitTitles.length} first=${firstRun.created} second=${secondRun.created}`
+    "planning a day ARCHIVES the streak row that is lying there instead of writing one",
+    cleared.removed >= 1,
+    `removed=${cleared.removed}`
   );
   const { data: madeRows } = await db
     .from("items")
-    .select("title,goal_id,planned_for")
+    .select("title,status,goal_id,planned_for")
     .eq("planned_for", planTestDay);
-  const rows = (madeRows ?? []) as { title: string; goal_id: string | null }[];
+  const rows = (madeRows ?? []) as { title: string; status: string; goal_id: string | null }[];
   check(
-    "each streak todo carries its goal, so completing it advances that streak",
-    rows.length === allHabitTitles.length && rows.every((r) => r.goal_id),
-    `${rows.length} row(s), ${rows.filter((r) => !r.goal_id).length} without a goal`
+    "…and no ACTIVE streak row is left on the day",
+    rows.every((r) => r.status !== "active"),
+    `${rows.length} row(s), ${rows.filter((r) => r.status === "active").length} still active`
   );
-  // THE RULE THE USER HAD TO CORRECT ON THREE CONSECUTIVE DAYS. A day that already carries a todo for
-  // a streak must not get a second one, and the match has to be BY GOAL, because "Eine Seite lesen"
-  // beside "Eine Seite in „Secure" lesen" is one commitment, and so is "Morgens Sport machen" beside
-  // "Morgensport / Workout". Titles cannot see that; goal_id can.
-  const coveredDay = "2026-01-04";
-  await db.from("items").insert({
-    type: "todo",
-    title: "in anderen Worten dieselbe Sache",
-    status: "active",
-    priority: 3,
-    planned_for: coveredDay,
-    goal_id: habit.id,
-  });
-  const coveredRun = await ensureHabitTodos(coveredDay);
-  check(
-    "a streak already represented on that day (same goal, different words) gets no second todo",
-    !coveredRun.titles.includes(habit.title),
-    `created=[${coveredRun.titles.join(", ")}]`
-  );
-  await db.from("items").delete().eq("planned_for", coveredDay);
+  // A second run has nothing left to do — and must not resurrect anything.
+  const secondRun = await clearStreakTodos(planTestDay);
+  check("…a second run finds nothing to clear (no resurrection)", secondRun.removed === 0, `removed=${secondRun.removed}`);
 
   await db.from("items").delete().eq("planned_for", planTestDay);
   const { count: leftOver } = await db
@@ -361,6 +357,27 @@ async function main(): Promise<void> {
     .select("id", { count: "exact", head: true })
     .eq("planned_for", planTestDay);
   check("cleanup removed the test day's todos", (leftOver ?? 0) === 0, `${leftOver ?? "?"} left`);
+
+  // --- 10. one day, one unit ----------------------------------------------
+  //
+  // HIS REPORT, 2026-11-28: "sometimes i increase a streak. then i talk to nova about having done this and then
+  // nova increases the streak once more. we need to have nova see that i already increased the streak for
+  // today." Two doors wrote two identities for one day — the flame's tap used the DAY as its ref, log_streak_day
+  // used a note — so the database's once-per-day rule never fired. The tool now writes the same ref AND says so.
+  await recordEvidence({ goalId: habit.id, source: "task", sourceRef: `${marker}-dup`, day: testDay });
+  const dupBefore =
+    (await db.from("goal_evidence").select("id").eq("goal_id", habit.id).eq("day", testDay)).data ?? [];
+  const { executeTool } = await import("../src/lib/claude-tools");
+  const logged = JSON.parse(
+    await executeTool("log_streak_day", { goal: habit.title, day: testDay })
+  ) as { success?: boolean; alreadyRecorded?: boolean };
+  const dupAfter =
+    (await db.from("goal_evidence").select("id").eq("goal_id", habit.id).eq("day", testDay)).data ?? [];
+  check(
+    "logging a day that ALREADY has evidence reports it instead of adding a second unit",
+    logged.alreadyRecorded === true && dupAfter.length === dupBefore.length,
+    `alreadyRecorded=${logged.alreadyRecorded}, ${dupBefore.length} → ${dupAfter.length} row(s)`
+  );
 
   // --- cleanup -------------------------------------------------------------
   await db.from("daily_reflections").delete().eq("day", testDay);
@@ -411,18 +428,24 @@ async function main(): Promise<void> {
   // disappears SILENTLY in exactly one place — the tool contract: a description with no handler
   // throws on the turn, a handler with no description is invisible to the model, and a FIELD the
   // library supports but the schema omits is the update_goal bug that started all of this.
-  for (const name of [
-    "update_milestone",
-    "delete_milestone",
-    "log_streak_day",
-    "get_overview",
-    "ensure_streak_todos",
-  ]) {
+  for (const name of ["update_milestone", "delete_milestone", "log_streak_day", "get_overview"]) {
     check(
       `tool "${name}" has a schema AND a handler`,
       toolsSrc.includes(`name: "${name}"`) && toolsSrc.includes(`case "${name}": {`)
     );
   }
+  // AND THE ONE THAT IS GONE STAYS GONE (2026-11-20): a tool that writes streak rows into the plan must not
+  // come back without this failing — that is how it would sneak back in.
+  check(
+    'tool "ensure_streak_todos" no longer exists (streaks are flames, not plan rows)',
+    !toolsSrc.includes('name: "ensure_streak_todos"') && !toolsSrc.includes('case "ensure_streak_todos"'),
+    "a streak-writing tool is back in the contract"
+  );
+  check(
+    "plan_day tells the model to keep streaks out of the plan",
+    /STRICTLY NO HABITS OR STREAKS AS BLOCKS/.test(toolsSrc),
+    "the plan_day description lost the rule"
+  );
   check(
     "update_item can RESCHEDULE and link a goal (fields the library always had)",
     toolsSrc.includes("planned_for: {") && toolsSrc.includes("goal_id: {"),
@@ -511,6 +534,69 @@ async function main(): Promise<void> {
       weekKeys([{ day: mon, amount: 2 }], 2).length === 1 &&
       weekKeys([{ day: mon, amount: 1 }], 2).length === 0
   );
+
+  // --- 10. REST DAYS: A DAILY HABIT WITH A FREE WEEKEND (his report, 2026-12-06) -------------------
+  //
+  // His words, about "Handy in Jacke": "das ist gerade bei 3 von 5 und ich glaube, es wird erst als Wochenstreak
+  // gezählt, wenn ich alle 5 von 5 mache, aber eigentlich ist es eine Tagesstreak, die einfach am Samstag und Sonntag
+  // pausiert oder nicht? Also eigentlich brauchen wir eine andere Mechanik." So: the streak skips rest days, a rest
+  // day is never a miss, and the week's denominator becomes the number of ACTIVE days ("3 von 5").
+  const sunday = "2026-12-06"; // a Sunday, the day he reported it
+  const friday = "2026-12-04";
+  const thursday = "2026-12-03";
+  const wednesday = "2026-12-02";
+  check(
+    "10a. Sunday is a rest day for a Mon–Fri habit, and the last active day is Friday",
+    isRestDay(sunday, [0, 6]) && !isRestDay(friday, [0, 6]) && latestActiveDay(sunday, [0, 6]) === friday,
+    `latestActiveDay(${sunday}) = ${latestActiveDay(sunday, [0, 6])}`
+  );
+  check(
+    "10b. the week has FIVE active days, not seven — that is the honest denominator",
+    activeDaysInWeek(sunday, [0, 6]) === 5 && activeDaysInWeek(sunday, []) === 7,
+    `${activeDaysInWeek(sunday, [0, 6])} active / ${activeDaysInWeek(sunday, [])} with no rest days`
+  );
+  check(
+    "10c. a daily streak walks THROUGH the weekend: Thu + Fri is a 2-day streak on Sunday",
+    streakFromKeys([thursday, friday], "day", sunday, [0, 6]) === 2 &&
+      // …while without rest days the same two days are already broken on Sunday
+      streakFromKeys([thursday, friday], "day", sunday, []) === 0,
+    "rest days skipped, no phantom miss"
+  );
+  check(
+    "10d. one gap is still bridged inside the active days (Wed missing, Thu+Fri kept)",
+    streakFromKeys([wednesday, friday], "day", sunday, [0, 6]) === 2,
+    "the freeze rule survives the rest-day walk"
+  );
+
+  const resting = await createGoal({
+    title: `${marker} restdays`,
+    kind: "habit",
+    habit_period: "day",
+    habit_rest_days: [0, 6],
+  });
+  for (const day of [wednesday, thursday, friday]) {
+    await recordEvidence({ goalId: resting.id, source: "manual", sourceRef: `${marker}-${day}`, day });
+  }
+  const restSummary = await getHabitSummary(resting.id, sunday);
+  check(
+    "10e. a STORED rest-day habit: streak alive on Sunday, 3 of 5 weekdays done, today is 'frei'",
+    restSummary.streak === 3 &&
+      restSummary.weekDone === 3 &&
+      restSummary.weekActiveDays === 5 &&
+      restSummary.restToday === true,
+    `streak=${restSummary.streak} week=${restSummary.weekDone}/${restSummary.weekActiveDays} restToday=${restSummary.restToday}`
+  );
+  check(
+    "10f. and the line she reads says both things: 'diese Woche 3/5' and the free days",
+    /diese Woche 3\/5/.test(habitLine(restSummary)) && /frei So\+Sa/.test(habitLine(restSummary)),
+    habitLine(restSummary)
+  );
+  check(
+    "10g. keptInPeriod is TRUE on a rest day (a weekend cannot make a weekday habit look missed)",
+    keptInPeriod(restSummary, sunday) === true,
+    "Sunday is not a miss"
+  );
+  await deleteGoal(resting.id);
 
   const weekly = await createGoal({
     title: `${marker} weekly`,

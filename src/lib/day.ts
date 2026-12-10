@@ -27,13 +27,18 @@ export function isDayString(value: unknown): value is string {
 export interface DayView {
   date: string;
   today: Item[];
+  /**
+   * "Sometime this week" — todos for the week, not for a day (migration 0052, his ask of 2026-11-22). Only rows
+   * with a `planned_week` and NO day are here, so this list and `today` can never show the same row.
+   */
+  week: Item[];
   due: Item[];
   backlog: Item[];
   counts: { total: number; done: number; open: number; requiredOpen: number };
 }
 
 const TODO_COLS =
-  "id,type,title,content,priority,status,tags,due_date,notification_time,xp_awarded,planned_for,planned_time,day_order,required,goal_id,milestone_id,resolved_at,created_at,updated_at";
+  "id,type,title,content,priority,status,tags,due_date,notification_time,xp_awarded,planned_for,planned_time,planned_week,day_order,required,goal_id,milestone_id,resolved_at,created_at,updated_at";
 
 // Supabase builders are PromiseLike (not Promise) — never call .catch() on one;
 // await inside a try/catch instead.
@@ -149,11 +154,15 @@ export async function resolveFinishedTodos(day?: string): Promise<number> {
  * this does: "these are todos from habits. i feel like these should have an expiry date. if i dont do
  * them they are resolved automatically".
  *
+ * HISTORY, AND NO LONGER PRODUCTION (2026-11-20): since streaks stopped getting plan rows at all (his
+ * spec: "Streaks dürfen NICHT als Tasks im Tagesplan auftauchen"), nothing writes a row for this sweep to
+ * find. It stays because his real database is still full of the old rows, and those must keep expiring.
+ *
  * RESOLVED, and deliberately neither done nor archived: the day ended without it, which is not an
- * achievement, and it is not a decision to drop the habit either. So `status` stays 'active' — it must
- * never be confused with archived, which ensureHabitTodos reads as the instruction "he said no today"
- * — `due_date` is cleared so it can never resurface as a deadline, and `resolved_at` records that the
- * day is closed. The row and its goal link survive, so the history is still there to read.
+ * achievement, and it is not a decision to drop the habit either. So `status` stays 'active' — never
+ * archived, which would claim he said no — `due_date` is cleared so it can never resurface as a
+ * deadline, and `resolved_at` records that the day is closed. The row and its goal link survive, so the
+ * history is still there to read.
  */
 export async function expireStaleHabitTodos(day?: string): Promise<number> {
   const today = isDayString(day) ? day : localDay();
@@ -197,11 +206,15 @@ export async function expireStaleHabitTodos(day?: string): Promise<number> {
 
 export async function getDay(day?: string): Promise<DayView> {
   const date = isDayString(day) ? day : localDay();
+  const weekOf = weekStart(date);
 
   // Opening the day is the natural moment to put yesterday's finished work away, and to close the
   // books on yesterday's habit todos that never happened.
   await resolveFinishedTodos();
   await expireStaleHabitTodos(date);
+  // …and to settle what LAST week's unfinished week todos do: one more week, or the backlog
+  // (his decision — see carryWeekTodos).
+  await carryWeekTodos(weekOf);
 
   const all = await fetchTodos();
 
@@ -247,8 +260,26 @@ export async function getDay(day?: string): Promise<DayView> {
       return 0;
     });
 
+  // THIS WEEK (2026-11-22, his words: "if i say i wanna do sth this week … i want the todos to be collected
+  // there"). A week todo is one WITHOUT a day; the moment `planned_for` is set it belongs to that day, which is
+  // what keeps the two lists disjoint. A finished one stays visible until the week is over — a tick is a record,
+  // and a week's plan losing its finished half on Tuesday would be a strange kind of honesty.
+  const week = all
+    .filter(
+      (i) => i.planned_week === weekOf && i.planned_for == null && i.status !== "archived"
+    )
+    .sort((a, b) => {
+      const ad = a.status === "done" ? 1 : 0;
+      const bd = b.status === "done" ? 1 : 0;
+      if (ad !== bd) return ad - bd;
+      if ((a.priority ?? 3) !== (b.priority ?? 3)) return (a.priority ?? 3) - (b.priority ?? 3);
+      return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
+    });
+
+  // A week todo is NOT backlog: the backlog is "someday", this is "this week". Without the second condition every
+  // week item would appear twice on the same screen.
   const backlog = all
-    .filter((i) => i.status === "active" && i.planned_for == null)
+    .filter((i) => i.status === "active" && i.planned_for == null && i.planned_week == null)
     .sort((a, b) => {
       if ((a.priority ?? 3) !== (b.priority ?? 3)) return (a.priority ?? 3) - (b.priority ?? 3);
       return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
@@ -260,7 +291,152 @@ export async function getDay(day?: string): Promise<DayView> {
   const open = total - done;
   const requiredOpen = today.filter((i) => i.status !== "done" && i.required).length;
 
-  return { date, today, due, backlog, counts: { total, done, open, requiredOpen } };
+  return { date, today, week, due, backlog, counts: { total, done, open, requiredOpen } };
+}
+
+/**
+ * Monday of the week a day belongs to — the ONE key a week todo is stored under.
+ *
+ * Same rule as `mondayOf` in lib/week.ts (the grid's): Monday starts the week, and the value is a plain
+ * YYYY-MM-DD so every comparison is a calendar-day string and no timezone can move an item into the wrong week.
+ * It is duplicated here — six lines — because this module is deliberately dependency-free (see the header) while
+ * week.ts pulls the Google calendar client in. `week-todos-test` asserts the two agree on all seven weekdays, so
+ * they cannot drift apart without failing.
+ */
+export function weekStart(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const back = (dt.getUTCDay() + 6) % 7; // Monday = 0 … Sunday = 6
+  dt.setUTCDate(dt.getUTCDate() - back);
+  return dt.toISOString().slice(0, 10);
+}
+
+/** A Monday, moved by whole weeks (`shiftDay` lives further down and works on days). */
+function shiftWeek(monday: string, weeks: number): string {
+  const [y, m, d] = monday.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + weeks * 7);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * WHAT HAPPENS TO A WEEK TODO THAT SURVIVED ITS WEEK — his decision, 2026-11-22:
+ * "Sie wandern in die neue Woche (wie eine offene Aufgabe in den nächsten Tag wandert) — nach zwei Wochen ohne
+ * Erledigung fallen sie in den Backlog."
+ *
+ * So an OPEN week todo from last week lands on this week; one that has already been carried once — it is older
+ * than last Monday — gives up its week and joins the backlog. AGE is decided by `created_at`, because carrying
+ * REWRITES `planned_week`, and a rule based on that column would carry the same item for ever.
+ *
+ * Finished and resolved rows are history: they are left exactly as they are.
+ */
+export async function carryWeekTodos(weekOf: string): Promise<{ carried: number; dropped: number }> {
+  const db = createServiceClient();
+  const lastMonday = shiftWeek(weekOf, -1);
+  let carried = 0;
+  let dropped = 0;
+  try {
+    const { data } = await db
+      .from("items")
+      .select("id,planned_week,status,resolved_at,created_at")
+      .eq("type", "todo")
+      .not("planned_week", "is", null)
+      .lt("planned_week", weekOf)
+      .neq("status", "archived")
+      .limit(500);
+    const rows = (data ?? []) as {
+      id: string;
+      planned_week: string;
+      status: string;
+      resolved_at: string | null;
+      created_at: string;
+    }[];
+    for (const row of rows) {
+      if (row.status === "done" || row.resolved_at != null) continue;
+      const born = dueDay(row.created_at);
+      const stays = born != null && born >= lastMonday;
+      const { error } = await db
+        .from("items")
+        .update({ planned_week: stays ? weekOf : null, updated_at: new Date().toISOString() })
+        .eq("id", row.id);
+      if (error) continue;
+      if (stays) carried++;
+      else dropped++;
+    }
+    if (carried || dropped) {
+      console.log(
+        `  [day] week todos: ${carried} carried into ${weekOf}, ${dropped} fell into the backlog`
+      );
+    }
+  } catch {
+    // a carry that cannot read must not cost the Today tab
+  }
+  return { carried, dropped };
+}
+
+export interface AddWeekTaskInput {
+  title: string;
+  priority?: number;
+  required?: boolean;
+  goal_id?: string;
+  milestone_id?: string;
+  /** Any day inside the week — the Monday is derived. Defaults to today's week. */
+  week?: string;
+}
+
+/**
+ * "I want to do this sometime this week" — a todo for the WEEK, not for a day.
+ *
+ * Idempotent by title within the week, for the same reason every other write here is: he (or the model) says the
+ * same intention twice ("Sport diese Woche" / "diese Woche noch Sport") and two rows is exactly the duplicate he
+ * has reported about four different features.
+ */
+export async function addWeekTask(input: AddWeekTaskInput): Promise<Item> {
+  const weekOf = weekStart(isDayString(input.week) ? input.week : localDay());
+  const title = input.title.trim();
+  const db = createServiceClient();
+  try {
+    const { data } = await db
+      .from("items")
+      .select("id,title")
+      .eq("type", "todo")
+      .eq("planned_week", weekOf)
+      .neq("status", "archived");
+    const key = titleKey(title);
+    const existing = ((data ?? []) as { id: string; title: string }[]).find(
+      (r) => titleKey(r.title) === key
+    );
+    if (existing) {
+      const { data: row } = await db
+        .from("items")
+        .select(TODO_COLS)
+        .eq("id", existing.id)
+        .maybeSingle();
+      if (row) return row as Item;
+    }
+  } catch {
+    // a failed dedupe read is not a reason to lose the task
+  }
+  return createItem({
+    type: "todo",
+    title,
+    planned_week: weekOf,
+    priority: input.priority,
+    required: input.required,
+    goal_id: input.goal_id,
+    milestone_id: input.milestone_id ?? undefined,
+    tags: ["week"],
+  });
+}
+
+/**
+ * "→ today": the ONE move between the two lists. A single update sets the day AND clears the week, so the row
+ * can never be in both lists and never in neither.
+ */
+export async function moveWeekTaskToDay(id: string, day?: string): Promise<Item> {
+  const target = isDayString(day) ? day : localDay();
+  const dayOrder = (await maxDayOrder(target)) + 1;
+  return updateDayTask(id, { planned_for: target, planned_week: null, day_order: dayOrder });
 }
 
 // Max day_order currently used on a given day (-1 when the day is empty).
@@ -505,6 +681,26 @@ export interface PlanWriteResult {
   kept: string[];
   failures: { title: string; error: string }[];
   /**
+   * Blocks that named a STREAK and were therefore not written. Deliberately NOT `failures`: nothing went wrong,
+   * the rule worked. Counting it as an error made `plan_day` report success:false, which sent the model into a
+   * retry round for a plan that had actually been written (2026-11-28).
+   */
+  droppedStreaks: { title: string; reason: string }[];
+  /**
+   * Blocks that were NOT written because they would resurrect something he already dropped or finished (2026-12-04,
+   * his words: "when i say sth is done, the next day it comes again"). Not `failures` either: nothing broke, the
+   * memory worked. The reason names the row, so she can ask instead of re-planning.
+   */
+  leftOut: { title: string; reason: string }[];
+  /**
+   * Week todos of that week that are still OPEN and did NOT make it onto the day.
+   *
+   * His ask (2026-12-04): "i have these weekly todos, nova should think okay which of those fit into my day and maybe
+   * when in doubt, nova should be able to ask before setting the day plan". A list is what makes the ask possible —
+   * before this, the week rows were in the context but nothing connected them to the plan that had just been written.
+   */
+  leftOutWeeks: string[];
+  /**
    * The day as it stands AFTER the writes, read back from the table.
    *
    * This is the point of the whole function: the caller reports THIS and not the plan it intended.
@@ -513,6 +709,29 @@ export interface PlanWriteResult {
    * five minutes and three verification corrections.
    */
   onDay: { title: string; time: string | null; status: string }[];
+}
+
+/**
+ * ARE THESE TWO BLOCKS THE SAME INTENTION? (2026-12-04)
+ *
+ * titleKey equality only catches the identical wording. "Teppich" and "Teppich kaufen" are one thing to him, and the
+ * plan held both — he had to say "nimm den doppelten termin raus" (2026-12-03 18:03). So: equal after normalising, or
+ * the shorter one appears as a WHOLE WORD inside the longer one (and is at least 4 characters, so "Gym" and "Brot"
+ * do not swallow each other).
+ */
+function sameIntent(a: string, b: string): boolean {
+  const x = titleKey(a);
+  const y = titleKey(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (short.length < 4) return false;
+  // A CONTINUATION, NOT ANY CONTAINMENT (corrected the same day, caught by atomic-writes-test). The first version
+  // matched the shorter title anywhere inside the longer one, so "Abend-Reflexion" was "the same intention" as
+  // "Einkauf-Abend-Reflexion" and — worse — any block whose title merely ENDED with an existing one was swallowed.
+  // What he means by a duplicate is the same subject with a few more words after it: "Teppich" → "Teppich kaufen",
+  // "Einkaufen" → "Einkaufen Biomarkt". So the longer title must START with the shorter one and a word boundary.
+  return long.startsWith(`${short} `);
 }
 
 /**
@@ -531,14 +750,20 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
   const moved: string[] = [];
   const kept: string[] = [];
   const failures: { title: string; error: string }[] = [];
+  const droppedStreaks: { title: string; reason: string }[] = [];
+  const leftOut: { title: string; reason: string }[] = [];
+  let leftOutWeeks: string[] = [];
 
   // Goal titles → ids, once, so every block that names a goal is linked to it.
   const goalByTitle = new Map<string, string>();
   const goalNameById = new Map<string, string>();
+  // The STREAK goals by id: a block naming one is not a task (see the note below).
+  const streakGoalIds = new Set<string>();
   try {
     for (const g of await getGoals("active")) {
       goalByTitle.set(g.title.trim().toLowerCase(), g.id);
       goalNameById.set(g.id, g.title.trim());
+      if (kindHasStreak(g.kind)) streakGoalIds.add(g.id);
     }
   } catch {
     // No goals readable: the blocks still get written, just unlinked.
@@ -557,23 +782,62 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
     // Same: a plan must not fail because a lookup did.
   }
 
-  // STREAKS FIRST, THEN THE BLOCKS (2026-10-09). The habit todos used to be written AFTER the plan
-  // blocks, so a block titled like a habit goal ("Gesund essen") was created BEFORE the habit todo
-  // existed — and ensureHabitTodos then made a SECOND row with that same title, because the block it
-  // could have recognised carried no goal_id. He saw the result on 2026-10-09 ("leg die sachen an" →
-  // a day with duplicates), and the eval case `plan-written-no-duplicates` had been red because of it.
-  // Writing the streaks first means every block is matched against them by title and UPDATED, never
-  // doubled.
-  // ... AND THE ONES FROM DAYS THAT ARE OVER ARE PUT TO BED, before today's are written. Without this,
-  // an unticked streak row lives on for ever and he has to ask for the cleanup by hand (which is exactly
-  // what happened on 2026-10-12).
+  // STREAKS ARE FLAMES, NOT PLAN ROWS (2026-11-20, his spec: "Streaks dürfen NICHT als Tasks im Tagesplan
+  // auftauchen. Sie laufen stattdessen als Flammen im Today-Tab … Der Tagesplan soll nur echte, konkrete
+  // Aufgaben enthalten (Arbeit, Termine, Meilenstein-Schritte)").
+  //
+  // Until today this function wrote a todo for every active streak, and the whole careful matching below
+  // existed to keep those rows from doubling. None of it is needed once streaks have their own home, so the
+  // sweep now does the opposite: it REMOVES a streak row that is still on the day (left over from the old
+  // behaviour, or written by hand) and creates none. What remains in `created` is the plan's real tasks.
+  //
+  // Rows from days that are over are put to bed first, exactly as before — otherwise the old leftovers would
+  // live on for ever (2026-10-12).
   await sweepStaleHabitTodos(target);
 
   try {
-    const streaks = await ensureHabitTodos(target);
-    for (const t of streaks.titles) created.push(t);
+    await clearStreakTodos(target);
   } catch {
-    // A streak that cannot be written must not fail the plan.
+    // A streak that cannot be cleared must not fail the plan.
+  }
+
+  // WHAT IS ALREADY ON THE DAY, BY TITLE (2026-12-04). Loaded once, so a block can be matched against what is there
+  // AND against what this same call already wrote — "Teppich" next to "Teppich kaufen" is the duplicate he had to
+  // ask to remove (2026-12-03 18:03). See sameIntent above.
+  const dayTitles: string[] = [];
+  try {
+    const db = createServiceClient();
+    const { data } = await db
+      .from("items")
+      .select("title")
+      .eq("type", "todo")
+      .eq("planned_for", target)
+      .neq("status", "archived");
+    for (const r of (data ?? []) as { title: string }[]) dayTitles.push(r.title);
+  } catch {
+    // An unreadable day must not fail the plan.
+  }
+
+  // WEEK ROWS HE ALREADY DROPPED OR FINISHED — AND THE NEXT-DAY RESURRECTION (2026-12-04, his complaint: "when i say
+  // sth is done, the next day it comes again"). His log has it twice: "Taxi 40100: Leute fragen + Ticket kaufen" was
+  // archived on 02.12. and planned again on 04.12., and "Teppich kaufen" has been carried since 30.11.
+  //
+  // ONLY rows that carried a WEEK (planned_week set), because a daily task like "Einkaufen" legitimately repeats. And
+  // it is a LEFT-OUT, not a failure: the plan is still written, she just has to ask before putting it back.
+  const retiredWeekTitles: string[] = [];
+  try {
+    const db = createServiceClient();
+    const since = new Date(Date.now() - 14 * 86_400_000).toISOString();
+    const { data } = await db
+      .from("items")
+      .select("title")
+      .eq("type", "todo")
+      .not("planned_week", "is", null)
+      .gte("updated_at", since)
+      .or("status.eq.archived,resolved_at.not.is.null");
+    for (const r of (data ?? []) as { title: string }[]) retiredWeekTitles.push(r.title);
+  } catch {
+    // Same: best-effort.
   }
 
   for (const block of blocks) {
@@ -582,12 +846,31 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
     try {
       const goalId = block.goal ? goalByTitle.get(block.goal.trim().toLowerCase()) : undefined;
 
+      // A STREAK IS NOT A TASK (2026-11-20, his spec: "Der Tagesplan soll nur echte, konkrete Aufgaben
+      // enthalten … keine Streak-Habits"). The model still writes such blocks out of habit, so they are dropped
+      // HERE rather than trusted — and the reason travels back in the result, so it learns instead of repeating.
+      // A TIMED BLOCK FOR A STREAK IS AN APPOINTMENT (2026-12-04). His words: "ich muss noch 2 mal ins gym die woche"
+      // — and the plan held no gym at all, because this branch dropped EVERY block that named a streak. What his spec
+      // forbade was streaks appearing as TASKS: an untimed "Muskeln aufbauen" row with nothing to tick. A block WITH
+      // a time is a slot he reserved ("06:00 Gym"), so it is written as a normal task — and deliberately WITHOUT the
+      // goal link, or `clearStreakTodos` would sweep it away on the next planning call.
+      const streakBlock = !!goalId && streakGoalIds.has(goalId);
+      if (streakBlock && !block.time) {
+        droppedStreaks.push({
+          title,
+          reason:
+            "a streak without a time is not a task — streaks are the flames on Today. A block WITH a time (\"Gym 06:00\") is a real appointment and IS written",
+        });
+        continue;
+      }
+      const linkGoalId = streakBlock ? undefined : goalId;
+
       // ONE ROW PER INTENTION, even when the words differ (2026-10-12). The streak's todo is named after
       // the goal; the block carries his shorter phrase. Same goal_id, two rows — the duplicate he saw as
       // "Morgensport and sth else". The goal is checked FIRST, and when a row already represents it, this
       // block names THAT row: all it may add is the time.
-      if (goalId) {
-        const sameGoal = await findDayTaskByGoal(target, goalId);
+      if (linkGoalId) {
+        const sameGoal = await findDayTaskByGoal(target, linkGoalId);
         // ONLY the streak's OWN row is the row this block is about — the one NAMED after the goal.
         //
         // The first version of this matched any row with that goal_id, and today's real day showed why
@@ -595,7 +878,7 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
         // 18:30). Collapsing them onto one row would merge three meals into one — the opposite of the
         // fix. A block that shares a goal with others is a separate block; only the habit's own row
         // ("Gesund essen", no time, named after the goal) is the one a plan block may reuse.
-        const goalName = goalNameById.get(goalId) ?? "";
+        const goalName = goalNameById.get(linkGoalId) ?? "";
         if (sameGoal && goalName && titleKey(sameGoal.title) === titleKey(goalName)) {
           if (block.time && block.time !== sameGoal.planned_time) {
             const patched = await updateDayTask(sameGoal.id, { planned_time: block.time }).catch(() => null);
@@ -609,7 +892,27 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
       // already on the day (kept), open somewhere earlier (moved), otherwise new (created). The
       // report then describes the actual effect rather than the intent.
       const alreadyOnDay = await findDayTaskByTitle(target, title);
-      const earlier = alreadyOnDay ? null : await findOpenTaskByTitleBefore(title, target);
+      // THE SAME INTENTION UNDER ANOTHER NAME is still the same block on the same day (see sameIntent).
+      const twinTitle = alreadyOnDay ? null : dayTitles.find((t) => sameIntent(t, title)) ?? null;
+      if (twinTitle) {
+        kept.push(twinTitle);
+        continue;
+      }
+      const earlier = await findOpenTaskByTitleBefore(title, target);
+      if (!alreadyOnDay && !earlier) {
+        // EXACT TITLES ONLY (corrected the same day, caught by atomic-writes-test). The first version used the fuzzy
+        // `sameIntent`, and it fired too often: a new day block that merely SHARES A WORD with an archived week row
+        // ("Einkaufen" next to an old "Einkaufen & Apotheke") was refused for two weeks. What must not come back is the
+        // same week todo, and for that the title has to be the same title.
+        const retired = retiredWeekTitles.find((t) => titleKey(t) === titleKey(title));
+        if (retired) {
+          leftOut.push({
+            title,
+            reason: `"${retired}" was already dropped or finished — do not re-plan it silently; ask him whether he wants it again`,
+          });
+          continue;
+        }
+      }
 
       const written = await addOrMoveDayTask({
         title,
@@ -617,7 +920,7 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
         planned_time: block.time ?? undefined,
         priority: block.priority,
         required: block.required,
-        goal_id: block.goal ? goalByTitle.get(block.goal.trim().toLowerCase()) : undefined,
+        goal_id: linkGoalId,
         milestone_id: block.milestone
           ? milestoneIds.get(block.milestone.trim().toLowerCase())
           : undefined,
@@ -626,6 +929,8 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
       if (alreadyOnDay) kept.push(title);
       else if (earlier && earlier.id === written.item.id) moved.push(title);
       else created.push(title);
+      // Later blocks in the SAME call must see this one, or a plan can contain its own duplicate.
+      dayTitles.push(written.item.title);
     } catch (err) {
       failures.push({ title, error: err instanceof Error ? err.message : String(err) });
     }
@@ -650,7 +955,25 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
     onDay = [];
   }
 
-  return { day: target, created, moved, kept, failures, onDay };
+  // WHAT THE WEEK STILL HOLDS AND THE DAY DOES NOT (his ask, see PlanWriteResult.leftOutWeeks).
+  try {
+    const db = createServiceClient();
+    const { data } = await db
+      .from("items")
+      .select("title")
+      .eq("type", "todo")
+      .eq("planned_week", weekStart(target))
+      .neq("status", "archived")
+      .is("resolved_at", null);
+    const onDayTitles = onDay.map((r) => r.title);
+    leftOutWeeks = ((data ?? []) as { title: string }[])
+      .filter((r) => !onDayTitles.some((t) => sameIntent(t, r.title)))
+      .map((r) => r.title);
+  } catch {
+    leftOutWeeks = [];
+  }
+
+  return { day: target, created, moved, kept, failures, droppedStreaks, leftOut, leftOutWeeks, onDay };
 }
 
 /**
@@ -662,14 +985,23 @@ export async function writePlan(day: string, blocks: PlanWriteBlock[]): Promise<
  * and three "Eine Seite lesen". They survived because of a RENAME — the rows carry the old streak name,
  * so nothing matched them any more — and because nothing ever swept a day that had already passed.
  *
- * It only touches rows that are clearly habit work (`goal_id`, or the `habit` tag) and only days BEFORE
- * the given one: a normal task he did not do is carried over by addDayTask, which is a different promise
- * and must not be broken by a sweep.
+ * It only touches rows that are clearly STREAK work and only days BEFORE the given one: a normal task he did
+ * not do is carried over by addDayTask, which is a different promise and must not be broken by a sweep.
+ *
+ * TIGHTENED 2026-11-20: "has a goal_id" used to be the habit signal, because the old ensureHabitTodos wrote
+ * every streak row goal-linked and untagged. Streaks no longer produce rows at all, so that test became a
+ * trap — a real task he linked to a GOAL and left undone would be buried as if it were a habit. Now only rows
+ * whose goal actually HAS a streak (kind habit/both) count, plus rows carrying the `habit` tag from the older
+ * code. When the goals cannot be read nothing is archived: carrying a streak row one extra day is harmless,
+ * burying his real work is not.
  */
 export async function sweepStaleHabitTodos(day: string): Promise<{ archived: string[] }> {
   const archived: string[] = [];
   try {
     const db = createServiceClient();
+    const streakGoalIds = new Set(
+      (await getGoals("active")).filter((g) => kindHasStreak(g.kind)).map((g) => g.id)
+    );
     const { data } = await db
       .from("items")
       .select("id,title,goal_id,tags")
@@ -678,7 +1010,8 @@ export async function sweepStaleHabitTodos(day: string): Promise<{ archived: str
       .lt("planned_for", day)
       .limit(500);
     for (const row of (data ?? []) as { id: string; title: string; goal_id: string | null; tags: string[] | null }[]) {
-      const isHabit = !!row.goal_id || (row.tags ?? []).includes("habit");
+      const isHabit =
+        (!!row.goal_id && streakGoalIds.has(row.goal_id)) || (row.tags ?? []).includes("habit");
       if (!isHabit) continue;
       await updateDayTask(row.id, { status: "archived" }).catch(() => null);
       archived.push(row.title);
@@ -693,134 +1026,61 @@ export async function sweepStaleHabitTodos(day: string): Promise<{ archived: str
 }
 
 /**
- * Give every active STREAK a todo for a given day.
+ * Take every STREAK off the day — streaks are flames on Today, never plan rows.
  *
- * Requested 2026-09-22: "every time i plan my day with NOVA, i want a todo to be created for each
- * streak". It lives here, as one function, because planning happens on MORE THAN ONE PATH — the day
- * plan that gets applied, and tasks the model writes one at a time in the conversation — and a habit
- * that is on the list only when the model happened to remember it is a habit that gets forgotten.
- * (That is not theory: the rows of the morning plan of 2026-09-22 carry no `dayplan` tag, so that
- * plan did not come through applyPlan at all.)
+ * HIS SPEC (2026-11-20): "Streaks dürfen NICHT als Tasks im Tagesplan auftauchen. Sie laufen stattdessen als
+ * Flammen im Today-Tab … Der Tagesplan soll nur echte, konkrete Aufgaben enthalten (Arbeit, Termine,
+ * Meilenstein-Schritte), keine Streak-Habits."
  *
- * A streak is covered BY GOAL, NOT BY TITLE — and that distinction is the whole fix of 2026-09-24.
- * The user reported the same duplication three days running ("Du hast aber morgen Sport doppelt
- * angelegt", "Jetzt hast du mehr lesen und eine Seite secure lesen"), and on 24.09 the list held
- * exactly it: `Gesund essen` (the streak entry) beside `Frühstück` and `Kochen: Tofu-Wraps`, and
- * `Eine Seite lesen` beside `Eine Seite in „Secure" lesen`. Every one of those pairs is ONE
- * commitment worded two ways, and title matching cannot see that — but the plan's blocks all carry
- * the same goal_id, because a block that names its goal is linked to it. So the question asked here
- * is "does anything on this day already represent this streak?", and only a NO adds a todo.
+ * This is the INVERSE of the function it replaces. Until today it guaranteed that every active streak HAD a
+ * todo on the day (his request of 2026-09-22: "every time i plan my day with NOVA, i want a todo to be created
+ * for each streak"); now it guarantees that none is on the day. The old failure mode — a dropped streak row
+ * coming back a second later (2026-09-27: "solange das nicht gefixt ist, kommt es morgen wieder") — cannot
+ * recur, because nothing is written here at all.
  *
- * The goal's own title is the todo title, so the same streak always reads the same on the list, and
- * the todo carries the `goal_id`, which is what makes COMPLETING it record evidence (see updateItem
- * in db.ts) and therefore advance the streak. Day order sits after the plan's blocks on purpose.
+ * What it DOES touch: a leftover row for an active streak that is still `active` on that day, which is what
+ * his real days are full of after months of the old behaviour. It is ARCHIVED — the row, its id, its goal
+ * link and its history survive, it just leaves the list (the treatment he asked for by hand on 2026-09-27).
+ * A `done` row is history too and is left exactly as it is. What comes back is what it took off the day, so
+ * a caller can say so instead of silently editing his plan.
  */
-export async function ensureHabitTodos(day: string): Promise<{ created: number; titles: string[] }> {
-  const created: string[] = [];
+export async function clearStreakTodos(day: string): Promise<{ removed: number; titles: string[] }> {
+  // THE INVERSE OF WHAT THIS USED TO DO (2026-11-20, his spec — see the note in writePlan). The old version
+  // made sure every active streak HAD a todo on the day; this one makes sure none has.
+  const removed: string[] = [];
   try {
     const db = createServiceClient();
-    // EVERY todo of that day, ARCHIVED ONES INCLUDED — because "archived" does not mean "ignore", it
-    // means HE DROPPED IT, and that is the strongest instruction this function can get.
-    //
-    // Until 2026-09-27 this read excluded archived rows, so a dropped streak todo was invisible to the
-    // coverage check and came straight back. He reported it while it was happening: "Ich hab
-    // 'Regelmäßig Sport machen' von heute gedroppt, und eine Sekunde später hat das System es neu
-    // angelegt — solange das nicht gefixt ist, kommt es morgen wieder." A sweep that undoes a removal
-    // makes the Today list something he cannot edit: every drop is only provisional.
+    // Only ACTIVE rows matter: `done` is history (it advanced the streak) and `archived` is already off the
+    // day, so re-archiving either would be noise, not work.
     const { data: planned } = await db
       .from("items")
-      .select("id,title,goal_id,status")
+      .select("id,title,goal_id")
       .eq("type", "todo")
-      .eq("planned_for", day);
-    const rows = (planned ?? []) as {
-      id: string;
-      title: string;
-      goal_id: string | null;
-      status: string;
-    }[];
-    // Done and open rows cover their goal (a done one advanced the streak); archived rows cover
-    // nothing and BLOCK re-creation instead.
-    const coveredGoals = new Set(
-      rows
-        .filter((r) => r.status !== "archived")
-        .map((r) => r.goal_id)
-        .filter((id): id is string => !!id)
+      .eq("planned_for", day)
+      .eq("status", "active");
+    const rows = (planned ?? []) as { id: string; title: string; goal_id: string | null }[];
+    if (rows.length === 0) return { removed: 0, titles: [] };
+    const streakGoalIds = new Set(
+      (await getGoals("active")).filter((g) => kindHasStreak(g.kind)).map((g) => g.id)
     );
-    const droppedGoals = new Set(
-      rows
-        .filter((r) => r.status === "archived")
-        .map((r) => r.goal_id)
-        .filter((id): id is string => !!id)
-    );
-    const byGoal = new Map<string, { id: string; title: string }>();
-    for (const r of rows) {
-      if (r.status !== "archived" && r.goal_id && !byGoal.has(r.goal_id)) {
-        byGoal.set(r.goal_id, { id: r.id, title: r.title });
-      }
+
+    // Matched BY GOAL, not by title: the row may still carry an old wording ("Mehr lesen" → "Eine Seite
+    // lesen", 23.09.), the goal link cannot lie. A row whose goal is no longer active is left alone —
+    // retiring a streak is not a licence to edit his day.
+    for (const row of rows) {
+      if (!row.goal_id || !streakGoalIds.has(row.goal_id)) continue;
+      const archived = await updateDayTask(row.id, { status: "archived" }).catch(() => null);
+      if (archived) removed.push(row.title);
     }
-    const openTitles = new Set(
-      rows.filter((r) => r.status !== "archived").map((r) => titleKey(r.title))
-    );
-    const droppedTitles = new Set(
-      rows.filter((r) => r.status === "archived").map((r) => titleKey(r.title))
-    );
-
-    // A 'both' goal keeps a daily streak too, so it needs its todo for the day just like a habit.
-    const habits = (await getGoals("active")).filter((g) => kindHasStreak(g.kind));
-    for (const [index, habit] of habits.entries()) {
-      // A streak's todo follows the STREAK'S CURRENT NAME, renamed in place.
-      //
-      // WHY (23.09. and again on 26.09.): when the goal was renamed — "Mehr lesen" → "Eine Seite
-      // lesen", "Regelmäßig Tennis spielen" → "Regelmäßig Sport machen" — the todo already sitting on
-      // the day kept the old wording, and he saw both names at once: "Jetzt hast du mehr lesen und
-      // eine Seite secure lesen" ... "Ich sehe in meinem Today-Tab immer noch 'Mehr lesen'". Renaming
-      // keeps the row, its id, its history and its goal link — creating a second one would be the
-      // duplicate this function exists to prevent.
-      const row = byGoal.get(habit.id);
-      if (row && titleKey(row.title) !== titleKey(habit.title)) {
-        const renamed = await updateDayTask(row.id, { title: habit.title }).catch(() => null);
-        if (renamed) row.title = habit.title;
-      }
-      if (coveredGoals.has(habit.id)) continue;
-
-      // HE DROPPED IT TODAY → it stays dropped until tomorrow. Scoped to the DAY on purpose: the
-      // streak is allowed to propose itself again in the morning, it is just not allowed to argue
-      // with him during the day.
-      //
-      // Deliberately NOT applied in addDayTask: an explicit "add it again" is a REQUEST, and refusing
-      // that would be the opposite mistake. This is the automatic sweep, and only the automatic sweep
-      // has to be quiet once it has been told no.
-      if (droppedGoals.has(habit.id)) {
-        console.log(`  [day] "${habit.title}" stays dropped today (he archived its todo)`);
-        continue;
-      }
-
-      // Second guard, for a todo the plan wrote without linking it: same title, nothing else.
-      if (openTitles.has(titleKey(habit.title))) continue;
-      if (droppedTitles.has(titleKey(habit.title))) {
-        console.log(
-          `  [day] a task named "${habit.title}" was dropped today — not adding a streak todo for it`
-        );
-        continue;
-      }
-      await createItem({
-        type: "todo",
-        title: habit.title,
-        content: `Streak — ${habit.title}`,
-        priority: 3,
-        due_date: day,
-        tags: ["dayplan", "habit"],
-        planned_for: day,
-        day_order: 100 + index,
-        required: true,
-        goal_id: habit.id,
-      });
-      created.push(habit.title);
+    if (removed.length) {
+      console.log(
+        `  [day] ${removed.length} streak row(s) taken off the plan — streaks are the flames on Today: ${removed.join(", ")}`
+      );
     }
   } catch {
-    // one streak that cannot be written must not cost the rest of the day
+    // one streak that cannot be cleared must not cost the rest of the day
   }
-  return { created: created.length, titles: created };
+  return { removed: removed.length, titles: removed };
 }
 
 export interface UpdateDayTaskInput {
@@ -833,6 +1093,8 @@ export interface UpdateDayTaskInput {
   goal_id?: string | null;
   milestone_id?: string | null;
   status?: "active" | "done" | "archived";
+  /** The week bucket (migration 0052). Null means "not a week todo any more". */
+  planned_week?: string | null;
 }
 
 export async function updateDayTask(
@@ -843,6 +1105,7 @@ export async function updateDayTask(
   const clean: UpdateDayTaskInput = {};
   if (patch.title !== undefined) clean.title = patch.title;
   if (patch.planned_for !== undefined) clean.planned_for = patch.planned_for;
+  if (patch.planned_week !== undefined) clean.planned_week = patch.planned_week;
   if (patch.planned_time !== undefined) clean.planned_time = patch.planned_time;
   if (patch.day_order !== undefined) clean.day_order = patch.day_order;
   if (patch.required !== undefined) clean.required = patch.required;
@@ -880,16 +1143,16 @@ export async function pushOutOfDay(id: string): Promise<Item> {
  * TAKE IT OFF TODAY WITHOUT DELETING IT — his words: "i wanna be able to remove todos from the today
  * tab. that does not delete the todo but it just does not appear in the today tab anymore".
  *
- * TWO KINDS OF ROW, and they need different treatment for the same reason:
+ * TWO KINDS OF ROW, and they need different treatment:
  *
  *  - an ordinary todo simply goes back to the BACKLOG (planned_for cleared). It is still a real thing
  *    he intends to do — just not today — so it stays pullable from the backlog and stays in the list;
- *  - a HABIT todo cannot be unplanned, because ensureHabitTodos would recreate it the instant the day
- *    is planned again. That is not hypothetical: on 2026-09-27 a dropped streak todo came back seconds
- *    later ("Ich hab 'Regelmäßig Sport machen' von heute gedroppt, und eine Sekunde später hat das
- *    System es neu angelegt"). So it is ARCHIVED, which is the sweep's own word for "he said no today",
- *    and its planned_for is deliberately LEFT ON so the sweep can still see that no happened. getDay
- *    skips archived rows, so it leaves the day view while the row, its goal link and its history stay.
+ *  - a HABIT todo is ARCHIVED: it is not a thing to carry, and archiving is what takes it off the day
+ *    while the row, its goal link and its history stay (getDay skips archived rows). Until 2026-11-20 the
+ *    reason was harsher — the morning sweep would have recreated it a second later ("Ich hab 'Regelmäßig
+ *    Sport machen' von heute gedroppt, und eine Sekunde später hat das System es neu angelegt"). The sweep
+ *    now REMOVES streak rows instead of writing them, so this branch mainly saves him the wait: a streak he
+ *    drops by hand is off the list immediately and stays off.
  */
 export async function removeFromToday(id: string): Promise<Item> {
   const db = createServiceClient();

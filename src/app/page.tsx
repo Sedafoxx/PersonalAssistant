@@ -5,6 +5,7 @@ import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ListsPanel } from "@/components/lists/ListsPanel";
 import { TodayPanel } from "@/components/today/TodayPanel";
 import { CalendarPanel } from "@/components/calendar/CalendarPanel";
+import { RoutinePanel } from "@/components/routine/RoutinePanel";
 import { FeedPanel, prefetchFeed } from "@/components/feed/FeedPanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
 import { RewardsPanel } from "@/components/rewards/RewardsPanel";
@@ -32,9 +33,15 @@ import { setupNotifications } from "@/lib/notifications";
 // the older "Kalenderansicht in der App statt Google Calendar, mit eigenen Funktionen": a month view
 // that holds his real appointments AND the events he might go to — the latter as OPTIONS, deliberately
 // not bookings, so "unverbindliche Ideen" do not clog the calendar.
-type Tab = "chat" | "today" | "calendar" | "feed" | "lists" | "rewards" | "stats";
+//
+// The Routine tab (2026-11-29) is the first tab that is not about RECORDS: it is a stopwatch for a sequence —
+// "i can create a routine and i can build routine blocks … start the timer … when i press Done, it moves on to the
+// next routine block … basically what i am hoping is that this will help me streamline my morning." It sits next to
+// Today because that is the hour it belongs to, and it writes nothing to the day: only a block that names a streak
+// touches the rest of the app, by counting that streak once.
+type Tab = "chat" | "today" | "routine" | "calendar" | "feed" | "lists" | "rewards" | "stats";
 
-const TABS: Tab[] = ["chat", "today", "calendar", "feed", "lists", "rewards", "stats"];
+const TABS: Tab[] = ["chat", "today", "routine", "calendar", "feed", "lists", "rewards", "stats"];
 
 export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -154,6 +161,8 @@ export default function Home() {
             <ChatPanel onItemsChange={refreshItems} />
           ) : tab === "today" ? (
             <TodayPanel refreshKey={refreshKey} onItemsChange={refreshItems} />
+          ) : tab === "routine" ? (
+            <RoutinePanel />
           ) : tab === "calendar" ? (
             <CalendarPanel />
           ) : tab === "feed" ? (

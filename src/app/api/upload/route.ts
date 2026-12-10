@@ -5,7 +5,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // pdf/docx parsing and a vision call can be slow on big files
 
-const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
+// 4 MB, not 8 (2026-11-22): a serverless function's REQUEST body is capped at ~4.5 MB by the platform, so
+// an 8 MB limit here was a promise the request could never keep — anything between the two died in front
+// of this handler with a platform error, which the composer then reported as a parse exception. The client
+// shrinks photos below this (lib/image-shrink.ts), so the limit is now reachable and the message is true.
+const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 const MAX_CHARS = 50000; // keep the prompt sane for huge files
 
 // Extract readable text from an uploaded file so it can be fed to the assistant.
@@ -24,7 +28,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No file" }, { status: 400 });
     }
     if (file.size > MAX_BYTES) {
-      return NextResponse.json({ error: "File too large (max 8 MB)" }, { status: 413 });
+      return NextResponse.json(
+        { error: `File too large (${(file.size / (1024 * 1024)).toFixed(1)} MB) — the limit is 4 MB.` },
+        { status: 413 }
+      );
     }
 
     const name = file.name.toLowerCase();

@@ -1,8 +1,11 @@
 import type OpenAI from "openai";
+import { classifyOutput, schemaOf } from "./anomaly";
 import { updateRegister, renameRegister, retireRegister } from "./registers";
 import { getUsageSummary, formatUsageSummary, formatDuration } from "./usage";
 import { getIntention, upsertIntention, resolveIntentionDay } from "./intention";
 import { compactMemory } from "./memory-compact";
+import { getSoul, reviseSoul, SOUL_TITLES } from "./soul";
+import { generateDayAffirmation, generateWeekGoals, nextWeekStart, isSunday } from "./affirmation-day";
 import { memoryOverview, mergeSlots, moveFact, retireSlot } from "./memory-structure";
 import {
   createItem,
@@ -22,10 +25,20 @@ import {
   type GoalKind,
   type EvidenceSource,
 } from "./goals";
-import { getHabitSummaries, habitLine, keptInPeriod, recordEvidence, shiftDay, syncHabitProgress } from "./habits";
+import {
+  evidenceForDay,
+  getHabitSummaries,
+  habitLine,
+  keptInPeriod,
+  recordEvidence,
+  shiftDay,
+  syncHabitProgress,
+} from "./habits";
 import { kindHasStreak, kindHasTree, type HabitPeriod } from "./goal-kind";
 import {
   addOrMoveDayTask,
+  addWeekTask,
+  weekStart,
   writePlan,
   type PlanWriteBlock,
   carryOver,
@@ -35,7 +48,6 @@ import {
   localDay,
   isDayString,
   getDay,
-  ensureHabitTodos,
   findDayTaskByTitle,
 } from "./day";
 import {
@@ -352,6 +364,37 @@ const COMMITMENT_LOOP_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// HER SOUL (2026-12-05): one tool, two actions, and deliberately no third. Bounded by design — four named sections,
+// 80–900 characters each, and every revision logged with the text it replaced (executeTool's args carry the old
+// body), so a bad edit is visible and reversible. See soul.ts for why character lives here and law lives in the
+// persona: a model that can rewrite its own prompt is a system nobody can date.
+const SOUL_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "soul",
+      description:
+        "Who you are when nothing is being asked of you, in four sections: who, voice, law, growing. action read lists them; action revise replaces ONE with new text (first person, one paragraph, 80-900 chars) when you learn something really about how YOU work — never about him.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["read", "revise"] },
+          key: {
+            type: "string",
+            enum: ["who", "voice", "law", "growing"],
+            description: "Which section to revise.",
+          },
+          body: {
+            type: "string",
+            description: "The new text of that section. First person, one paragraph.",
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
+];
+
 // The registers: what he HAS right now. One tool, because there is one kind of edit — this value is
 // overwritten, item by item, instead of being added to. See registers.ts for why this exists at all.
 const REGISTER_TOOLS: OpenAI.ChatCompletionTool[] = [
@@ -631,23 +674,33 @@ const OPTION_TOOLS: OpenAI.ChatCompletionTool[] = [
 // THE AFFIRMATION TOOL — the writer the block was missing. Without it, "ich will eine neue" could be
 // answered in prose and nowhere else (2026-10-12: she said "steht als Affirmation für heute" and the Today
 // tab kept showing the old line, because nothing could have stored the new one).
+//
+// TWO PLACES, ONE TOOL, AND IT MUST SAY WHICH (2026-12-09). His ask at 22:40 was "add sth related to that to my weekly
+// affirmations or sentences" — and this tool only knew his rotating pool, so she wrote there, told him "in den
+// Affirmationen steht jetzt …", and the block above "This week" stayed empty. He looked in the Today tab: not there.
+// Two sentences, two different stores, so `where` is not optional politeness — it is the difference between a write
+// that shows up where he looks and one that does not.
 const AFFIRMATION_TOOLS: OpenAI.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
       name: "add_affirmation",
       description:
-        "Add a sentence to his affirmation list, which feeds the block at the top of the Today tab, the widget " +
-        "and the 08:00 lock-screen sentence. Use it when he gives you one ('ich höre zu und lasse Leute " +
-        "ausreden') or asks for a new one. It is APPENDED to what he already keeps and STAYS there until he " +
-        "removes it — it is not 'for today only', it is never a task, and it never goes into the day plan as " +
-        "one. There is NO note to keep, edit or tidy: the sentences live in a table he never sees (2026-10-20).",
+        "Add a line to ONE of the two affirmation places. where='pool' (default): his rotating daily sentences (top " +
+        "of Today, widget, lock screen) — appended, stays, never a task. where='week': the 1-3 lines ABOVE 'This " +
+        "week' on Today (his weekly affirmation) — newest kept, oldest falls out. 'weekly affirmation'/'for the " +
+        "week' means 'week'. No note to keep.",
       parameters: {
         type: "object",
         properties: {
           text: {
             type: "string",
             description: "The sentence itself, in his words where possible. No quotes, no bullet.",
+          },
+          where: {
+            type: "string",
+            enum: ["pool", "week"],
+            description: "'week' for the weekly block only; otherwise omit.",
           },
         },
         required: ["text"],
@@ -716,6 +769,7 @@ const REVIEW_TOOLS: OpenAI.ChatCompletionTool[] = [
 ];
 
 export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
+  ...SOUL_TOOLS,
   ...COMMITMENT_LOOP_TOOLS,
   ...REGISTER_TOOLS,
   ...MEMORY_STRUCTURE_TOOLS,
@@ -877,7 +931,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "create_goal",
       description:
-        "Create a long-term goal to track. Use when the user states an aspiration, target, or habit they want to build (e.g. 'I want to run 3x a week', 'read 12 books this year').",
+        "Create a goal to track: an aspiration, a target, or a habit he wants to build ('3x a week gym', '12 books this year').",
       parameters: {
         type: "object",
         properties: {
@@ -925,10 +979,16 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             type: "string",
             enum: ["day", "week", "month"],
             description:
-              "For a STREAK: whether it counts per DAY (default), per WEEK or per MONTH. Use 'week' for 'at least " +
-              "once a week' goals (sport once a week, seeing friends once a week) and 'month' for 'once a month' " +
-              "goals (a fair, a talk, a concert) — the target is then per week or per month and the streak counts " +
-              "WEEKS or MONTHS.",
+              "For a STREAK: per DAY (default), per WEEK ('at least once a week') or per MONTH ('once a month'). " +
+              "The target is then per week/month and the streak counts weeks/months.",
+          },
+          rest_days: {
+            type: "array",
+            items: { type: "integer" },
+            description:
+              "Days this habit RESTS on, 0=Sun … 6=Sat — a DAILY habit that pauses (e.g. [0,6] for weekdays only). " +
+              "Rest days never break the streak and are never required; the week reads '3 von 5'. Use [0,6] when " +
+              "he says the weekend is off, instead of a weekly target.",
           },
         },
         required: ["title"],
@@ -958,10 +1018,9 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "update_goal",
       description:
-        "Update a goal by ID — edit fields, set progress, CONVERT a goal into a habit, or mark done/archived. " +
-        "Get the ID from list_goals first. IMPORTANT: this returns success:false with an error when a field " +
-        "could not be changed. Only tell the user a change is done if this says success:true — claiming a " +
-        "change that did not happen is worse than saying you cannot do it.",
+        "Update a goal by ID: edit fields, set progress, CONVERT a goal into a habit, or mark done/archived. Get the " +
+        "ID from list_goals first. It returns success:false when a field could not be changed — only claim a change " +
+        "on success:true.",
       parameters: {
         type: "object",
         properties: {
@@ -976,10 +1035,8 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             type: "string",
             enum: ["tree", "habit", "both"],
             description:
-              "tree = the number comes from milestones; habit = the number is a STREAK counted from evidence, " +
-              "one per day, and milestones are ignored; both = a milestone path whose number comes from the " +
-              "milestones AND a daily streak counted beside it. Use 'both' when the user wants counter AND " +
-              "milestones in one goal. This is the field that converts an existing goal.",
+              "tree = the number comes from milestones; habit = the number is a STREAK from evidence, one per day; " +
+              "both = a milestone path AND a streak beside it. This is the field that converts an existing goal.",
           },
           habit_sources: {
             type: "array",
@@ -1009,9 +1066,15 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             type: "string",
             enum: ["day", "week", "month"],
             description:
-              "Whether the streak counts per DAY (default), per WEEK or per MONTH — use 'week' to convert a daily " +
-              "streak into 'at least once a week', 'month' for 'once a month'. The target is per period and the " +
-              "streak counts periods.",
+              "Whether the streak counts per DAY (default), per WEEK ('at least once a week') or per MONTH. The " +
+              "target is per period and the streak counts periods.",
+          },
+          rest_days: {
+            type: "array",
+            items: { type: "integer" },
+            description:
+              "Days this habit RESTS on, 0=Sun … 6=Sat ([] clears it). A daily habit with [0,6] counts weekdays " +
+              "only — the right shape for 'weekends off' instead of a weekly target of 5.",
           },
         },
         required: ["id"],
@@ -1322,12 +1385,16 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "add_day_task",
       description:
-        "Add a small task to the user's plan for TODAY (the 'Today' window). Use when planning the day or when the user agrees to a concrete next step. Each task should be small and tied to one of their milestones when possible. " +
-        "IF HE CORRECTS something already on the day, call this again for the SAME title with what changed: a new 'time' is applied to that one row, and it never creates a second. Never state a time, a day or a place that the task does not carry — the result tells you exactly what is stored.",
+        "Add a small task to HIS DAY (the 'Today' window). IF HE CORRECTS something already on the day, call this again with the SAME title and what changed — it updates that row, never a second one. Never state a time, day or place the row does not carry; the result says what is stored. WHEN HE MEANS 'SOMETIME THIS WEEK' ('diese Woche', 'this week'), pass when:'week' — a week todo with no day and no time, collected in the 'This week' list; do not put it on today just to have it somewhere.",
       parameters: {
         type: "object",
         properties: {
           title: { type: "string", description: "Short, concrete task title." },
+          when: {
+            type: "string",
+            enum: ["today", "week"],
+            description: "'today' (default) or 'week' — no day, no time, for 'diese Woche'.",
+          },
           time: {
             type: "string",
             description:
@@ -1362,7 +1429,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "plan_day",
       description:
-        "Write the WHOLE day plan in ONE call and get the day back as it really is. USE THIS for planning a day — never a series of add_day_task calls behind a plan you describe. Blocks that already exist open on an earlier day are MOVED here (not duplicated), blocks already on the day are left as they are, and the result contains the day read back from the database: that is what you describe to the user.",
+        "Write the WHOLE day in ONE call and get the day back as it really is. USE THIS for planning — never a series of add_day_task calls behind a plan you describe. Open blocks from an earlier day are MOVED here (not duplicated); the result is the day read back from the database, and that is what you describe. STRICTLY NO HABITS OR STREAKS AS BLOCKS: streaks are FLAMES on the Today tab, so a block naming a streak goal is dropped — a plan holds real work: appointments, tasks, milestone steps, meals, a break.",
       parameters: {
         type: "object",
         properties: {
@@ -1391,6 +1458,35 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
         },
         required: ["blocks"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "plan_week",
+      description:
+        "Write the WEEK's todos in ONE call — for the Sunday-evening 'plan my week' conversation and for any moment he names several things he wants to get done this week. Every title becomes a todo that belongs to THIS WEEK, not to a day: it is collected in the 'This week' list on his Today tab, where he pulls one into a day with one tap. " +
+        "Keep it to 3–7 items — a week is not a backlog. NO STREAKS OR HABITS (they are the flames on Today) and no appointments (those belong in the calendar). Do not repeat what is already on today's list.",
+      parameters: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            description: "3-7 concrete things for THIS week, in the order they matter.",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string", description: "Short, concrete task title." },
+                goal: { type: "string", description: "Optional goal TITLE it advances." },
+                priority: { type: "number", description: "1-5, 1 highest. Default 3." },
+                required: { type: "boolean", description: "Default true." },
+              },
+              required: ["title"],
+            },
+          },
+        },
+        required: ["items"],
       },
     },
   },
@@ -1537,7 +1633,9 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
         "Record that the user kept a STREAK on a given day, when nothing else proves it. Use this when they " +
         "say they did it (including 'yesterday') and no task or reflection covers that day — a streak only " +
         "moves on evidence, and 'I actually did it' IS evidence. The goal must already be a streak " +
-        "(kind=habit); use update_goal to convert it first if it is not.",
+        "(kind=habit); use update_goal to convert it first if it is not. A WORKOUT IS ONE DAY, NOT ONE CALL " +
+        "PER MACHINE: when the session ends, call this once with everything in note — it REPLACES the " +
+        "earlier note for that day, and that row answers 'what did I do that day' weeks later.",
       parameters: {
         type: "object",
         properties: {
@@ -1550,7 +1648,13 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
               "'I read 20 pages' is amount 20, and on a streak with a daily target that can be the " +
               "difference between a day that counts and one that does not.",
           },
-          note: { type: "string", description: "Short note of what they said, for the record." },
+          note: {
+            type: "string",
+            description:
+              "WHAT he did that day, in his words: 'Legs: 12×40, 12×50, 12×70, Core Crunch 3×12 @ 17,5'. Stored WITH " +
+              "the day, so 'what did I do at the chest day?' is answerable later. Put the WHOLE session here at the " +
+              "end — all exercises; a second call replaces this note.",
+          },
         },
         required: ["goal"],
       },
@@ -1561,27 +1665,9 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "get_overview",
       description:
-        "Read the user's real numbers: level and XP, tasks completed, the reflection streak, every streak with " +
-        "its current count, and what today looks like. Use it whenever they ask how they are doing, how a " +
-        "streak stands, or what is on today — instead of guessing and instead of asking them.",
+        "Read the real numbers: level and XP, tasks done, the reflection streak, every streak's count, and today. " +
+        "Use it when they ask how they are doing, how a streak stands, or what is on today — instead of guessing.",
       parameters: { type: "object", properties: {} },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "ensure_streak_todos",
-      description:
-        "Make sure every active STREAK has a todo on a given day (default today). Call this whenever you " +
-        "plan someone's day in conversation — a streak only advances when its todo for the day is " +
-        "completed, so a streak without a todo is a streak that breaks by omission. Safe to call more " +
-        "than once: an existing todo for the same streak is never duplicated.",
-      parameters: {
-        type: "object",
-        properties: {
-          day: { type: "string", description: "Local day 'YYYY-MM-DD'. Defaults to today." },
-        },
-      },
     },
   },
   {
@@ -1638,7 +1724,12 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "save_intention",
       description:
-        "Save today's MORNING INTENTION. This is a two-minute ritual, not a form: ask ONE question, hear the answer, save it, then decide whether the next one is still worth asking. The four, in this order: (1) Worauf willst du heute stolz sein — in einem Satz? (2) Worum geht es heute wirklich? — one thing, not ten (3) Wofür bist du gerade dankbar? — 1-3 things (4) Was machst du heute bewusst NICHT? Never read all four out at once. Keep his words rather than tidying them, pass only what he actually said (an empty field never overwrites what is saved), and set completed once the step is done so the streak can exist.",
+        "Save today's MORNING INTENTION — a two-minute CONVERSATION, not a form. The four fields are the SHAPE of what " +
+        "you keep, never a script: open with ONE question that fits today (his plan, yesterday's could_improve, the " +
+        "quiet goal), REACT to his answer — quote a word of it — then ask a second only if it adds something; if his " +
+        "answer covered two fields, skip the other. Save ONCE at the end with one line about the day ahead. A 'Steht " +
+        "drin.' after every answer is the form he complained about. Keep his words; an empty field never overwrites " +
+        "what is saved; set completed so the streak can exist.",
       parameters: {
         type: "object",
         properties: {
@@ -1750,6 +1841,20 @@ export interface ToolCallContext {
   turnId?: string | null;
 }
 
+/**
+ * The model's `rest_days` (0=Sun … 6=Sat) as a stored column value, or `undefined` when the field was not sent.
+ *
+ * Validation lives here, in one place, because both goal tools take it and neither should be able to write a value
+ * that lib/habits.ts cannot read: out-of-range numbers are dropped rather than refused — a habit with one bad weekday
+ * should still get its other rest days instead of silently becoming a seven-day requirement.
+ */
+function restDaysOf(value: unknown): number[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return undefined;
+  const days = [...new Set(value.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+  return days;
+}
+
 /** Long strings (a file body, a pasted document) trimmed: the log wants the SHAPE of a call. */
 function loggableArgs(input: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -1852,10 +1957,19 @@ export async function executeTool(
   try {
     const result = await runTool(name, input, ctx);
     const failed = resultFailed(result);
+    // THE STEP'S SHAPE, RECORDED WITH IT (2026-12-04 — the anomaly detector in src/lib/anomaly.ts).
+    //
+    // A step whose OUTPUT FORM or JSON schema changes breaks the code that parses it, and nothing throws: the answer
+    // still looks reasonable and the branch silently goes somewhere else. That is invisible in an end-to-end eval and
+    // it is what cost us the "eingetragen"/"abgehakt" weeks. Classifying HERE, where the text still exists, is what
+    // makes the ledger comparable later; `args` is the only jsonb this table has, so the shape rides in it under
+    // `__result`, which is obviously not an input.
+    const form = classifyOutput(result);
+    const schema = schemaOf(result);
     await recordToolEvent({
       ...ctx,
       name,
-      args,
+      args: { ...args, __result: schema ? { form, schema } : { form } },
       ok: !failed,
       error: failed ? result.slice(0, 600) : null,
       resultChars: result.length,
@@ -1931,6 +2045,7 @@ async function runTool(
         "notification_time",
         "planned_for",
         "planned_time",
+        "planned_week",
         "day_order",
         "required",
         "goal_id",
@@ -1944,8 +2059,14 @@ async function runTool(
         });
       }
       // An empty string from the model means "clear it" — the schema cannot express null.
-      for (const k of ["planned_for", "planned_time", "goal_id", "milestone_id"]) {
+      for (const k of ["planned_for", "planned_time", "planned_week", "goal_id", "milestone_id"]) {
         if (rest[k] === "") rest[k] = null;
+      }
+      // MOVING A WEEK TODO ONTO A DAY MUST ALSO LEAVE THE WEEK, or it would sit in both lists at once — the
+      // duplicate he has reported about nearly every feature. The UI does this in one action
+      // (moveWeekTaskToDay); here is the same rule for the model's own reschedule door.
+      if (typeof rest.planned_for === "string" && rest.planned_for && rest.planned_week === undefined) {
+        rest.planned_week = null;
       }
 
       const item = await updateItem(id, rest as Parameters<typeof updateItem>[1]);
@@ -2031,6 +2152,8 @@ async function runTool(
           input.habit_period === "day" || input.habit_period === "week" || input.habit_period === "month"
             ? (input.habit_period as HabitPeriod)
             : undefined,
+        // REST DAYS (2026-12-06): "Handy in Jacke" is a daily habit with a free weekend, not a 5-of-5 week.
+        habit_rest_days: restDaysOf(input.rest_days),
       });
       return JSON.stringify({ success: true, goal });
     }
@@ -2087,6 +2210,7 @@ async function runTool(
         "habit_checklist",
         "habit_target",
         "habit_period",
+        "rest_days",
       ];
       const rejected = Object.keys(rest).filter((k) => !WRITABLE.includes(k));
       if (rejected.length) {
@@ -2098,6 +2222,12 @@ async function runTool(
       // The schema cannot express null, so an empty string means "clear it".
       if (rest.habit_checklist === "") rest.habit_checklist = null;
       if (rest.habit_target === "") rest.habit_target = null;
+      // `rest_days` is the model's name for the column `habit_rest_days` (2026-12-06). Mapped here rather than
+      // renamed in the schema, because the tool has said `rest_days` since the day it existed.
+      if ("rest_days" in rest) {
+        rest.habit_rest_days = restDaysOf(rest.rest_days);
+        delete rest.rest_days;
+      }
 
       const goal = await updateGoal(id, rest);
 
@@ -2370,15 +2500,33 @@ async function runTool(
       const day = isDayString(input.day) ? (input.day as string) : localDay();
       const result = await writePlan(day, blocks);
       return JSON.stringify({
+        // `success` is about the WRITE, not about every wish: a streak block that was left out is the rule
+        // working (see left_out_streaks below), and treating it as a failure sent the model into a retry round
+        // for a plan that had already been written.
         success: result.failures.length === 0,
         day: result.day,
         created: result.created,
         moved: result.moved,
         kept: result.kept,
         failures: result.failures,
+        left_out_streaks: result.droppedStreaks,
+        left_out: result.leftOut,
+        // HIS ASK (2026-12-04): "i have these weekly todos, nova should think okay which of those fit into my day and
+        // maybe when in doubt, nova should be able to ask before setting the day plan". This list is what makes that
+        // possible — the week rows still open and NOT on the day.
+        left_out_weeks: result.leftOutWeeks,
         on_the_day: result.onDay,
         note:
-          "on_the_day is the day READ BACK from the database after writing it. Describe the day ONLY from that list — anything missing from it was not created, and you must add no line that is not in on_the_day, the backlog or the calendar. An invented task is worse than a short day (2026-10-08: 'Deutsche Bahn', 'Steuerausgleich' were invented).",
+          "on_the_day is the day READ BACK from the database after writing it. Describe the day ONLY from that list — anything missing from it was not created, and you must add no line that is not in on_the_day, the backlog or the calendar. An invented task is worse than a short day (2026-10-08: 'Deutsche Bahn', 'Steuerausgleich' were invented)." +
+          (result.droppedStreaks.length
+            ? " LEFT OUT: the streak blocks in left_out_streaks were NOT written — streaks are the flames on Today, not plan rows. Do not retry them and do not describe them as planned; if he asks, say the streak is tracked as a flame."
+            : "") +
+          (result.leftOut.length
+            ? " NOT WRITTEN: the blocks in left_out would have re-created something he already dropped or finished. Do not insist and do not re-plan them in this turn — if he wants one back, he says so."
+            : "") +
+          (result.leftOutWeeks.length
+            ? ` WEEK STILL OPEN (not on this day): ${result.leftOutWeeks.join(" | ")}. Say in ONE line which of them did not fit, then either place the ones that clearly fit with a second plan_day call, or ASK him which he wants today with ask_choice. Never ignore them silently.`
+            : ""),
       });
     }
 
@@ -2487,9 +2635,30 @@ async function runTool(
     }
 
     case "add_affirmation": {
-      const { addAffirmation } = await import("./affirmations");
       const text = String(input.text ?? "").trim();
       if (!text) return JSON.stringify({ success: false, error: "what is the sentence?" });
+
+      // THE WEEK BLOCK IS A DIFFERENT STORE (2026-12-09). See the note on AFFIRMATION_TOOLS: writing the pool while he
+      // looks at "This week" is how he got "es steht nicht drin" twice.
+      if (input.where === "week") {
+        const { appendWeekGoal } = await import("./affirmation-day");
+        const written = await appendWeekGoal(text);
+        return JSON.stringify({
+          success: true,
+          verified: true,
+          where: "week",
+          week_start: written.weekStart,
+          lines: written.lines,
+          previous: written.previous,
+          dropped: written.dropped,
+          note:
+            `The block above "This week" on the Today tab now holds ${written.lines.length} line(s). ` +
+            (written.dropped.length ? `These fell out of the three-line cap: ${written.dropped.join(" · ")}. ` : "") +
+            `Say ONE plain line naming the block — not "in den Affirmationen", which is his other, daily list.`,
+        });
+      }
+
+      const { addAffirmation } = await import("./affirmations");
       const result = await addAffirmation(text);
       return JSON.stringify({
         success: true,
@@ -2551,6 +2720,26 @@ async function runTool(
         // A milestone implies its goal — derive it so the two never disagree.
         goalId = candidates[0].goal_id;
       }
+      // "SOMETIME THIS WEEK" IS NOT TODAY (2026-11-22, his ask: "if i say i wanna do sth this week … i want the
+      // todos to be collected there"). Same tool, different bucket: a week todo has no day, so the Today tab can
+      // list it under the flames without ever doubling what is on the day.
+      if (input.when === "week") {
+        const weekItem = await addWeekTask({
+          title: input.title as string,
+          priority: input.priority as number | undefined,
+          required: input.required as boolean | undefined,
+          goal_id: goalId,
+          milestone_id: milestoneId,
+        });
+        return JSON.stringify({
+          success: true,
+          week: weekStart(localDay()),
+          task: weekItem,
+          note:
+            "Created for THIS WEEK, not for a day — say it that way ('steht für diese Woche drin'), never as today's plan. It waits in the week list on his Today tab until he pulls it into a day.",
+        });
+      }
+
       // addOrMoveDayTask, not addDayTask: if an OPEN task of the same name exists from an earlier
       // day, this MOVES that row onto today instead of creating a second one. He reported the
       // duplicated task on three consecutive days ("Du hast aber morgen Sport doppelt angelegt"),
@@ -2588,6 +2777,61 @@ async function runTool(
               ? `It was ALREADY on this day at ${storedTime} and nothing changed. If he named a DIFFERENT time, call add_day_task again for the same title WITH time (or use update_item), and only then say the new time — never state a time the row does not carry.`
               : "It was already on this day (no time set). If he named a time, call again WITH time.";
       return JSON.stringify({ success: true, moved, task: item, note });
+    }
+
+    case "plan_week": {
+      const raw = Array.isArray(input.items) ? (input.items as unknown[]) : [];
+      const clean = raw
+        .map((i) => (i && typeof i === "object" ? (i as Record<string, unknown>) : {}))
+        .map((i) => ({
+          title: typeof i.title === "string" ? i.title.trim() : "",
+          goal: typeof i.goal === "string" ? i.goal.trim() : "",
+          priority: typeof i.priority === "number" ? i.priority : undefined,
+          required: typeof i.required === "boolean" ? i.required : undefined,
+        }))
+        .filter((i) => i.title.length > 0);
+      if (clean.length === 0) {
+        return JSON.stringify({
+          error: "No items — pass at least one title for the week.",
+        });
+      }
+
+      const goals = await getGoals("active");
+      const created: string[] = [];
+      const failed: { title: string; error: string }[] = [];
+      for (const item of clean) {
+        try {
+          let goalId: string | undefined;
+          if (item.goal) {
+            const needle = item.goal.toLowerCase();
+            const match =
+              goals.find((g) => g.title.trim().toLowerCase() === needle) ??
+              goals.find((g) => g.title.toLowerCase().includes(needle));
+            // A week plan must not fail over a slightly wrong goal title — the task still counts, unlinked.
+            goalId = match?.id;
+          }
+          const row = await addWeekTask({
+            title: item.title,
+            priority: item.priority,
+            required: item.required,
+            goal_id: goalId,
+          });
+          created.push(row.title);
+        } catch (err) {
+          failed.push({
+            title: item.title,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      return JSON.stringify({
+        success: failed.length === 0,
+        week: weekStart(localDay()),
+        created,
+        ...(failed.length ? { failed } : {}),
+        note:
+          "Written to the WEEK, not to a day. Report it as 'diese Woche' and never as today's plan; the Today tab lists them under the flames, and he can pull any one into a day with one tap. Do not also add them to today.",
+      });
     }
 
     case "triage_day_task": {
@@ -2834,12 +3078,56 @@ async function runTool(
         typeof input.amount === "number" && Number.isFinite(input.amount) && input.amount > 0
           ? input.amount
           : 1;
+
+      // ONE DAY, ONE UNIT (2026-11-28). His report: "sometimes i increase a streak. then i talk to nova about
+      // having done this and then nova increases the streak once more. we need to have nova see that i already
+      // increased the streak for today."
+      //
+      // Both doors were real and they wrote DIFFERENT identities for the same day: the flame's tap records
+      // (source 'manual', source_ref = THE DAY), while this tool recorded (source 'manual', source_ref = a note or
+      // "logged in chat"). The database's once-per-day unique index therefore never fired, the day carried two
+      // units, and a 3×-week goal jumped by two.
+      //
+      // Two changes, and both are needed: the ref is now the DAY (the same identity the tap uses), and this
+      // check makes the ANSWER truthful — the write is idempotent, but a model told "success" invents growth.
+      const existingRows = await evidenceForDay(match.id, day);
+      if (existingRows.length > 0) {
+        const already = (await getHabitSummaries([match.id]).catch(() => null))?.get(match.id);
+        return JSON.stringify({
+          success: true,
+          alreadyRecorded: true,
+          goal: match.title,
+          day,
+          recordedAs: existingRows.map((r) => r.source),
+          habit: already
+            ? {
+                streak: already.streak,
+                total: already.total,
+                target: already.target,
+                period: already.period,
+                keptToday: keptInPeriod(already),
+              }
+            : null,
+          note:
+            "That day is ALREADY in the ledger — his tap on the flame (or a completed task) recorded it, so nothing " +
+            "was added and the streak did NOT grow. Say it is already counted and give this number; never claim a " +
+            "new day.",
+        });
+      }
+
+      // WHAT HE DID, WHEN HE SAID IT (2026-12-05). "was hab ich am chest tag gemacht, wir haben fix min 4 übungen
+      // gemacht" was unanswerable because the ledger could only say that a day counted. The note is where the detail
+      // belongs — next to the day, not in a free-text fact that never lines up with a date.
+      const note =
+        typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 400) : null;
       await recordEvidence({
         goalId: match.id,
         source: "manual",
-        sourceRef: ((input.note as string | undefined)?.trim() || "logged in chat").slice(0, 200),
+        // The DAY, exactly like the flame's tap: one identity per day is what the unique index enforces.
+        sourceRef: day,
         day,
         amount,
+        note,
       });
       await syncHabitProgress(match.id);
       const summaries = await getHabitSummaries([match.id]).catch(() => null);
@@ -2849,6 +3137,11 @@ async function runTool(
         goal: match.title,
         day,
         amount,
+        recordedNote: note,
+        // A nudge the model reads immediately: the detail is what makes the next question about this day answerable.
+        hint: note
+          ? "The note is stored WITH the day, so 'what did I do on the 24th?' can be answered from the ledger."
+          : "If he said WHAT he did (exercises, pages, minutes), pass it as `note` — that is what makes this day answerable later.",
         habit: s
           ? {
               streak: s.streak,
@@ -2901,26 +3194,6 @@ async function runTool(
       });
     }
 
-    case "ensure_streak_todos": {
-      // The same guarantee the day plan applies, made callable — because planning also happens by
-      // talking, and the rule has one home (day.ts) whichever path arrives.
-      const day = (input.day as string | undefined)?.trim() || localDay();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-        return JSON.stringify({ error: "day must be 'YYYY-MM-DD'." });
-      }
-      const { created, titles } = await ensureHabitTodos(day);
-      return JSON.stringify({
-        success: true,
-        day,
-        created,
-        titles,
-        note:
-          created === 0
-            ? "every streak already has its todo for that day"
-            : "each new todo carries its goal, so completing it advances that streak",
-      });
-    }
-
     case "save_intention": {
       // FOUND BY ASKING HER, not by reading the code (2026-10-05, 22:12): asked to "do my morning intention",
       // she correctly said it was too late for today and offered tomorrow — and the handler would have
@@ -2938,6 +3211,12 @@ async function runTool(
         not_today: input.not_today as string | undefined,
         completed: input.completed === true ? true : undefined,
       });
+
+      // THE DAY'S AFFIRMATION IS WRITTEN FROM THIS (2026-12-08, his ask: "the affirmation is always the same …
+      // I want an affirmation matching my morning intention"). One sentence, stored with the day, so the Today
+      // block, the widget and the lock screen all show it. Best-effort: a missing sentence must never cost him the
+      // intention he just saved, and a day with no intention simply keeps his rotating pool.
+      await generateDayAffirmation(day).catch(() => null);
 
       return JSON.stringify({
         success: true,
@@ -3045,6 +3324,14 @@ async function runTool(
       });
       if (!reflection) return "Could not save the reflection - try again.";
 
+      // THE WEEK GETS ITS OWN LINES ON SUNDAY (2026-12-08): 1-3 qualitative sentences for the week that FOLLOWS,
+      // written from this week's reflections and intentions, shown above the week list on Today. Keyed to next Monday,
+      // so on Monday the block reads "Diese Woche" — not "Letzte Woche" for a direction he just received. Only on the
+      // Sunday reflection, and best-effort: the reflection he just wrote matters more than the block it feeds.
+      if (isSunday(day)) {
+        await generateWeekGoals(nextWeekStart(day), day).catch(() => null);
+      }
+
       const bits = [
         mood !== undefined ? `mood ${mood}/5` : "",
         habits.length ? `${habits.length} habit${habits.length === 1 ? "" : "s"}` : "",
@@ -3138,6 +3425,31 @@ async function runTool(
           ),
         })),
         note: "This is what you actually hold. Restructure with merge_memory_slots, move_memory_fact, retire_memory_fact or compact_memory — and say what you changed.",
+      });
+    }
+
+    case "soul": {
+      if (String(input.action ?? "read") === "revise") {
+        const saved = await reviseSoul(input.key, input.body, "nova");
+        if (!saved.ok) return JSON.stringify({ success: false, error: saved.error });
+        return JSON.stringify({
+          success: true,
+          verified: true,
+          changed: input.key,
+          previous: saved.previous,
+          note: "Saved. Say what you changed in one line — the old text is in the tool log.",
+        });
+      }
+      const sections = await getSoul();
+      return JSON.stringify({
+        success: true,
+        sections: sections.map((s) => ({
+          key: s.key,
+          title: SOUL_TITLES[s.key].title,
+          what_belongs_there: SOUL_TITLES[s.key].asks,
+          body: s.body,
+          edited_by: s.author,
+        })),
       });
     }
 

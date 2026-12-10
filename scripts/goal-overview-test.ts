@@ -20,6 +20,7 @@
 // Run: node --import tsx scripts/goal-overview-test.ts
 
 import { buildGoalOverview, type EvidenceRow, type GoalRow } from "../src/lib/goal-overview";
+import { streakFromKeys, streakView } from "../src/lib/habits";
 
 let passed = 0;
 const failures: string[] = [];
@@ -164,6 +165,61 @@ check(
     return order.every((s, i) => i === 0 || rank[order[i - 1]] <= rank[s]);
   })(),
   out.today.map((t) => `${t.title.slice(0, 12)}:${t.state}`).join(" | ")
+);
+
+console.log("\n-- 6. a freeze is a SECOND CHANCE, not a new start --");
+
+// HIS REPORT, 2026-11-28: "when a streak is frozen, the counter is not reset to 0 but just kept at the same
+// number as before."
+//
+// The STATE was right and the COUNT was not: the walk stopped at the skipped period, so the moment he did the
+// period the freeze had bought him, six periods + one skip + today read as "1". A freeze may bridge exactly ONE
+// gap; two in a row is still the end of the streak, and the number the chat reports must equal the flame's.
+const shiftDay = (day: string, delta: number): string => {
+  const [y, m, d] = day.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+};
+const daysBack = (from: number, to: number): string[] => {
+  const out: string[] = [];
+  for (let i = from; i <= to; i++) out.push(shiftDay(TODAY, -i));
+  return out;
+};
+
+// Five periods kept, one skipped (yesterday), then today done: 1 + 5 across the gap.
+const bridged = [TODAY, ...daysBack(2, 6)].map((day) => ({ day, amount: 1 }));
+const bridgedView = streakView(bridged, "day", null, TODAY);
+check(
+  "6a. doing the period a freeze bought continues the count (6, not 1)",
+  bridgedView.state === "done" && bridgedView.periods === 6 && bridgedView.label === "6",
+  `state=${bridgedView.state} label=${bridgedView.label}`
+);
+
+// The same rows WITHOUT today are the freeze itself: the number does not drop while it is frozen.
+const frozenOnly = daysBack(2, 6).map((day) => ({ day, amount: 1 }));
+const frozenView = streakView(frozenOnly, "day", null, TODAY);
+check(
+  "6b. frozen keeps the number it had before the skip",
+  frozenView.state === "frozen" && frozenView.periods === 5 && frozenView.label === "5",
+  `state=${frozenView.state} label=${frozenView.label}`
+);
+
+// TWO skips are not a freeze: today counts 1 and the old run is gone, not resurrected.
+const twoGaps = [TODAY, ...daysBack(3, 7)].map((day) => ({ day, amount: 1 }));
+const twoGapView = streakView(twoGaps, "day", null, TODAY);
+check(
+  "6c. two missed periods are still the END of the old streak (count 1, not 5)",
+  twoGapView.state === "done" && twoGapView.periods === 1,
+  `state=${twoGapView.state} label=${twoGapView.label}`
+);
+
+// …and the number the CHAT reports is the same walk, so the two can never disagree again.
+check(
+  "6d. the chat's streak and the flame's label agree",
+  streakFromKeys(new Set(bridged.map((r) => r.day)), "day", TODAY) === bridgedView.periods &&
+    streakFromKeys(new Set(twoGaps.map((r) => r.day)), "day", TODAY) === twoGapView.periods,
+  `bridged ${streakFromKeys(new Set(bridged.map((r) => r.day)), "day", TODAY)}, two gaps ${streakFromKeys(new Set(twoGaps.map((r) => r.day)), "day", TODAY)}`
 );
 
 console.log(

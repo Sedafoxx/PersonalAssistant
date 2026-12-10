@@ -28,12 +28,10 @@ import { execSync } from "node:child_process";
 // a run (`getaddrinfo ENOTFOUND api.openai.com`), fourteen files went red, and the gate reported only a
 // WARN: it was ready to deploy right through it. A gate that cannot tell a known red from the internet
 // falling over is not a gate.
-const KNOWN_REDS = [
-  "search-rank-test.ts",
-  "memory-retrieval-test.ts",
-  "memory-hygiene-test.ts",
-  "rewards-test.ts",
-];
+// memory-hygiene-test.ts CAME OFF THIS LIST ON 2026-12-05: its two allowlisted duplicate pairs were resolved (all seven
+// rows are superseded), the allowlist is now empty, and the file passes. That makes it a HARD gate: a new duplicate
+// fact — the mechanism behind the `hammer_curl` written twice — now blocks a deploy instead of being tolerated.
+const KNOWN_REDS = ["search-rank-test.ts", "memory-retrieval-test.ts", "rewards-test.ts"];
 
 const argv = process.argv.slice(2);
 const deploy = argv.includes("--deploy");

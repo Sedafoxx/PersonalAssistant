@@ -20,7 +20,42 @@
 // breaks at runtime.
 
 import OpenAI from "openai";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { recordToolEvent } from "./tool-events";
+import { classifyOutput } from "./anomaly";
+
+// WHICH TURN A MODEL CALL BELONGS TO — RECORDED WITH IT (2026-11-30).
+//
+// Why this exists, in one sentence: the ledger could not answer his question. Reviewing seven days for him I had to
+// reconstruct "what did this message cost" from `llm_call` rows — and those rows carried the duration, the prompt
+// tokens and the reasoning tokens but NEITHER `conversation_id` NOR `turn_id`, because this file is a wrapper that
+// does not know who called it. The only way to attribute a call to a turn was a TIME WINDOW over the whole ledger,
+// which is a guess: two turns in different conversations a second apart, a background job's call, a streamed
+// reply — all land in the same bucket. My first two probes built on that guess produced nonsense (0-call turns for
+// a day that had 63 one-call turns), and the numbers he now asks about ("what does a message take") were only
+// obtainable by hand.
+//
+// AsyncLocalStorage instead: `runAssistant` OPENS a turn (`withTurn`), every completion awaited inside it inherits
+// the ids, and `record()` writes them onto the row. No call site changes, and nothing about the request or the
+// response is touched — this is attribution, not behaviour.
+export interface TurnContext {
+  conversationId: string | null;
+  turnId: string;
+  /** Which door the turn came through: "chat" (the stream) or "job" (the queue). */
+  lane?: string;
+}
+
+const turnBox = new AsyncLocalStorage<TurnContext>();
+
+/** Open a turn: everything awaited inside `fn` is attributed to it. */
+export function withTurn<T>(ctx: TurnContext, fn: () => Promise<T>): Promise<T> {
+  return turnBox.run(ctx, fn);
+}
+
+/** The turn being executed on this async path, if any. */
+export function currentTurn(): TurnContext | undefined {
+  return turnBox.getStore();
+}
 
 // EVERY MODEL CALL IS TIMED HERE (2026-10-15).
 //
@@ -111,6 +146,9 @@ function describe(args: unknown[]): {
 /** Time one call and record it. Fire-and-forget: the write never sits in the user's way. */
 function record(startedAt: number, ok: boolean, args: unknown[], result: unknown, error?: unknown): void {
   const info = describe(args);
+  // The ids that make this call findable FROM a message (see TurnContext above). Absent only for a call made
+  // outside any turn — a script, a cron — which is itself worth seeing in the ledger rather than papering over.
+  const turn = turnBox.getStore();
   const completion = ok ? (result as { choices?: { message?: { content?: string } }[] }) : undefined;
   const text = completion?.choices?.[0]?.message?.content ?? "";
   const asked = ok
@@ -123,9 +161,16 @@ function record(startedAt: number, ok: boolean, args: unknown[], result: unknown
   // is the number to watch before touching anything else.
   const usage = (ok ? (result as { usage?: CompletionUsage } | undefined) : undefined)?.usage;
   void recordToolEvent({
+    conversationId: turn?.conversationId ?? null,
+    turnId: turn?.turnId ?? null,
     name: "llm_call",
     args: {
       ...info,
+      ...(turn?.lane ? { lane: turn.lane } : {}),
+      // THE MODEL'S ANSWER SHAPE (2026-12-04, anomaly detection over intermediate steps): a persona or provider change
+      // that makes answers arrive as JSON, or as markdown bullets where a bare sentence used to be, is drift no eval
+      // case names — and the shape costs nothing to record here, where the text still exists.
+      outputForm: classifyOutput(text),
       toolCallsAsked: asked,
       promptTokens: usage?.prompt_tokens ?? null,
       completionTokens: usage?.completion_tokens ?? null,
@@ -144,6 +189,103 @@ function record(startedAt: number, ok: boolean, args: unknown[], result: unknown
 }
 
 /**
+ * A STREAMED ANSWER IS NOT A RESPONSE (2026-11-30).
+ *
+ * The chat is about to answer in chunks instead of in one block, because his complaint is the WAIT and the wait is
+ * the generation: today's turns spent 38-136 seconds in a single model call and the screen showed a counter for all
+ * of it. Streaming it fixes the wait, but `record()` above expects a finished response — given a stream it would log
+ * the setup time (a few hundred milliseconds) and no tokens at all, i.e. the ledger would go quiet exactly on the
+ * change it is supposed to judge.
+ *
+ * So a stream is wrapped: each chunk is passed through untouched, and the SAME call is recorded once, at the end,
+ * with the real duration and the usage the provider reports in the final chunk (`stream_options.include_usage`).
+ * If the provider reports no usage, the row says null — not zero, the same rule as above.
+ */
+interface StreamSummary {
+  chars: number;
+  toolCallDeltas: number;
+  usage?: CompletionUsage;
+}
+
+function recordStreamed(startedAt: number, args: unknown[], summary: StreamSummary, error?: unknown): void {
+  const info = describe(args);
+  const turn = turnBox.getStore();
+  const usage = summary.usage;
+  void recordToolEvent({
+    conversationId: turn?.conversationId ?? null,
+    turnId: turn?.turnId ?? null,
+    name: "llm_call",
+    args: {
+      ...info,
+      ...(turn?.lane ? { lane: turn.lane } : {}),
+      // The one field that tells a streamed call apart in the ledger — a duration here covers the WHOLE generation,
+      // which is the number that decides whether streaming helped.
+      streamed: true,
+      toolCallsAsked: summary.toolCallDeltas,
+      promptTokens: usage?.prompt_tokens ?? null,
+      completionTokens: usage?.completion_tokens ?? null,
+      reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens ?? usage?.reasoning_tokens ?? null,
+      cachedTokens: usage?.prompt_cache_hit_tokens ?? usage?.prompt_tokens_details?.cached_tokens ?? null,
+      cacheMissTokens: usage?.prompt_cache_miss_tokens ?? null,
+    },
+    ok: !error,
+    error: error ? (error instanceof Error ? error.message : String(error)) : null,
+    resultChars: summary.chars || null,
+    durationMs: Date.now() - startedAt,
+  }).catch(() => {});
+}
+
+/** Pass every chunk through, counting what the ledger needs, and record exactly once. */
+function wrapStream<T>(stream: T, startedAt: number, args: unknown[]): T {
+  const summary: StreamSummary = { chars: 0, toolCallDeltas: 0 };
+  let recorded = false;
+  const finish = (error?: unknown): void => {
+    if (recorded) return;
+    recorded = true;
+    recordStreamed(startedAt, args, summary, error);
+  };
+  type Chunk = {
+    usage?: CompletionUsage;
+    choices?: { delta?: { content?: string; tool_calls?: { id?: string }[] } }[];
+  };
+  const source = stream as unknown as AsyncIterable<Chunk>;
+  const iterator = source[Symbol.asyncIterator]();
+  const wrapped: AsyncIterable<Chunk> = {
+    [Symbol.asyncIterator]() {
+      return {
+        async next() {
+          try {
+            const step = await iterator.next();
+            if (step.done) {
+              finish();
+              return step;
+            }
+            const chunk = step.value ?? {};
+            if (chunk.usage) summary.usage = chunk.usage;
+            const delta = chunk.choices?.[0]?.delta;
+            if (typeof delta?.content === "string") summary.chars += delta.content.length;
+            // A new tool call announces itself with an id; later deltas only extend its arguments.
+            if (Array.isArray(delta?.tool_calls)) {
+              for (const call of delta.tool_calls) if (call?.id) summary.toolCallDeltas++;
+            }
+            return step;
+          } catch (err) {
+            // A stream that dies half-way was still a call that cost tokens: record it as failed, then rethrow.
+            finish(err);
+            throw err;
+          }
+        },
+        async return(value?: unknown) {
+          finish();
+          return { done: true as const, value: value as Chunk };
+        },
+      };
+    },
+  };
+  return wrapped as unknown as T;
+}
+
+/**
  * The client, wrapped so every completion is timed. A Proxy rather than a subclass: the SDK's classes are not
  * built for extension and this has to stay a drop-in.
  */
@@ -157,6 +299,10 @@ function timing(client: OpenAI): OpenAI {
           const startedAt = Date.now();
           try {
             const result = await create.apply(target, args);
+            // A stream comes back as an async iterable, not as a response — see wrapStream above.
+            if (result && typeof (result as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === "function") {
+              return wrapStream(result, startedAt, args);
+            }
             record(startedAt, true, args, result);
             return result;
           } catch (err) {

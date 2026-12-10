@@ -20,10 +20,9 @@ import { createServiceClient } from "../src/lib/supabase";
 import { createItem, deleteItem, updateItem } from "../src/lib/db";
 import {
   addOrMoveDayTask,
-  ensureHabitTodos,
+  clearStreakTodos,
   localDay,
   sweepStaleHabitTodos,
-  updateDayTask,
   writePlan,
 } from "../src/lib/day";
 import { createGoal, deleteGoal } from "../src/lib/goals";
@@ -131,12 +130,15 @@ async function main(): Promise<void> {
     `moved=${afterDrop.moved} (dropping it was a decision; undoing it silently would be worse)`
   );
 
-  // --- 5. a streak's todo follows the streak's CURRENT name -----------------
+  // --- 5. a leftover streak row is TAKEN OFF the day ------------------------
   //
-  // ensureHabitTodos is the production path and it runs for every active habit, so this call also
-  // does what a morning plan does to his real streaks — which is intended: this is the same code.
+  // Until 2026-11-20 this section pinned the RENAME ("a streak's todo follows the streak's CURRENT
+  // name"). His spec of 2026-11-20 removed the todo itself — "Streaks dürfen NICHT als Tasks im
+  // Tagesplan auftauchen" — so the row that months of the old behaviour left on the day is archived,
+  // and nothing takes its place. Renaming it would be polishing something that should not be there.
   const goalTitle = `${marker} habit`;
   const goal = await createGoal({ title: `${goalTitle} NEW`, kind: "habit" });
+  goals.push(goal.id);
   const stale = await createItem({
     type: "todo",
     title: `${goalTitle} OLD`,
@@ -144,64 +146,60 @@ async function main(): Promise<void> {
     goal_id: goal.id,
   });
   created.push(stale.id);
-  await ensureHabitTodos(today);
-  const { data: renamed } = await db
-    .from("items")
-    .select("id,title")
-    .eq("id", stale.id)
-    .maybeSingle();
-  const title = (renamed as { title?: string } | null)?.title ?? "";
-  const sameCount = (await rowsNamed(`${goalTitle} NEW`)).length;
+  const cleared = await clearStreakTodos(today);
+  const staleAfter = (
+    await db.from("items").select("status").eq("id", stale.id).maybeSingle()
+  ).data as { status?: string } | null;
+  const replacement = await todosFor(today, goal.id);
   check(
-    "5. a renamed streak renames its todo IN PLACE (no second row)",
-    title === `${goalTitle} NEW` && sameCount === 1,
-    `title now "${title}", rows with the new name: ${sameCount}`
+    "5a. a leftover streak row is ARCHIVED — taken off the day, not renamed",
+    staleAfter?.status === "archived" && cleared.removed >= 1 && cleared.titles.length >= 1,
+    `status ${staleAfter?.status ?? "?"}, cleared ${cleared.removed}`
+  );
+  check(
+    "5b. and nothing is written in its place",
+    replacement.filter((r) => r.status !== "archived").length === 0,
+    `${replacement.length} row(s) for that goal, ${replacement.filter((r) => r.status === "active").length} active`
   );
 
-  // --- 6. a streak todo he DROPPED stays dropped for the day ----------------
+  // --- 6. a streak never gets a plan row, however often the sweep runs ------
   //
-  // Reported live on 2026-09-27, while it was happening: "Ich hab 'Regelmäßig Sport machen' von
-  // heute gedroppt, und eine Sekunde später hat das System es neu angelegt — solange das nicht
-  // gefixt ist, kommt es morgen wieder." A sweep that undoes a removal makes the Today list
-  // something he cannot edit: every drop would be provisional.
+  // The old complaint was the opposite one ("Ich hab 'Regelmäßig Sport machen' von heute gedroppt,
+  // und eine Sekunde später hat das System es neu angelegt"). That cannot happen now because nothing
+  // is written here at all — pinned by sweeping a streak that has no row, twice.
   const dropGoal = await createGoal({ title: `${marker} drop streak`, kind: "habit" });
   goals.push(dropGoal.id);
-  await ensureHabitTodos(today);
-  const before = await todosFor(today, dropGoal.id);
+  await clearStreakTodos(today);
+  const afterFirst = await todosFor(today, dropGoal.id);
+  await clearStreakTodos(today);
+  const afterSecond = await todosFor(today, dropGoal.id);
   check(
-    "6a. the sweep created the streak's todo in the first place",
-    before.length === 1,
-    `${before.length} todo(s) for that goal`
+    "6. a streak gets no plan row — not on the first sweep, not on the second",
+    afterFirst.length === 0 && afterSecond.length === 0,
+    `${afterFirst.length} then ${afterSecond.length} row(s)`
   );
-  if (before.length === 1) {
-    await updateDayTask(before[0].id, { status: "archived" });
-    await ensureHabitTodos(today);
-    const after = await todosFor(today, dropGoal.id);
-    const stillOpen = after.filter((r) => r.status !== "archived");
-    check(
-      "6b. after he drops it, the sweep does NOT create it again the same day",
-      stillOpen.length === 0 && after.length === 1,
-      `${after.length} row(s), ${stillOpen.length} open — the archived one must stay the only one`
-    );
-  }
 
-  // --- 7. his cadence decision, pinned --------------------------------------
+  // --- 7. the cadence does not matter --------------------------------------
   //
-  // On 2026-09-27 he chose to keep the current behaviour (a weekly streak does still get a daily
-  // todo) and fix only the re-creation. That is a CHOICE, not an oversight, so it is asserted: a
-  // future "fix" cannot quietly change what he decided without failing here first.
+  // On 2026-09-27 he explicitly chose that a weekly streak still gets its daily todo. That choice is
+  // void since 2026-11-20: the PERIOD now decides when the flame is due, not whether a row exists.
+  // Both cadences are pinned so the old decision cannot come back silently.
   const weeklyGoal = await createGoal({
     title: `${marker} weekly streak`,
     kind: "habit",
     cadence: "weekly",
   });
   goals.push(weeklyGoal.id);
-  await ensureHabitTodos(today);
+  const monthlyGoal = await createGoal({ title: `${marker} monthly streak`, kind: "habit" });
+  goals.push(monthlyGoal.id);
+  await db.from("goals").update({ habit_period: "month" }).eq("id", monthlyGoal.id);
+  await clearStreakTodos(today);
   const weeklyTodos = await todosFor(today, weeklyGoal.id);
+  const monthlyTodos = await todosFor(today, monthlyGoal.id);
   check(
-    "7. a WEEKLY streak still gets its daily todo (his explicit choice — do not change it silently)",
-    weeklyTodos.length === 1,
-    `${weeklyTodos.length} todo(s) for the weekly streak`
+    "7. a WEEKLY and a MONTHLY streak get no plan row either",
+    weeklyTodos.length === 0 && monthlyTodos.length === 0,
+    `weekly ${weeklyTodos.length}, monthly ${monthlyTodos.length} row(s)`
   );
 
   // --- 8. a corrected time is APPLIED, not swallowed -------------------------
@@ -253,30 +251,42 @@ async function main(): Promise<void> {
     `time ${afterAlias ?? "(none)"} (a refusal here is what left the eval case red for months)`
   );
 
-  // --- 11. ONE ROW PER INTENTION, even when the words differ (2026-10-12) ----
+  // --- 11. a plan block that names a STREAK ---------------------------------
   //
-  // His words: "todos were created in 2 ways like Morgensport and sth else". The streak's row is named
-  // after the GOAL ("Morgens Sport machen"); the plan block carries his shorter phrase for the same thing
-  // ("Morgensport"). Same goal_id, two rows — and title matching can never see that.
+  // Until 2026-11-20 writePlan honoured such blocks and the matching existed to stop them doubling
+  // ("todos were created in 2 ways like Morgensport and sth else"). His spec: "Der Tagesplan soll nur
+  // echte, konkrete Aufgaben enthalten … keine Streak-Habits."
+  //
+  // REFINED 2026-12-04, because that spec was being applied to the wrong thing. He said "ich muss noch 2 mal ins gym
+  // die woche" — and the plan for the next three days held NO gym, because every block naming the streak was thrown
+  // away. What he forbade is a streak appearing as a TASK: an untimed "Muskeln aufbauen" row on a day. A block WITH a
+  // time is an appointment he reserved, and it is written — without the goal link, so the next plan's streak sweep
+  // cannot erase it. Both halves are pinned here.
   const shortGoal = await createGoal({ title: `${marker} short phrase streak`, kind: "habit" });
   goals.push(shortGoal.id);
-  await ensureHabitTodos(today);
-  const streakRow = (await todosFor(today, shortGoal.id))[0];
-  check("11a. the streak's row exists, named after the goal", !!streakRow, streakRow ? "1 row" : "none");
-
-  await writePlan(today, [
+  const planned = await writePlan(today, [
     { title: `${marker} short`, goal: `${marker} short phrase streak`, time: "07:30" },
   ]);
-  const afterPlan = await todosFor(today, shortGoal.id);
-  const timedRow = streakRow
-    ? ((await db.from("items").select("planned_time").eq("id", streakRow.id).maybeSingle()).data as
-        | { planned_time?: string }
-        | null)
-    : null;
+  // By TITLE, not by goal: the whole point is that the row is NOT linked to the streak.
+  const timedRows = (await rowsNamed(`${marker} short`)).filter((r) => r.status === "active" || r.status === "done");
   check(
-    "11b. a block for the same GOAL does not add a second row — it puts the time on the existing one",
-    afterPlan.length === 1 && timedRow?.planned_time === "07:30",
-    `${afterPlan.length} row(s), time ${timedRow?.planned_time ?? "-"}`
+    "11a. a TIMED block naming a streak IS written — as a task, not linked to the streak",
+    timedRows.length === 1,
+    `${timedRows.length} row(s) with that title`
+  );
+
+  // …and the untimed one is still refused: that is the row nobody can tick in a day.
+  const untimed = await writePlan(today, [{ title: `${marker} short`, goal: `${marker} short phrase streak` }]);
+  const afterUntimed = (await rowsNamed(`${marker} short`)).filter(
+    (r) => r.status === "active" || r.status === "done"
+  );
+  // Dropped, NOT failed (2026-11-28): refusing a streak block is the rule working, so it must not make the whole
+  // plan report success:false — that sent the model into a retry round for a plan that had already been written.
+  const wasDropped = untimed.droppedStreaks.some((d) => /streak/i.test(d.reason));
+  check(
+    "11b. an UNTIMED streak block writes no row of its own and is DROPPED (not counted as a failure)",
+    afterUntimed.length === 1 && wasDropped && untimed.failures.length === 0,
+    `${afterUntimed.length} row(s) linked, dropped: ${untimed.droppedStreaks.map((d) => d.title).join(", ") || "none"}, failures: ${untimed.failures.length}`
   );
 
   // --- 12. streak rows from days that are OVER go to bed by themselves -------

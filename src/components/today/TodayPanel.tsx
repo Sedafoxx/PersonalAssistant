@@ -5,6 +5,7 @@ import { type Item } from "@/lib/db";
 import { StreakGrid } from "./StreakGrid";
 import { ItemDetail } from "@/components/sidebar/ItemDetail";
 import { AffirmationBlock } from "@/components/today/AffirmationBlock";
+import { WeekGoalsBlock } from "@/components/today/WeekGoalsBlock";
 import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
 
 // The Today window: the agreed tasks for the day, the auto-surfaced due /
@@ -17,6 +18,8 @@ import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
 interface DayView {
   date: string;
   today: Item[];
+  /** "Sometime this week" — no day, so it can never also be in `today`. Optional: an older payload has none. */
+  week?: Item[];
   due: Item[];
   backlog: Item[];
   counts: { total: number; done: number; open: number; requiredOpen: number };
@@ -82,6 +85,10 @@ export function TodayPanel({
   const [required, setRequired] = useState(true);
   const [adding, setAdding] = useState(false);
   const [backlogOpen, setBacklogOpen] = useState(false);
+  // THIS WEEK (2026-11-22): its own small list, capped so it cannot push the day's list off the screen.
+  const [weekOpen, setWeekOpen] = useState(false);
+  const [weekTitle, setWeekTitle] = useState("");
+  const [addingWeek, setAddingWeek] = useState(false);
   /** The last thing taken off today, so the app SAYS so. He tapped this button and reported "nothing
    *  happens" — the row did leave, but a control that leaves no trace reads as broken. */
   const [removed, setRemoved] = useState<string | null>(null);
@@ -243,6 +250,34 @@ export function TodayPanel({
     await fetchDay();
   }
 
+  /** "Sometime this week" — the same door as any other write, with `week: true`. */
+  async function addWeekTask() {
+    const clean = weekTitle.trim();
+    if (!clean || addingWeek) return;
+    setAddingWeek(true);
+    try {
+      const res = await fetch("/api/day", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: clean, week: true }),
+      });
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      setWeekTitle("");
+      await fetchDay();
+      onItemsChange();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setAddingWeek(false);
+    }
+  }
+
+  /** From the week list into today: one action, so `planned_week` is cleared in the same write. */
+  async function weekToToday(item: Item) {
+    const ok = await patchDay({ id: item.id, action: "week-to-today", date });
+    if (ok) await fetchDay();
+  }
+
   // Up/down chevrons rather than HTML5 drag: reliable on touch, and testable.
   async function move(index: number, delta: number) {
     if (!view) return;
@@ -263,6 +298,9 @@ export function TodayPanel({
     await patchDay({ order: reordered, date });
     await fetchDay();
   }
+
+  const weekList = view?.week ?? [];
+  const weekDone = weekList.filter((i) => i.status === "done").length;
 
   const visibleToday = useMemo(() => {
     if (!view) return [];
@@ -575,6 +613,110 @@ export function TodayPanel({
             and below the backlog, so the day's list keeps its clarity. The grid owns its own data and its own taps
             (components/today/StreakGrid.tsx) — a tap is a write, and a write belongs next to the reading it changes. */}
         <StreakGrid refreshKey={refreshKey} />
+
+        {/* DIESE WOCHE, QUALITATIV (2026-12-08). His ask: "some kind of weekly affirmation matching my weekly
+            reflection and intention on sundays … displayed in the today tab above the weekly todos". Nova writes
+            one to three lines on Sunday evening from the week's reflections and intentions; the block has no
+            checkbox on purpose — a direction is not a task. Renders nothing until the first Sunday exists. */}
+        <WeekGoalsBlock day={date} />
+
+        {/* THIS WEEK. His ask, verbatim: "in the today tab, i want weekly todos … i want the todos to be
+            collected there. so i guess after the streaks, another todo section for weekly stuff." So it sits
+            directly after the flame grid, capped at five open rows — a week todo is not urgent by definition,
+            and the day's list above must keep its clarity. A ticked row stays visible (done) until the week is
+            over; "Today" moves it into the day in ONE write (planned_for set, planned_week cleared). */}
+        <section>
+          <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2 flex items-center justify-between">
+            <span>This week</span>
+            {weekList.length > 0 && (
+              <span className="normal-case text-dg-bevel-dark">
+                {weekDone}/{weekList.length} done
+              </span>
+            )}
+          </h3>
+          {weekList.length === 0 ? (
+            <p className="dg-panel px-4 py-4 text-xs text-dg-bevel">
+              Nothing for this week yet. Say “diese Woche …” im Chat, oder plan am Sonntag die Woche — es
+              sammelt sich hier.
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {(weekOpen ? weekList : weekList.slice(0, 5)).map((item) => {
+                const done = item.status === "done";
+                return (
+                  <li key={item.id} className="dg-panel px-3 py-2.5 flex items-center gap-2">
+                    <button
+                      onClick={() => toggleDone(item)}
+                      aria-label={done ? "Mark as not done" : "Mark as done"}
+                      className={`flex-shrink-0 w-9 h-9 flex items-center justify-center border transition-colors ${
+                        done
+                          ? "bg-dg-green/20 border-dg-cyan/40 text-dg-cyan"
+                          : "border-dg-bevel-dark text-dg-bevel hover:border-dg-cyan hover:text-white"
+                      }`}
+                    >
+                      <svg width="12" height="10" viewBox="0 0 10 8" fill="none">
+                        <path
+                          d="M1 4l2.5 2.5L9 1.5"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                    <button onClick={() => setDetail(item)} className="flex-1 min-w-0 text-left">
+                      <span
+                        className={`block text-sm truncate ${
+                          done ? "line-through text-dg-bevel" : "text-white"
+                        }`}
+                      >
+                        {item.title}
+                      </span>
+                    </button>
+                    {!done && (
+                      <button
+                        onClick={() => weekToToday(item)}
+                        className="flex-shrink-0 h-9 px-2.5 bg-dg-well text-[11px] text-dg-cyan hover:text-white transition-colors"
+                        title="Pull it into today's list"
+                      >
+                        Today
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+              {weekList.length > 5 && (
+                <li>
+                  <button
+                    onClick={() => setWeekOpen((o) => !o)}
+                    className="w-full py-2 text-[11px] text-dg-cyan hover:text-white transition-colors"
+                  >
+                    {weekOpen ? "show less" : `show all ${weekList.length}`}
+                  </button>
+                </li>
+              )}
+            </ul>
+          )}
+          <div className="mt-2 flex gap-2 items-center">
+            <input
+              value={weekTitle}
+              onChange={(e) => setWeekTitle(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addWeekTask()}
+              placeholder="Add something for this week…"
+              className="flex-1 min-w-0 h-10 bg-transparent text-sm text-white placeholder-gray-500 outline-none border border-dg-bevel-dark px-3 focus:border-dg-cyan transition-colors"
+            />
+            <button
+              onClick={addWeekTask}
+              disabled={!weekTitle.trim() || addingWeek}
+              className="flex-shrink-0 w-10 h-10 bg-dg-green hover:bg-dg-lime disabled:opacity-40 flex items-center justify-center transition-colors"
+              aria-label="Add for this week"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        </section>
       </div>
 
       {detail && (

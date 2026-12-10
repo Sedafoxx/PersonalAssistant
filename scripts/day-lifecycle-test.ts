@@ -152,7 +152,7 @@ async function main(): Promise<void> {
       `status ${dropped?.status}`
     );
     check(
-      "3c. ...and it KEEPS planned_for, which is what stops the morning sweep recreating it",
+      "3c. ...and it KEEPS planned_for, so the row still records the day he dropped it on",
       dropped?.planned_for === today,
       `planned_for ${dropped?.planned_for ?? "null"}`
     );
@@ -169,9 +169,11 @@ async function main(): Promise<void> {
       ""
     );
 
-    // The precondition ensureHabitTodos relies on, asserted WITHOUT calling it: running the sweep would
-    // also create real todos for his real habits, which is his data and not this test's business. So
-    // the check is that the row the sweep will read is exactly the shape its drop rule looks for.
+    // The row survives the drop with its shape intact — archived, still on its day, goal link kept.
+    //
+    // Until 2026-11-20 this pinned the precondition of a re-creation rule ("what ensureHabitTodos reads as
+    // 'he said no today'"). Streaks get no plan rows any more, so the assertion is now about the RECORD:
+    // a dropped streak row is history that can still be read back, and getDay keeps it off the list.
     const shape = await db
       .from("items")
       .select("id,status,planned_for,goal_id")
@@ -179,7 +181,7 @@ async function main(): Promise<void> {
       .maybeSingle();
     const row = shape.data as { status: string; planned_for: string | null } | null;
     check(
-      "4a. the dropped row still matches what ensureHabitTodos reads as 'he said no today'",
+      "4a. the dropped row keeps its day, its goal link and its archived state (a record, not a rule)",
       row?.status === "archived" && row?.planned_for === today,
       `${row?.status} on ${row?.planned_for}`
     );

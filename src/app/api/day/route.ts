@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getDay,
   addDayTask,
+  addWeekTask,
+  moveWeekTaskToDay,
   updateDayTask,
   reorderDay,
   removeFromToday,
@@ -25,7 +27,10 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/day  body { title, priority?, required?, planned_time?, goal_id?, planned_for? }
+// POST /api/day  body { title, priority?, required?, planned_time?, goal_id?, planned_for?, week? }
+//
+// `week: true` means "sometime this week" — the todo goes into the WEEK bucket instead of onto the day
+// (migration 0052). Without the flag nothing changes, so every existing caller keeps its meaning.
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
@@ -35,12 +40,23 @@ export async function POST(req: NextRequest) {
       planned_time?: string;
       goal_id?: string;
       planned_for?: string;
+      week?: boolean;
     };
     if (!body.title || !body.title.trim()) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
     }
     if (body.planned_for !== undefined && !isDayString(body.planned_for)) {
       return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+    }
+    if (body.week === true) {
+      const weekItem = await addWeekTask({
+        title: body.title.trim(),
+        priority: body.priority,
+        required: body.required,
+        goal_id: body.goal_id,
+        week: body.planned_for,
+      });
+      return NextResponse.json(weekItem, { status: 201 });
     }
     const item = await addDayTask({
       title: body.title.trim(),
@@ -84,6 +100,16 @@ export async function PATCH(req: NextRequest) {
     // (A stray `action` in a normal patch is harmless: updateDayTask whitelists its keys.)
     if ((body as { action?: string }).action === "remove-from-today") {
       return NextResponse.json(await removeFromToday(id));
+    }
+
+    // FROM THE WEEK LIST INTO THE DAY, in one write — see moveWeekTaskToDay. Also an action, because a plain
+    // patch could set `planned_for` and leave `planned_week` behind, and then the row would sit in both lists.
+    if ((body as { action?: string }).action === "week-to-today") {
+      const day = (body as { date?: string }).date;
+      if (day !== undefined && !isDayString(day)) {
+        return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+      }
+      return NextResponse.json(await moveWeekTaskToDay(id, day));
     }
 
     const item = await updateDayTask(id, patch);

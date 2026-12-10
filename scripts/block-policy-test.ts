@@ -39,6 +39,7 @@ function task(over: Partial<Item>): Item {
     xp_awarded: 0,
     planned_for: null,
     planned_time: null,
+    planned_week: null,
     day_order: 0,
     required: true,
     goal_id: null,

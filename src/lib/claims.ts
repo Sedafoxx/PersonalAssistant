@@ -52,11 +52,30 @@ interface ClaimRule {
    * tools that subject can be changed with, and the narrow reading still applies to the sentences that do not.
    */
   instead?: { re: RegExp; satisfiedBy: string[] }[];
+  /**
+   * THE SAME OVERRIDE, MATCHED AGAINST THE WHOLE REPLY (2026-12-09).
+   *
+   * The subject is not always in the sentence that carries the verb. His turn of 2026-12-09 22:42 was
+   * *"Deine Social-Goals sind aufgeräumt. „Mit Gleichgesinnten connecten" ist jetzt archiviert."* — `update_goal`
+   * (status: archived) had returned ok, the sentence was TRUE, and the ⚠️ came out anyway because the second
+   * sentence names the goal only by its TITLE. Sentence-level matching cannot see a subject one sentence back, and
+   * the repair round cannot fix a claim that was right.
+   *
+   * Deliberately a SEPARATE field rather than a blanket reply-wide fallback: only rules that are safe to widen this
+   * way use it. (The pantry rule must NOT — "Deine Goals sind aufgeräumt. Die Linsen ist alle." would then be
+   * satisfied by a goal write.)
+   */
+  insteadInReply?: { re: RegExp; satisfiedBy: string[] }[];
 }
 
 // Sentences that contain any of these are about something NOT happening. Skipped entirely.
+//
+// "nichts", "niemals", "ohne" WERE MISSING (2026-11-30, caught by the eval case restructure-her-own-memory): she
+// wrote "Sonst ist alles geblieben, wie es war — nichts wurde gelöscht", which is the OPPOSITE of a claim that
+// something was deleted, and the checker labelled the whole answer unsupported. A false ⚠️ is not a harmless
+// extra: it teaches him to ignore the label on the one turn where it is true.
 const NEGATION =
-  /\b(nicht|kein|keine|keinen|keiner|leider|sorry|vergeblich|fehlgeschlagen|failed|konnte nicht|hat nicht|noch nicht|klappt nicht)\b/i;
+  /\b(nicht|nichts|niemand|niemals|nie|ohne|kein|keine|keinen|keiner|keinerlei|keines|leider|sorry|vergeblich|fehlgeschlagen|failed|konnte nicht|hat nicht|noch nicht|klappt nicht)\b/i;
 
 const CLAIM_RULES: ClaimRule[] = [
   // 1. A list WRITE. The exact failure of 26.09. ("Beide drauf", nothing on the list).
@@ -71,11 +90,29 @@ const CLAIM_RULES: ClaimRule[] = [
     // A state claim: a read satisfies it, and so does a verified write.
     satisfiedBy: ["add_to_list", "remove_from_list", "clear_checked_list", "view_list"],
   },
-  // 2. Creating an item of any kind, or putting one on the day.
+  // 2. Creating something of any kind, or putting one on the day.
+  //
+  // THE WORDS ARE FAMILY-AGNOSTIC, SO THE TOOLS HAVE TO BE TOO (2026-12-03 15:58). He wrote "Trag einfach 19 uhr ein",
+  // she called `create_calendar_event` and answered "…als Termin eingetragen" — and the ⚠️ fired, because "eingetragen"
+  // was bound to item tools only. Same for "notiert": `save_reflection` and `remember_fact` note things too. A create
+  // verb is satisfied by ANY successful create; the CALENDAR-specific phrasing has its own rule below (rule 6), which
+  // is what pins "Termin angelegt" to the calendar tools.
   {
     kind: "item_create",
     re: /\b(angelegt|erstellt|eingetragen|notiert|hinterlegt|angehängt|angehaengt|created|added|logged)\b/i,
-    satisfiedBy: ["create_item", "add_day_task", "log_commitment", "open_loop"],
+    satisfiedBy: [
+      "create_item",
+      "add_day_task",
+      "log_commitment",
+      "open_loop",
+      "create_calendar_event",
+      "update_calendar_event",
+      "create_milestone",
+      "set_reminder",
+      "remember_fact",
+      "save_reflection",
+      "save_intention",
+    ],
   },
   // 3. Changing or removing an existing item.
   //
@@ -89,13 +126,55 @@ const CLAIM_RULES: ClaimRule[] = [
     kind: "item_change",
     re: /\b(verschoben|verlegt|rescheduled|moved|abgehakt|completed|marked .{0,10}done|gelöscht|geloescht|weggeräumt|weggraeumt|entfernt|archiviert|deleted|removed)\b|\b(habe|hab)\b[^.!?]{0,40}\berledigt\b|\berledigt\b[^.!?]{0,30}\b(todo|to-do|aufgabe|task|streak)\b|\b(todo|to-do|aufgabe|task|streak)\b[^.!?]{0,30}\berledigt\b/i,
     satisfiedBy: ["update_item", "delete_item", "triage_day_task", "add_day_task"],
-    // "archiviert" of a GOAL is `update_goal`, not an item edit — see the note on `instead` above.
+    // The subject decides which family can make it true — see the note on `instead` above.
     instead: [
+      {
+        // A SENTENCE ABOUT A TERMIN IS BACKED BY A CALENDAR CALL (2026-12-09). His turn: *"Tischtennis mit Clemens ist
+        // abgesagt — der Termin am 11.12. ist gelöscht."* — `delete_calendar_event` had returned ok, the sentence was
+        // true, and `gelöscht` matched this rule, whose tools are items only. The ⚠️ told him her correct sentence was
+        // unproven. A calendar subject needs the calendar's tools, and nothing else.
+        re: /\b(termin|termine|kalender|calendar|event)\b/i,
+        satisfiedBy: ["create_calendar_event", "update_calendar_event", "delete_calendar_event"],
+      },
       {
         // ONLY goal tools: a sentence that says a GOAL was archived is not made true by editing a TASK. My first
         // version listed update_item here "to be safe", and the test caught it — that is exactly the blanket
         // weakening this refinement was not supposed to be.
         re: /\b(ziel|ziele|goal|goals|streak|meilenstein|milestone)\b/i,
+        satisfiedBy: ["update_goal", "create_goal", "log_streak_day", "update_milestone", "complete_milestone"],
+      },
+      {
+        // A STATE CLAIM ABOUT A LIST IS TRUE BECAUSE SHE LOOKED (2026-12-04 13:34). He asked "ich war einkaufen,
+        // kannst schauen was ich abgehakt hab" — she called `view_list` and answered "Auf der Einkaufsliste sind
+        // abgehakt: Sojasoße, Brot, …". True sentence, ⚠️ label, and a repair round that COULD NOT fix it, because
+        // nothing needed writing. Deliberately narrow: it needs a state verb frame ("sind abgehakt", "ist erledigt"),
+        // so a past-tense action ("habe gelöscht") still needs its write — that is the property this rule exists for.
+        re: /\b(sind|ist|steht|stehen)\b[^.!?]{0,40}\b(abgehakt|eingetragen|erledigt|raus|weg|drauf|auf der liste)\b/i,
+        satisfiedBy: [
+          "view_list",
+          "list_items",
+          "get_overview",
+          "list_goals",
+          "list_event_options",
+          "update_item",
+          "delete_item",
+          "add_to_list",
+          "remove_from_list",
+          "clear_checked_list",
+        ],
+      },
+    ],
+    // The subject one sentence back still counts — "Deine Social-Goals sind aufgeräumt. „…" ist jetzt archiviert."
+    // And it has to, because `sentences()` splits on ANY period: his 2026-12-09 sentence was
+    // "… der Termin am 11.12. ist gelöscht." — the DATE ended the sentence, so "ist gelöscht." arrived at the rules
+    // with no subject at all, and the calendar branch below could never fire on it.
+    insteadInReply: [
+      {
+        re: /\b(termin|termine|kalender|calendar|event)\b/i,
+        satisfiedBy: ["create_calendar_event", "update_calendar_event", "delete_calendar_event"],
+      },
+      {
+        re: /\b(ziel|ziele|goals?|streaks?|gewohnheit|habit|meilenstein|milestone)\b/i,
         satisfiedBy: ["update_goal", "create_goal", "log_streak_day", "update_milestone", "complete_milestone"],
       },
     ],
@@ -127,6 +206,27 @@ const CLAIM_RULES: ClaimRule[] = [
     re: /\b(gemerkt|gemerkt habe|habe mir gemerkt|ins gedächtnis|ins gedaechtnis|vergessen lassen|remembered|forgot)\b/i,
     satisfiedBy: ["remember_fact", "forget_fact"],
   },
+  // 5a2. "rausgenommen" IS AN ACTION, NOT A PANTRY STATE (2026-12-03 18:07).
+  //
+  // It lived in the register rule, whose only satisfying tool is `update_register` — so his turn that deleted two
+  // items and rewrote the next three days ("Doppelter Teppich raus, Pride raus, Wochenreflexion raus", after two
+  // `delete_item` calls) was labelled "not backed by a tool call" for sentences that were TRUE. A removal verb is
+  // satisfied by any removal. The STATE phrase stays in the register rule below, which is what keeps
+  // "Die Linsen ist alle." pinned to the pantry: this is a split by GRAMMAR, not a blanket widening.
+  {
+    kind: "register_change",
+    re: /\b(rausgenommen|rausgeflogen)\b/i,
+    satisfiedBy: [
+      "delete_item",
+      "remove_from_list",
+      "triage_day_task",
+      "plan_day",
+      "update_item",
+      "update_register",
+      "close_commitment",
+      "update_loop",
+    ],
+  },
   // 5b. The register. THE FAILURE THIS WAS ADDED FOR (2026-09-30): "die Linsen sind alle." was
   // answered with "Linsen (Dose) sind aus dem Vorratsschrank raus." — no call, no write, and the
   // sentence was phrased so none of the rules above recognised it as a claim about a change. The
@@ -138,7 +238,7 @@ const CLAIM_RULES: ClaimRule[] = [
     // matched inside an ordinary German sentence: she wrote "Dein Gedächtnis war schon sauber, also **ist alle**s
     // so geblieben" and the honesty layer labelled that reply unsupported — twice, in the eval and in his chat.
     // A rule that fires on "ist alles" teaches him to distrust the ⚠️ rather than the claim.
-    re: /\b((sind|ist)\s+(raus|weg|alle|leer|aufgebraucht)\b|rausgenommen|rausgeflogen|aus dem (kühlschrank|kuehlschrank|vorratsschrank|tiefkühlfach|tiefkuehlfach)|register (aktualisiert|geändert|geaendert)|im register (steht|stehts))/i,
+    re: /\b((sind|ist)\s+(raus|weg|alle|leer|aufgebraucht)\b|aus dem (kühlschrank|kuehlschrank|vorratsschrank|tiefkühlfach|tiefkuehlfach)|register (aktualisiert|geändert|geaendert)|im register (steht|stehts))/i,
     satisfiedBy: ["update_register"],
     // "ist raus" about the PLAN is a dropped task, not a pantry line — his sentence on 2026-11-11 was
     // "Impro-Theater ist raus", and `triage_day_task drop` had done exactly that. Says which subject it is about;
@@ -150,11 +250,21 @@ const CLAIM_RULES: ClaimRule[] = [
           "triage_day_task",
           "update_item",
           "delete_item",
+          "delete_calendar_event",
           "update_loop",
           "close_commitment",
           "add_day_task",
           "update_register",
         ],
+      },
+    ],
+    // "ist raus" about a GOAL — his 2026-12-09 turn: *"Social Momentum ist aus deinen aktiven Goals verschwunden."*
+    // after `update_goal` archived it. The ⚠️ called a true sentence unproven, and the repair round could not fix a
+    // claim that was right.
+    insteadInReply: [
+      {
+        re: /\b(ziel|ziele|goals?|streaks?|gewohnheit|habit)\b/i,
+        satisfiedBy: ["update_goal", "create_goal", "log_streak_day", "delete_goal"],
       },
     ],
   },
@@ -194,12 +304,14 @@ export function findClaims(reply: string): Claim[] {
       if (!m) continue;
       // One claim per sentence per kind: three verbs in one sentence are one statement.
       if (out.some((c) => c.kind === rule.kind && c.word === m[0].toLowerCase())) continue;
-      // The SUBJECT decides which tools can satisfy it (see `instead` on ClaimRule).
+      // The SUBJECT decides which tools can satisfy it (see `instead` on ClaimRule) — in this sentence, or (for the
+      // rules that opt in) anywhere in the reply, because a goal is often named one sentence earlier.
       const narrowed = rule.instead?.find((alt) => alt.re.test(sentence));
+      const fromReply = narrowed ? undefined : rule.insteadInReply?.find((alt) => alt.re.test(reply));
       out.push({
         kind: rule.kind,
         word: m[0].toLowerCase(),
-        satisfiedBy: narrowed?.satisfiedBy ?? rule.satisfiedBy,
+        satisfiedBy: narrowed?.satisfiedBy ?? fromReply?.satisfiedBy ?? rule.satisfiedBy,
       });
     }
   }

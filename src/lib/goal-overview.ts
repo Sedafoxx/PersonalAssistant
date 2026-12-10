@@ -53,6 +53,8 @@ export interface GoalRow {
   kind: string | null;
   habit_target: number | null;
   habit_period: string | null;
+  /** Optional: fixtures that predate rest days do not carry it, and neither does a goal without any. */
+  habit_rest_days?: number[] | null;
   target: number | null;
   status: string | null;
 }
@@ -80,10 +82,13 @@ export function buildGoalOverview(goals: GoalRow[], evidence: EvidenceRow[], tod
     if (!title) continue;
 
     const period = parseHabitPeriod(g.habit_period);
+    // REST DAYS (2026-12-06): a Mon–Fri habit must not light the flame as "missed" on a Sunday — the grid judges it
+    // against its last ACTIVE day, exactly like the streak and the Stats card do.
+    const restDays = (g.habit_rest_days ?? []).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
     const own = evidence
       .filter((e) => e.goal_id === g.id)
       .map((e) => ({ day: e.day, amount: e.amount }));
-    const view = streakView(own, period, g.habit_target ?? g.target ?? null, today);
+    const view = streakView(own, period, g.habit_target ?? g.target ?? null, today, restDays);
 
     out[bucketOf(period)].push({
       id: g.id,
@@ -115,7 +120,7 @@ export async function getGoalOverview(today = logicalDay()): Promise<GoalOvervie
     const db = createServiceClient();
     const { data: goals } = await db
       .from("goals")
-      .select("id,title,kind,habit_target,habit_period,target,status")
+      .select("id,title,kind,habit_target,habit_period,habit_rest_days,target,status")
       .eq("status", "active");
     const rows = (goals ?? []) as GoalRow[];
     const streakIds = rows.filter((g) => kindHasStreak(g.kind)).map((g) => g.id);

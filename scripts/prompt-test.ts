@@ -17,6 +17,7 @@
 //
 // It is also a SIZE guard: the prompt is re-sent with every turn, so growth is a real cost.
 
+import { readFileSync } from "node:fs";
 import { assistantSystemPrompt, liveContextBlock, SYSTEM_PROMPT } from "../src/lib/chat";
 import { TOOL_DEFINITIONS } from "../src/lib/claude-tools";
 
@@ -173,8 +174,13 @@ function main(): void {
   // teaches the wrong budget. The headroom is deliberate: 1,100 characters of room under the advertised ceiling,
   // because every sentence added here rides on EVERY turn.
   check(
-    "5. the persona stays under 22000 characters (it rides on every single turn)",
-    SYSTEM_PROMPT.length < 22000,
+    // RAISED FROM 22000 TO 22500 ON 2026-12-04, and the raise is smaller than the addition: the three planning rules he
+    // asked for (week todos are a proposal + left_out_weeks, ask before guessing, his working hours) were written as
+    // terse as they could be, and ~460 characters came OUT of the web-search, coding-agent and morning-planning prose
+    // to pay for them. Measured: 22,470. The ratchet exists so the persona cannot DRIFT upwards; a measured, paid-for
+    // change is not drift, but the next growth has to come out of it again.
+    "5. the persona stays under 22500 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 22500,
     `${SYSTEM_PROMPT.length} chars`
   );
 
@@ -198,6 +204,83 @@ function main(): void {
       built.includes("MORGEN ist") &&
       built.includes(localIso()),
     built.slice(built.indexOf("HEUTE ist"), built.indexOf("HEUTE ist") + 80)
+  );
+
+  // --- 7. THE PAYLOAD BUDGET (2026-11-30) ----------------------------------
+  //
+  // His complaint: "quick answers should not take too long and arrive fast instead of doing the whole harness
+  // looping". The measurements said the loop was rarely the cost — the PAYLOAD was: 31k chars of tool catalogue and
+  // 15.6k chars of persona on every call, plus twenty messages of history, for a turn that often needed ONE call
+  // (12 s median). Two guards so neither can creep back unnoticed.
+  //
+  // A RATCHET, not a compliment: measured 2026-11-30 at 50,216 chars (~12k tokens) of JSON schema, re-sent on every
+  // single call. That block, plus 15.6k chars of persona, is why a one-call answer still takes ~12 s. The number
+  // below may only go DOWN — trimming the essays in the tool descriptions is the next real win, and this line makes
+  // sure it cannot silently grow back in the meantime.
+  const catalogue = JSON.stringify(TOOL_DEFINITIONS).length;
+  check(
+    "7a. the tool catalogue does not GROW past 50.5k chars (it is re-sent on every single call; it may only shrink)",
+    catalogue <= 50_500,
+    `${catalogue} chars`
+  );
+
+  const chatSrc = readFileSync("src/lib/chat.ts", "utf8");
+  check(
+    "7b. the model reads a BOUNDED history — the screen's 40 turns are not all sent",
+    /const HISTORY_FOR_MODEL = \d+;/.test(chatSrc) && /messages\.slice\(-HISTORY_FOR_MODEL\)/.test(chatSrc),
+    (chatSrc.match(/const HISTORY_FOR_MODEL = \d+;/) ?? ["missing"])[0]
+  );
+
+  // --- 8. THE PLANNING RULES HE ASKED FOR (2026-12-04) ------------------------------
+  //
+  // Verbatim: "the plan my day stuff is pretty random… nova should think okay which of those [weekly todos] fit into
+  // my day and maybe when in doubt, nova should be able to ask before setting the day plan." Three things have to be
+  // in the persona for that to be possible at all — the list of what did not fit (`left_out_weeks`), permission to
+  // ask BEFORE writing, and his working hours, which she did not know and planned straight through.
+  check(
+    "8a. the plan rule names left_out_weeks, so the week todos that did not fit can be raised",
+    /left_out_weeks/.test(chatSrc) && /WEEK TODOS ARE A PROPOSAL/.test(chatSrc),
+    /left_out_weeks/.test(chatSrc) ? "named" : "MISSING — she could never ask about them"
+  );
+  check(
+    "8b. asking BEFORE writing is allowed for a plan she cannot write honestly",
+    /ASK BEFORE YOU GUESS/.test(chatSrc) && /ask BEFORE plan_day/.test(chatSrc),
+    "one question, then the plan"
+  );
+  check(
+    "8c. his working hours are in the persona (Mo-Do 9-17, Fri until ~13:00)",
+    /Mo–Do work 9–17/.test(chatSrc),
+    /Mo–Do work 9–17/.test(chatSrc) ? "present" : "MISSING — she planned into his working day"
+  );
+
+  // --- 9. THE RITUALS ARE CONVERSATIONS, NOT FORMS (his report, 2026-12-08) -------------------------
+  //
+  // His words: "look at my morning intentions and evening reflections with nova. i would like to have it more
+  // dynamic... nova asking me questions applying to my answers and so on. currently it feels like i am feeling out a
+  // form." The transcript agreed: four fixed questions in the same order every morning, each answered by
+  // "Steht drin." — and the four were literally written into the save_intention tool, in order.
+  const intentionTool = TOOL_DEFINITIONS.find((t) => t.function.name === "save_intention");
+  const intentionText = intentionTool?.function.description ?? "";
+  check(
+    "9a. the intention is a CONVERSATION in the persona, and the tool calls the fields a shape, not a script",
+    /THE INTENTION IS A CONVERSATION, NOT A FORM/.test(chatSrc) && /never a script/.test(intentionText),
+    /THE INTENTION IS A CONVERSATION/.test(chatSrc) ? "present" : "MISSING"
+  );
+  check(
+    "9b. the FOUR scripted questions are gone from the tool (they were the form)",
+    !/The four, in this order/.test(intentionText) && !/Worauf willst du heute stolz sein — in einem Satz\? \(2\)/.test(intentionText),
+    intentionText.length ? `${intentionText.length} chars` : "save_intention MISSING"
+  );
+  check(
+    "9c. the evening may not close after his FIRST answer — a follow-up must quote him",
+    /at least one follow-up must quote something he actually said/.test(chatSrc),
+    /magst du nix mehr fragen/.test(chatSrc) ? "his 2026-12-07 sentence is quoted" : "quoted evidence missing"
+  );
+  const coachSrc = readFileSync("src/lib/coach.ts", "utf8");
+  check(
+    "9d. yesterday's reflection reaches her context, so a question can refer to what he said",
+    /## Gestern, in seinen Worten/.test(coachSrc) && /prior\?\.could_improve/.test(coachSrc),
+    "the block that makes a follow-up specific instead of generic"
   );
 
   console.log(

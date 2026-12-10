@@ -23,7 +23,7 @@ export type EvidenceSource =
   | "manual";
 
 const GOAL_COLS =
-  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,habit_target,habit_period,created_at,updated_at";
+  "id,title,description,cadence,target,progress,status,kind,habit_sources,habit_checklist,habit_target,habit_period,habit_rest_days,created_at,updated_at";
 
 export interface Goal {
   id: string;
@@ -53,6 +53,12 @@ export interface Goal {
    * which at least one unit happened, and its streak counts WEEKS.
    */
   habit_period: HabitPeriod;
+  /**
+   * The weekdays this habit RESTS on (0 = Sunday … 6 = Saturday), or null for "every day counts".
+   * His report, 2026-12-06: "Handy in Jacke … eigentlich ist es eine Tagesstreak, die einfach am Samstag und
+   * Sonntag pausiert." A rest day is skipped by the streak and never counted as a miss (lib/habits.ts).
+   */
+  habit_rest_days: number[] | null;
   created_at: string;
   updated_at: string;
 }
@@ -67,6 +73,7 @@ export interface CreateGoalInput {
   habit_checklist?: string | null;
   habit_target?: number | null;
   habit_period?: HabitPeriod;
+  habit_rest_days?: number[] | null;
 }
 
 export interface UpdateGoalInput {
@@ -81,6 +88,7 @@ export interface UpdateGoalInput {
   habit_checklist?: string | null;
   habit_target?: number | null;
   habit_period?: HabitPeriod;
+  habit_rest_days?: number[] | null;
 }
 
 export async function getGoals(status?: GoalStatus): Promise<Goal[]> {

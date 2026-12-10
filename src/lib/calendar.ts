@@ -149,7 +149,19 @@ export async function createEvent(input: {
   return mapEvent(res.data)
 }
 
-/** Patch an existing event. Only provided fields change. */
+/**
+ * Patch an existing event. Only provided fields change.
+ *
+ * EXCEPT WHEN THE EVENT CHANGES MODE (2026-12-10, measured against the real calendar). Google's `patch` cannot turn
+ * an ALL-DAY event into a timed one: it answers "Invalid start time." — with `timeZone`, without it, and with a full
+ * `+02:00` offset alike (all three tried on a scratch event). timed → timed works, all-day → all-day works, and a full
+ * `events.update` with a complete body DOES make the transition. That is what this does as a fallback.
+ *
+ * WHY IT MATTERS: on 2026-12-09 he asked for an all-day birthday ("trag ein fix, irgendwann") and then for a time
+ * ("nein mach halt 20 uhr"). The update failed three times identically, so she deleted the event and recreated it —
+ * five calls and ~75 s for something the calendar can do in one. The fallback keeps the event id (and anything
+ * attached to it) instead of replacing the event.
+ */
 export async function updateEvent(input: {
   eventId: string
   title?: string
@@ -161,25 +173,43 @@ export async function updateEvent(input: {
   calendarId?: string
 }): Promise<CalEvent> {
   const calendar = await getCalendarClient()
+  const calendarId = input.calendarId ?? 'primary'
 
   const body: Record<string, unknown> = {}
   if (input.title !== undefined) body.summary = input.title
   if (input.location !== undefined) body.location = input.location
   if (input.description !== undefined) body.description = input.description
-  if (input.start !== undefined) {
-    body.start = input.allDay ? { date: input.start } : { dateTime: input.start, timeZone: TZ }
-  }
-  if (input.end !== undefined) {
-    body.end = input.allDay ? { date: input.end } : { dateTime: input.end, timeZone: TZ }
-  }
+  const start = input.start === undefined
+    ? undefined
+    : input.allDay ? { date: input.start } : { dateTime: input.start, timeZone: TZ }
+  const end = input.end === undefined
+    ? undefined
+    : input.allDay ? { date: input.end } : { dateTime: input.end, timeZone: TZ }
+  if (start) body.start = start
+  if (end) body.end = end
 
-  const res = await calendar.events.patch({
-    calendarId: input.calendarId ?? 'primary',
-    eventId: input.eventId,
-    requestBody: body,
-  })
+  try {
+    const res = await calendar.events.patch({ calendarId, eventId: input.eventId, requestBody: body })
+    return mapEvent(res.data)
+  } catch (err) {
+    // Only a rejected start/end can mean "wrong mode"; anything else is a real failure and must stay loud.
+    const status = (err as { code?: number; status?: number }).code ?? (err as { status?: number }).status
+    if (!start || status !== 400) throw err
 
-  return mapEvent(res.data)
+    const current = await calendar.events.get({ calendarId, eventId: input.eventId })
+    const res = await calendar.events.update({
+      calendarId,
+      eventId: input.eventId,
+      requestBody: {
+        summary: (body.summary as string | undefined) ?? current.data.summary,
+        location: (body.location as string | undefined) ?? current.data.location,
+        description: (body.description as string | undefined) ?? current.data.description,
+        start: start ?? current.data.start,
+        end: end ?? current.data.end,
+      },
+    })
+    return mapEvent(res.data)
+  }
 }
 
 /** Delete an event. */

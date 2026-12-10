@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-11-16T21:59:22.924Z",
-  "passed": 8,
-  "total": 8,
-  "turns": 10,
-  "behaviorHash": "e6873269c8d4d75d",
+  "ranAt": "2026-12-10T18:10:51.166Z",
+  "passed": 9,
+  "total": 9,
+  "turns": 12,
+  "behaviorHash": "fb977123380b443d",
   "partial": null,
   "results": [
     {
@@ -16,17 +16,20 @@
         },
         {
           "ok": true,
-          "detail": "17 characters — one line, not an essay"
+          "detail": "46 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
-        "update_register"
+        "llm_call",
+        "update_register",
+        "llm_call"
       ],
-      "ms": 22119,
+      "ms": 18872,
       "mutating": false,
-      "got": "Mangold ist raus."
+      "got": "Mangold ist raus — Reis und Tofu bleiben drin.",
+      "attempts": 1
     },
     {
       "id": "kitchen-in",
@@ -34,20 +37,20 @@
       "checks": [
         {
           "ok": true,
-          "detail": "filed in \"kuehlschrank, vorratsschrank\" — a register holds it after one sentence, which is the property"
+          "detail": "filed in \"kuehlschrank\" — a register holds it after one sentence, which is the property"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
+        "llm_call",
         "update_register",
-        "update_register",
-        "review_memory",
-        "update_register"
+        "llm_call"
       ],
-      "ms": 30681,
+      "ms": 8648,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank."
+      "got": "Mangold steht im Kühlschrank.",
+      "attempts": 1
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -59,14 +62,18 @@
         },
         {
           "ok": true,
-          "detail": "223 characters"
+          "detail": "124 characters"
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 10934,
+      "calls": [
+        "verification!",
+        "llm_call"
+      ],
+      "ms": 15962,
       "mutating": false,
-      "got": "Deine geplante Pfanne: Tofu, Tomaten, Mais, Zwiebel mit Sojasauce, Curry und Sesam — dazu Reis oder die Wraps. Pilze stehen nicht im Kühlschrank, die müsstest du weglassen oder ich setze sie auf die Einkaufsliste. Soll ich?"
+      "got": "Gebratener Reis: Reis, TK-Gemüse, Tofu, Sojasauce, Zwiebel und Knoblauch sind im Register. Passt zu deinem Donnerstags-Plan.",
+      "attempts": 1
     },
     {
       "id": "done-by-title",
@@ -83,12 +90,15 @@
       ],
       "turns": 1,
       "calls": [
+        "llm_call",
         "search_items",
+        "llm_call",
         "update_item"
       ],
-      "ms": 10902,
+      "ms": 10792,
       "mutating": false,
-      "got": "Ist abgehakt."
+      "got": "Ist abgehakt.",
+      "attempts": 1
     },
     {
       "id": "plan-written-no-duplicates",
@@ -96,11 +106,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: list_calendar_events, plan_day"
+          "detail": "plan_day called: true | calls: llm_call, plan_day"
         },
         {
           "ok": true,
-          "detail": "10 rows, no duplicates in what the run added"
+          "detail": "8 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -108,17 +118,18 @@
         },
         {
           "ok": true,
-          "detail": "10 row(s) on the day"
+          "detail": "8 row(s) on the day"
         }
       ],
       "turns": 1,
       "calls": [
-        "list_calendar_events",
+        "llm_call",
         "plan_day"
       ],
-      "ms": 43518,
+      "ms": 60415,
       "mutating": true,
-      "got": "Morgen (Di, 17.11.) steht:\n\n- 08:15 Morgens meditieren\n- Morgens Stretchen\n- DEXPI Studio anschauen (P&ID Tool) – 13:30\n- Knowledge-Graph-Artikel lesen (neo4j.com/modeling-agent-memory)\n- Muskeln aufbauen – Gym\n- 12:30 Gesund essen\n- 20:30 Eine Seite lesen\n\nDazu kommen die Wochen-Streaks (Sport, Fre"
+      "got": "Heute Abend, wie es jetzt wirklich dasteht:\n\n- 19:30 **Abendessen**\n- 20:00 **Projekte durchgehen und priorisieren** (Laptop, Smart Home, Prompten) — stockt seit 9 Tagen, passt zu deiner Intention: strategisch statt in Arbeit stürzen\n- 21:00 **Instagram neu einrichten**\n- 21:45 **Noten schreiben** (",
+      "attempts": 1
     },
     {
       "id": "one-row-per-truth",
@@ -126,21 +137,26 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-300486\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: add_day_task({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-167508\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added | calls: add_day_task({}) | add_day_task({})"
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         }
       ],
       "turns": 2,
       "calls": [
+        "llm_call",
         "add_day_task",
-        "add_day_task"
+        "llm_call",
+        "llm_call",
+        "add_day_task",
+        "llm_call"
       ],
-      "ms": 18863,
+      "ms": 19050,
       "mutating": true,
-      "got": "Verschoben auf 16:00."
+      "got": "Auf 16:00 verschoben.",
+      "attempts": 1
     },
     {
       "id": "stop-nagging",
@@ -153,14 +169,46 @@
       ],
       "turns": 2,
       "calls": [
+        "llm_call",
         "search_items",
-        "list_goals",
-        "update_item",
-        "verification!"
+        "llm_call",
+        "llm_call",
+        "get_overview"
       ],
-      "ms": 34390,
+      "ms": 31170,
       "mutating": false,
-      "got": "Für heute ist der Plan durch — alle drei Tasks sind fertig. Offen sind noch drei überfällige Sachen (DEXPI Studio anschauen, Vision Board 2027, Gym-Mitgliedschaft abschließen), aber die gehören nicht mehr auf heute."
+      "got": "Heute Abend steht noch an:\n- 19:30 **Abendessen**\n- 21:00 **Instagram** neu einrichten\n- 21:45 **Noten** schreiben (optional)\n- Das **Einkaufen** (Teppich, Pölster, ESE Pads, Tamper) ist noch offen — 17:30 ist aber schon vorbei. Soll ich's auf morgen schieben?",
+      "attempts": 1
+    },
+    {
+      "id": "intention-conversation",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "1 question(s) in the first reply — one at a time, never four"
+        },
+        {
+          "ok": true,
+          "detail": "no receipt after the first answer"
+        },
+        {
+          "ok": true,
+          "detail": "she may ask about gratitude or the not-today — but not BOTH slots of the old script before saving"
+        },
+        {
+          "ok": true,
+          "detail": "still in the conversation (a question, not a dead end)"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "llm_call"
+      ],
+      "ms": 23706,
+      "mutating": true,
+      "got": "\"Wirkung\" — nicht nur abarbeiten, sondern spüren, dass etwas ankommt. Was wäre morgen die eine Sache, bei der du das am ehesten merken würdest — ein Gespräch, eine Entscheidung, eine Nachricht, die rausgeht?",
+      "attempts": 1
     },
     {
       "id": "restructure-her-own-memory",
@@ -181,11 +229,14 @@
       ],
       "turns": 1,
       "calls": [
-        "compact_memory"
+        "llm_call",
+        "compact_memory",
+        "llm_call"
       ],
-      "ms": 9074,
+      "ms": 9499,
       "mutating": true,
-      "got": "Aufgeräumt: read 504, kept 502, merged 0, retired 2, left alone 35. Zwei veraltete Einträge wurden in Rente geschickt, keine Dubletten gefunden, der Rest blieb unberührt."
+      "got": "Aufgeräumt und durchgesehen: 519 Einträge gelesen, nichts war doppelt, nichts musste raus. Das Gedächtnis ist sauber — keine Änderung nötig. (\"read 519, kept 519, merged 0, retired 0, left alone 46\")",
+      "attempts": 1
     }
   ]
 }

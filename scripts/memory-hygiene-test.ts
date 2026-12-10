@@ -48,19 +48,15 @@ function strictNorm(key: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-/** Pairs a human decided to leave alone. Adding to this list is a DECISION, not a fix. */
-const ALLOWED: { topic: string; norm: string; why: string }[] = [
-  {
-    topic: "Projekte",
-    norm: "jakob_app",
-    why: "an undated appointment against a durable identity — needs a human who knows whether it happened",
-  },
-  {
-    topic: "Küche & Vorräte",
-    norm: "curry_gewuerzmischung",
-    why: "the two values contradict and neither carries a date — merge after the pantry is checked",
-  },
-];
+/**
+ * Pairs a human decided to leave alone. Adding to this list is a DECISION, not a fix.
+ *
+ * EMPTY SINCE 2026-12-05, and that is the honest state: both entries were resolved rather than tolerated. All seven rows
+ * behind them (`jakob_app` ×5, `curry_gewuerzmischung` ×2) are now `superseded` — so the list was hiding nothing while
+ * it sat there, which is exactly what the "allowlist entry is still real" check exists to catch. With the collisions
+ * gone, `npm run ship` treats this file as a hard gate: a NEW duplicate fails it instead of being waved through.
+ */
+const ALLOWED: { topic: string; norm: string; why: string }[] = [];
 
 function testKindFloor(): void {
   console.log("1. the kind floor (inferKind / looksTransient)");
@@ -207,7 +203,9 @@ async function testOneSlotPerTruth(): Promise<void> {
     );
     check(`allowlist entry is still real: ${a.topic} › ${a.norm}`, stillThere);
   }
-  check(`the allowlist is ${ALLOWED.length} entries (2 known, both reported)`, ALLOWED.length === 2);
+  // The list may only be empty or carry entries that are real — either way the number is asserted, so a quiet re-add
+  // has to change this line on purpose (2026-12-05: both former entries were resolved, list now 0).
+  check(`the allowlist is ${ALLOWED.length} entr(y/ies), all of them real`, ALLOWED.length === 0);
 }
 
 async function main(): Promise<void> {

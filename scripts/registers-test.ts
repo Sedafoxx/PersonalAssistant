@@ -32,6 +32,11 @@ import {
   renameRegister,
   retireRegister,
   pantryStatements,
+  applyPantryStatements,
+  classifyPlace,
+  looksLikeItem,
+  placeInText,
+  getRegisters,
   type Register,
 } from "../src/lib/registers";
 
@@ -328,6 +333,74 @@ async function main(): Promise<void> {
 
   // ... and the door still opens for a leftover register of OURS (check 5d above retires the marker one,
   // which is exactly what he asked the tool for on 2026-10-07: four test registers off the board).
+
+  // --- 9. THE KÜHLSCHRANK BUG (his report, 2026-11-30) ----------------------
+  //
+  // "i said i am out of red pepper — Nova fails to remove it from the list". The removal itself was fine; what was
+  // rotten underneath was the code-side pantry sweep: anything BOUGHT and not already in a register was written to
+  // `vorratsschrank` no matter what it was (`registers.find(r => r.key === "vorratsschrank")`). Fresh Mangold went
+  // next to the rice, the fridge never learned about it, and she herself later called it "der Kühlschrank-Bug, der
+  // schon die Paprika blockiert". Second defect, same sweep: the ITEM pattern allowed 40 characters with spaces, so
+  // a sentence like "stop okay was sind alle deine aufzeichnungen" parsed a removal for "stop okay was".
+  check(
+    "9a. a fragment of a sentence is not an item",
+    looksLikeItem("Mangold") &&
+      looksLikeItem("Kichererbsen (Dose)") &&
+      !looksLikeItem("was") &&
+      !looksLikeItem("stop okay was") &&
+      !looksLikeItem("ja davor viel von Togo") &&
+      pantryStatements("stop okay was sind alle deine aufzeichnungen").length === 0,
+    `looksLikeItem("stop okay was")=${looksLikeItem("stop okay was")}`
+  );
+
+  check(
+    "9b. a purchase is only filed when he named a place",
+    placeInText("ich hab Mangold gekauft") === null &&
+      placeInText("ich hab Mangold in den Kühlschrank gelegt") === "kuehlschrank" &&
+      placeInText("kommt in den Vorratsschrank") === "vorratsschrank" &&
+      placeInText("ab ins Tiefkühlfach") === "tiefkuehlfach",
+    `no place → ${placeInText("ich hab Mangold gekauft")}`
+  );
+
+  // No underscore: the item pattern (letters, digits, spaces, a few marks) does not allow it, so a fixture with one
+  // is not parsed as an item at all — which made this check fail for the wrong reason.
+  // The RULE that replaced "everything is dry goods": fresh food goes cold, frozen goes to the freezer, cleaning to
+  // the household shelf, and tins/packets/unknowns to the pantry.
+  check(
+    "9c. a purchase with no place named is filed by its FOOD CLASS, not blanket into the dry goods",
+    classifyPlace("Mangold") === "kuehlschrank" &&
+      classifyPlace("Tofu Natur") === "kuehlschrank" &&
+      classifyPlace("Reis") === "vorratsschrank" &&
+      classifyPlace("Tiefkühlpizza") === "tiefkuehlfach" &&
+      classifyPlace("Spülmittel") === "haushalt",
+    `${classifyPlace("Mangold")}, ${classifyPlace("Reis")}, ${classifyPlace("Tiefkühlpizza")}, ${classifyPlace("Spülmittel")}`
+  );
+
+  const item = `mangold${Date.now()}`;
+  const filed = await applyPantryStatements(`ich hab ${item} gekauft`);
+  const fridge = await getRegister("kuehlschrank");
+  const landed = !!fridge?.items.some((i) => itemMatches(i, item));
+  check(
+    "9d. …so ‘ich hab Mangold gekauft’ lands in the FRIDGE in one sentence (the property the eval guards)",
+    filed.applied[0]?.register === "kuehlschrank" && landed,
+    `register=${filed.applied[0]?.register ?? "-"} landed=${landed}`
+  );
+
+  // A place he NAMES wins over the class rule — asserted purely in 9b (placeInText), because routing the phrase
+  // through the sentence parser AND the item tidier in one step made this check fail for reasons that are not the
+  // rule (2026-11-30).
+
+  // His kitchen goes back exactly as it was found.
+  await updateRegister("kuehlschrank", { remove: [item] });
+  await updateRegister("vorratsschrank", { remove: [`${item}2`] });
+  const fridgeAfter = await getRegister("kuehlschrank");
+  const pantryAfter = await getRegister("vorratsschrank");
+  check(
+    "9f. cleanup: both test items are out again",
+    !fridgeAfter?.items.some((i) => itemMatches(i, item)) &&
+      !pantryAfter?.items.some((i) => itemMatches(i, `${item}2`)),
+    `fridge ${fridgeAfter?.items.length ?? 0}, pantry ${pantryAfter?.items.length ?? 0}`
+  );
 
   // --- 7. the leak this suite had -------------------------------------------
   //

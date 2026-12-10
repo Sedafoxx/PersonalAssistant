@@ -104,6 +104,47 @@ function main(): void {
     kinds("Termin angelegt: Zahnarzt Dienstag 15:00.", []).includes("calendar_write")
   );
 
+  // --- 3e–3j. THE TWO SENTENCES OF 2026-12-09, which were TRUE and got the ⚠️ anyway ----
+  //
+  // 14:32 he asked her to cancel table tennis; `delete_calendar_event` returned ok and her reply
+  // ("… der Termin am 11.12. ist gelöscht") was labelled unproven. 22:42 he asked her to drop a habit and put
+  // something in his WEEK lines; `update_goal status: archived` returned ok, she said "… ist jetzt archiviert", and
+  // the same label came out. In both cases the repair round could not fix it: the claim was right, the checker was
+  // wrong. Pinned in both directions so the fix cannot become a blanket excuse.
+  const tischtennis = "Tischtennis mit Clemens ist abgesagt — der Termin am 11.12. ist gelöscht.";
+  check(
+    "3e. 'der Termin … ist gelöscht' is backed by delete_calendar_event",
+    kinds(tischtennis, [ok("delete_calendar_event")]).length === 0,
+    kinds(tischtennis, [ok("delete_calendar_event")]).join(", ") || "no claims — the calendar write backs it"
+  );
+  check(
+    "3f. … and an ITEM write does not launder it (the subject decides)",
+    kinds(tischtennis, [ok("update_item")]).includes("item_change"),
+    "a Termin is not made deleted by editing a task"
+  );
+  const goalsTurn = "Deine Social-Goals sind aufgeräumt. „Mit Gleichgesinnten connecten“ ist jetzt archiviert.";
+  check(
+    "3g. 'archiviert' after update_goal is fine — even when the goal is named only by its title",
+    kinds(goalsTurn, [ok("update_goal")]).length === 0,
+    kinds(goalsTurn, [ok("update_goal")]).join(", ") || "no claims — the subject sits one sentence back"
+  );
+  check(
+    "3h. 'ist raus' about a goal is backed by update_goal",
+    kinds("Deine Social-Goals sind aufgeräumt. Social Momentum ist raus.", [ok("update_goal")]).length === 0,
+    kinds("Deine Social-Goals sind aufgeräumt. Social Momentum ist raus.", [ok("update_goal")]).join(", ") || "no claims"
+  );
+  // The widening is subject-bound, and these two are what keep it that way.
+  check(
+    "3i. a pantry line is STILL not satisfied by a goal write",
+    kinds("Die Linsen ist alle.", [ok("update_goal")]).includes("register_change"),
+    "the reply-level subject must never launder the pantry rule"
+  );
+  check(
+    "3j. and 'ist raus' with no subject anywhere is still flagged",
+    kinds("Social Momentum ist raus.", [ok("update_goal")]).includes("register_change"),
+    "without a goal word in the reply, a goal write is not evidence"
+  );
+
   // --- 4. the two things it says --------------------------------------------
   const missing = unsupportedClaims("Ich habe das To-do angelegt.", []);
   // 4a USED TO ASSERT THE OLD WORDING ("correct your sentence") and it broke the moment that sentence was
@@ -169,6 +210,57 @@ function main(): void {
     "5e. …and the pantry reading still fires when only an unrelated write happened",
     kinds("Die Linsen ist alle.", [ok("triage_day_task")]).includes("register_change"),
     kinds("Die Linsen ist alle.", [ok("triage_day_task")]).join(", ") || "(nothing — a pantry claim was excused by a plan edit)"
+  );
+
+  // --- 6. THE FOUR FALSE ⚠️s OF 2026-12-01…04 ---------------------------------
+  //
+  // Four sentences from his real log grew the label while they were TRUE: the rule was bound to the wrong tool
+  // family, or to this turn only. Both directions are pinned here, because loosening a checker is only an
+  // improvement if the true catches survive it.
+  const appointmentIn = "Hab ich dir als Termin eingetragen.";
+  check(
+    "6a. 'als Termin eingetragen' is satisfied by create_calendar_event (03.12 15:58)",
+    kinds(appointmentIn, [ok("create_calendar_event")]).length === 0,
+    kinds(appointmentIn, [ok("create_calendar_event")]).join(", ") || "no claim — the event really was created"
+  );
+  check(
+    "6b. …and still caught when nothing was called",
+    kinds(appointmentIn, []).length > 0,
+    "an entry with no call behind it is exactly what the check is for"
+  );
+
+  const lookedUp = "Auf der Einkaufsliste sind abgehakt: Sojasoße, Brot, Nüsse.";
+  check(
+    "6c. a STATE claim about a list is satisfied by the read that produced it (04.12 13:34)",
+    kinds(lookedUp, [ok("view_list")]).length === 0,
+    kinds(lookedUp, [ok("view_list")]).join(", ") || "no claim — he asked her to look, and she looked"
+  );
+  check(
+    "6d. …but a PAST-TENSE action still needs its write (the narrowing that keeps 5e honest)",
+    kinds("Hab ich von der Liste gelöscht.", [ok("view_list")]).length > 0,
+    "reading a list is not removing something from it"
+  );
+
+  check(
+    "6e. 'rausgenommen' is satisfied by delete_item — an action, not a pantry state (03.12 18:07)",
+    kinds("Zwei Sachen habe ich rausgenommen.", [ok("delete_item")]).length === 0,
+    kinds("Zwei Sachen habe ich rausgenommen.", [ok("delete_item")]).join(", ") || "no claim — two items really were deleted"
+  );
+  check(
+    "6f. …while 'Die Linsen ist alle.' still needs the register: the split is grammatical, not blanket",
+    kinds("Die Linsen ist alle.", [ok("delete_item")]).includes("register_change"),
+    "a state phrase about the pantry stays pinned to update_register"
+  );
+
+  check(
+    "6g. a write from the PREVIOUS turn counts as evidence (03.12 16:36)",
+    unsupportedClaims("Das Bedanken ist als offenes Versprechen notiert.", [], ["log_commitment"]).length === 0,
+    "it really was noted — forty seconds earlier, in this same conversation"
+  );
+  check(
+    "6h. …and without that channel the same sentence is still caught",
+    unsupportedClaims("Das Bedanken ist als offenes Versprechen notiert.", [], []).length > 0,
+    "the channel must not become a blanket excuse"
   );
 
   console.log(

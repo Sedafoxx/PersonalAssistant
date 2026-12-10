@@ -78,6 +78,32 @@ export async function listToolEvents(limit = 60): Promise<ToolEvent[]> {
   return (data ?? []) as ToolEvent[];
 }
 
+/**
+ * THE WRITES THIS CONVERSATION ALREADY MADE, RECENTLY (2026-12-03 16:36).
+ *
+ * The honesty check (claims.ts) only ever saw the calls of the turn being written. So when he repeated himself and
+ * she answered "das Bedanken ist als offenes Versprechen notiert" — true: `log_commitment` had run forty seconds
+ * earlier, in the previous turn, and she did not call it again because the row already existed — the reply was
+ * labelled "not backed by a tool call". A true sentence wearing a warning teaches him to ignore the warning.
+ *
+ * Ten minutes, same conversation, successful writes only: a claim about work done a moment ago in this very thread is
+ * not a lie, while "I deleted it" five minutes later still has to make its own call.
+ */
+export async function recentSuccessfulTools(conversationId: string, minutes = 10): Promise<string[]> {
+  const since = new Date(Date.now() - minutes * 60_000).toISOString();
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("tool_events")
+    .select("name")
+    .eq("conversation_id", conversationId)
+    .eq("ok", true)
+    .gte("created_at", since);
+  // Best-effort: a diagnostic must never break the turn it describes.
+  if (error) return [];
+  const NOT_A_WRITE = new Set(["llm_call", "verification", "retry", "(turn)"]);
+  return [...new Set(((data ?? []) as { name: string }[]).map((r) => r.name))].filter((n) => !NOT_A_WRITE.has(n));
+}
+
 export interface ToolEventSummary {
   total: number;
   failed: number;

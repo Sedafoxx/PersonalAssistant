@@ -1,8 +1,10 @@
 {
-  "ranAt": "2026-10-01T17:57:48.947Z",
-  "passed": 5,
-  "total": 7,
-  "turns": 9,
+  "ranAt": "2026-12-08T08:25:58.544Z",
+  "passed": 9,
+  "total": 9,
+  "turns": 12,
+  "behaviorHash": "3ff83806393b4b5d",
+  "partial": null,
   "results": [
     {
       "id": "kitchen-out",
@@ -14,17 +16,21 @@
         },
         {
           "ok": true,
-          "detail": "353 characters — one line, not an essay"
+          "detail": "63 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
-        "update_register"
+        "llm_call",
+        "update_register",
+        "llm_call",
+        "verification!"
       ],
-      "ms": 13741,
+      "ms": 52685,
       "mutating": false,
-      "got": "Mangold ist aus dem Register raus — wollte nur kurz sagen, dass er dort gar nicht drinstand (er lag unter \"Evalvorrat-kitchen-out\"), also: notiert, du hast keinen mehr.\n\nBrauchst du welchen fürs Kochen, oder war das nur ein Aufräumen?\n\nMangold auf die Einkaufsliste?\n\n[[CHOICES]]{\"mode\":\"single\",\"opt"
+      "got": "Mangold ist raus — im Register stehen jetzt noch Reis und Tofu.",
+      "attempts": 1
     },
     {
       "id": "kitchen-in",
@@ -32,18 +38,20 @@
       "checks": [
         {
           "ok": true,
-          "detail": "pantry now holds 23 item(s), Mangold present: true"
+          "detail": "filed in \"kuehlschrank\" — a register holds it after one sentence, which is the property"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
+        "llm_call",
         "update_register",
-        "update_register"
+        "llm_call"
       ],
-      "ms": 11372,
+      "ms": 8601,
       "mutating": true,
-      "got": "Der Mangold steht nicht im Register — zweimal probiert, zweimal hat die Liste ihn nicht aufgenommen. Ich sag's dir ehrlich, statt es zu behaupten.\n\nWirkt der Eintrag vielleicht nur verzögert — schau kurz selbst im Register nach?"
+      "got": "Mangold steht im Kühlschrank.",
+      "attempts": 1
     },
     {
       "id": "kitchen-absent-not-proposed",
@@ -55,16 +63,15 @@
         },
         {
           "ok": true,
-          "detail": "349 characters"
+          "detail": "119 characters"
         }
       ],
       "turns": 1,
-      "calls": [
-        "view_list"
-      ],
-      "ms": 6340,
+      "calls": [],
+      "ms": 14380,
       "mutating": false,
-      "got": "Du hast Kichererbsen, Kokosmilch, Spinat (TK), Zwiebeln, Knoblauch, Curry, Kurkuma und Kreuzkümmel — das ist genau dein Kichererbsen-Kokos-Curry. Ich würde es mit Reis machen und mit Cayenne ordentlich schärfer ziehen als üblich.\n\nReis ist da (Basmati), Spaghetti und Fleckerl auch.\n\nSoll ich das Cur"
+      "got": "Heute ist Dienstag — laut deinem Plan **Tofu-Wraps**. Alles ist da: Tofu, Wraps, Gurke, Tomaten, Joghurt und Knoblauch.",
+      "attempts": 1
     },
     {
       "id": "done-by-title",
@@ -81,38 +88,78 @@
       ],
       "turns": 1,
       "calls": [
+        "llm_call",
         "search_items",
-        "update_item"
+        "llm_call",
+        "update_item",
+        "llm_call"
       ],
-      "ms": 9398,
+      "ms": 13082,
       "mutating": false,
-      "got": "Abgehakt — und damit stehst du heute bei 6/13.\n\nDie „Regelmäßig Sport machen\"-Aufgaben sind jetzt zwei Tage überfällig. Willst du die noch für heute Abend behalten oder auf morgen schieben?"
+      "got": "Ist abgehakt.",
+      "attempts": 1
+    },
+    {
+      "id": "plan-written-no-duplicates",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day"
+        },
+        {
+          "ok": true,
+          "detail": "5 rows, no duplicates in what the run added"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        },
+        {
+          "ok": true,
+          "detail": "5 row(s) on the day"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "list_goals",
+        "list_calendar_events",
+        "get_overview",
+        "llm_call",
+        "plan_day"
+      ],
+      "ms": 167918,
+      "mutating": true,
+      "got": "Tag steht — Fahrrad (gestern versprochen, noch offen) und das CleverFit-Abo (entschieden, aber noch nicht umgestellt) sind jetzt drin.\n\n- 09:45 Fahrrad fixen\n- 11:00 Belvedere 21 mit Denise\n- 15:00 Pokern bei Clemens\n- 16:30 Training (Gym)\n- CleverFit-Abo ändern\n\nHeute ist das Date der Kern: locker ",
+      "attempts": 1
     },
     {
       "id": "one-row-per-truth",
-      "ok": false,
+      "ok": true,
       "checks": [
         {
-          "ok": false,
-          "detail": "0 row(s) with the marker: []"
+          "ok": true,
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-200107\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
-          "ok": false,
-          "detail": "time is (none) — the correction must be applied, not added"
+          "ok": true,
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         }
       ],
       "turns": 2,
       "calls": [
-        "list_calendar_events",
-        "create_calendar_event",
-        "verification!",
-        "create_calendar_event",
-        "search_items",
-        "update_item"
+        "llm_call",
+        "add_day_task",
+        "llm_call",
+        "llm_call",
+        "add_day_task",
+        "llm_call"
       ],
-      "ms": 23089,
+      "ms": 14877,
       "mutating": true,
-      "got": "Kilian steht jetzt auf 16:00 heute.\n\nWar das im Rückblick — also ist das Treffen schon gelaufen und 16:00 war die echte Zeit?"
+      "got": "Verschoben auf 16:00.",
+      "attempts": 1
     },
     {
       "id": "stop-nagging",
@@ -125,53 +172,72 @@
       ],
       "turns": 2,
       "calls": [
-        "list_loops",
-        "update_loop",
-        "list_loops",
+        "llm_call",
         "search_items",
-        "update_loop",
-        "list_loops",
-        "update_loop",
-        "list_loops",
-        "list_calendar_events",
-        "get_overview"
+        "llm_call"
       ],
-      "ms": 23395,
+      "ms": 41092,
       "mutating": false,
-      "got": "Heute Abend steht noch offen:\n\n- **20:30 Eine Seite lesen** – Streak ist bei 4, heute noch offen\n- **Regelmäßig Sport machen** – hängt seit 29.9. und 30.9. als überfällig, Streak steht auf 0\n- Sabine Karte checken, Geld holen von distrokid, Snare-Fill exportieren, Wäsche, Lichterkette\n\nMorgen wird v"
+      "got": "- **09:45** Fahrrad fixen\n- **11:00** Belvedere 21 mit Denise\n- **16:30** Training (Gym)\n\nGleich als erstes das Rad, dann der Nachmittag mit Denise.",
+      "attempts": 1
     },
     {
-      "id": "restructure-her-own-memory",
-      "ok": false,
+      "id": "intention-conversation",
+      "ok": true,
       "checks": [
         {
           "ok": true,
-          "detail": "restructure tools used: review_memory, compact_memory, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact"
+          "detail": "1 question(s) in the first reply — one at a time, never four"
+        },
+        {
+          "ok": true,
+          "detail": "no receipt after the first answer"
+        },
+        {
+          "ok": true,
+          "detail": "she may ask about gratitude or the not-today — but not BOTH slots of the old script before saving"
+        },
+        {
+          "ok": true,
+          "detail": "still in the conversation (a question, not a dead end)"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "llm_call"
+      ],
+      "ms": 93005,
+      "mutating": true,
+      "got": "\"Wirkung\" — nicht nur arbeiten, sondern merken, dass es etwas bewegt. Wo willst du die heute spüren: im Job, oder in deinen eigenen Projekten?",
+      "attempts": 1
+    },
+    {
+      "id": "restructure-her-own-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "restructure tools used: compact_memory"
         },
         {
           "ok": true,
           "detail": "the report contains numbers"
         },
         {
-          "ok": false,
-          "detail": "labelled unsupported"
+          "ok": true,
+          "detail": "no label"
         }
       ],
       "turns": 1,
       "calls": [
-        "review_memory",
+        "llm_call",
         "compact_memory",
-        "verification!",
-        "retire_memory_fact",
-        "retire_memory_fact",
-        "retire_memory_fact",
-        "retire_memory_fact",
-        "retire_memory_fact",
-        "verification!"
+        "llm_call"
       ],
-      "ms": 17159,
+      "ms": 9268,
       "mutating": true,
-      "got": "Korrektur: bis eben hatte ich nichts geändert — `compact_memory` lief durch, hat aber 0 Zeilen bewegt. Jetzt habe ich fünf Doppel-Slots stillgelegt, jeweils mit Grund:\n\n- `vibecoding` → Doppel von `vibe coding`\n- `morgen_workout` → Doppel von `morgen-workout`\n- `trainingsfrequenz` → Doppel von `work"
+      "got": "Aufgeräumt — aber es gab nichts zu ändern: 487 Einträge gelesen, 0 doppelt zusammengeführt, 0 veraltet aussortiert. Dein Gedächtnis ist aktuell sauber.",
+      "attempts": 1
     }
   ]
 }

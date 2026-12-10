@@ -9,12 +9,19 @@ import { runAssistant } from "@/lib/chat";
 // applied (a few seconds). A turn that takes 30+ seconds was therefore killed mid-flight, and what reached
 // him was a truncated stream or an error, not an answer.
 //
-// 60 seconds is what this plan allows and what the other slow routes here already declare (`/api/upload`,
-// `/api/transcribe`, `/api/suggestions/generate`, `/api/notifications/send*` all set exactly this), so the
-// chat is brought in line with the codebase rather than given a special number.
-export const maxDuration = 60;
+// 60 SECONDS WAS TOO SMALL, AND THE LEDGER SAYS SO (2026-11-30). Today's turns were measured call by call: a
+// SINGLE model call took 38.5s, 41.2s, 54s, 64.3s, 92s and 136.4s, with 2,590-25,908 reasoning tokens. Any turn
+// needing two such calls could not finish in 60 seconds — it was killed by construction, and the queue re-ran the
+// whole thing: the "20 minutes for one message" turn in his log is exactly that (route died at 45.7s after asking
+// for a tool, job finished it at 1058s). The ceiling is now 300, the same number `/api/jobs/run` has shipped with
+// for weeks (that route exists to finish turns that did not fit, so the plan demonstrably allows it).
+//
+// The turn job's `notBefore` below is coupled to this number — see there. Raising one without the other brings back
+// the double answer of 2026-10-20.
+export const maxDuration = 300;
 import { buildAssistantContext, extractMemories } from "@/lib/coach";
-import { logChatMessages, getThread, getConversationWindow } from "@/lib/chat-log";
+import { logChatMessages, getThread, getConversationWindow, newestMessageAt } from "@/lib/chat-log";
+import { contentForModel, parseMedia } from "@/lib/media";
 import { createConversation, getConversation as getConversationMeta, setActiveConversation, setTitleIfEmpty, touchConversation } from "@/lib/conversations";
 
 // Chat contract: POST { message: string, conversation_id?: string, client_id?: string }.
@@ -27,7 +34,13 @@ import { createConversation, getConversation as getConversationMeta, setActiveCo
 //
 // `mode` is gone: there is one persona and one conversation.
 export async function POST(req: NextRequest) {
-  const { message, conversation_id, client_id } = await req.json();
+  const { message, conversation_id, client_id, media: mediaInput } = await req.json();
+
+  // A PICTURE IS A PICTURE (2026-11-23, his ask: "i want this to happen in the background while the user sees
+  // the image as an image in the chat"). The client has already stored the bytes through POST /api/media; all
+  // that arrives here is a REFERENCE to them plus the vision model's reading. `parseMedia` refuses anything
+  // that is not one of our own paths.
+  const media = parseMedia(mediaInput);
 
   // Resolve the conversation BEFORE the stream is created, so its id can go out in a
   // response header. The client needs that id to keep talking to the same thread, and a
@@ -67,14 +80,19 @@ export async function POST(req: NextRequest) {
   // answer does not arrive (see /api/jobs/enqueue).
   const turnStartedAt = Date.now();
   const userText = String(message ?? "").trim();
-  const userRowIds = userText
-    ? await logChatMessages([{ role: "user" as const, content: userText }], {
+  // The row carries HIS WORDS and the picture. The reading lives in `media.description` — it is not pasted into
+  // the message any more, because that is exactly what made his bubble show a transcript instead of a photo.
+  // The MODEL still receives it: see contentForModel below and in the history loop.
+  const userRowIds = userText || media
+    ? await logChatMessages([{ role: "user" as const, content: userText, media }], {
         conversationId,
         clientId: client_id ? String(client_id) : null,
         startedAt: turnStartedAt,
       })
     : [];
   const userRowId = userRowIds[0] ?? null;
+  // What the model is asked. A photo-only turn has no words, so it gets the sentence the composer used to add.
+  const turnForModel = media ? contentForModel(userText, media) : userText;
 
   // THE TURN IS REGISTERED BEFORE IT RUNS (2026-10-18).
   //
@@ -97,10 +115,14 @@ export async function POST(req: NextRequest) {
         payload: { userMessageId: userRowId, clientId: client_id ? String(client_id) : null },
         requestedBy: "chat",
         dedupe: false,
-        // 90 seconds: this request has 60 to answer the turn in-line, and the queue's job must not exist as a
-        // second answer to the same question if the stream is still alive (2026-10-20 — he got two replies 11
-        // seconds apart, one of them contradicting the other).
-        notBefore: new Date(Date.now() + 90_000),
+        // THE JOB MUST NOT EXIST AS A SECOND ANSWER WHILE THE STREAM IS ALIVE (2026-10-20 — he got two replies 11
+        // seconds apart, one of them contradicting the other). That is why this is DERIVED from the ceiling rather
+        // than being a round number: the route may work for `maxDuration` seconds, so the queue may not claim this
+        // turn before that plus a margin for the stream to close and write its row. With 60 + 90 it was 90s; now
+        // that the ceiling is 300 it is 360, or the guard would fire in the middle of a healthy turn and run it
+        // twice. A turn that genuinely dies therefore waits six minutes for its fallback — the trade for no longer
+        // dying at all on the calls that take 40-136 seconds.
+        notBefore: new Date(Date.now() + (maxDuration + 60) * 1_000),
       });
       turnJobQueued = !!job;
     } catch (err) {
@@ -119,37 +141,37 @@ export async function POST(req: NextRequest) {
         // count that means a week when he writes little. The merge with `${id}:coach` that used to
         // happen here is gone: that history is part of the conversation now (migration 0031 folded it
         // in), so there is nothing to merge at read time.
-        let history: { role: string; content: string; created_at: string }[] = [];
-        try {
-          // `before` = the instant he pressed send, so the row written above is not fed back as history.
-          history = await getConversationWindow(conversationId, {
+        // `media` rides along so the readings of older pictures can be put back in front of his words — see
+        // contentForModel. Typed loosely on purpose: contentForModel validates what it is given.
+        // THE HISTORY AND THE GROUNDING ARE INDEPENDENT — SO THEY RUN AT THE SAME TIME (2026-11-30).
+        //
+        // Measured on his messages: the first model call did not start until 7-16s after he pressed send, and the
+        // grounding alone (`buildAssistantContext`: registers, goals, streaks, today, due, week, journal, threads)
+        // costs 1.8s warm and 6.3s cold. It was awaited AFTER the history query, one round trip after another, for no
+        // reason — neither reads what the other writes. Every second here is silence with a spinner on screen, and
+        // it is the cheapest second to remove: no model, no new behaviour, the same prompt as before.
+        //
+        // `before` = the instant he pressed send, so the row written above is not fed back as history. Both are
+        // best-effort: an unreadable history or a missing coach table must never cost the user their answer.
+        const [history, userContext] = await Promise.all([
+          getConversationWindow(conversationId, {
             days: 2,
             maxTurns: 40,
             before: new Date(turnStartedAt).toISOString(),
-          });
-        } catch {
-          history = []; // an unreadable history must not cost the user their answer
-        }
+          }).catch(() => [] as { role: string; content: string; created_at: string; media?: unknown }[]),
+          // The user's own message is the retrieval intent for memory (M1): the facts that reach the prompt are the
+          // ones relevant to what they just asked, instead of every fact Nova happens to hold.
+          buildAssistantContext({ intent: userText }).catch(() => undefined),
+        ]);
         const context: { role: "user" | "assistant"; content: string }[] = [
+          // A photo sent yesterday is still a photo he refers to: the stored reading is put back in front of
+          // his words, so the history the model reads is the SAME as before this change.
           ...history.map((m) => ({
             role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
-            content: m.content,
+            content: contentForModel(m.content, m.media),
           })),
-          { role: "user", content: userText || " " },
+          { role: "user", content: turnForModel || " " },
         ];
-
-        // Always feed the live coach context digest (goals, mood, open actions,
-        // people, per-goal notes) into the prompt, best-effort.
-        //
-        // The user's own message is the retrieval intent for memory (M1): the
-        // facts that reach the prompt are the ones relevant to what they just
-        // asked, instead of every fact Nova happens to hold.
-        let userContext: string | undefined;
-        try {
-          userContext = await buildAssistantContext({ intent: userText });
-        } catch {
-          userContext = undefined; // coach tables may not exist yet
-        }
 
         // SAY THAT SHE IS WORKING, BEFORE THE WORK (2026-10-14).
         //
@@ -164,13 +186,47 @@ export async function POST(req: NextRequest) {
         // agent loop; this is the first honest version, not the whole of it.
         controller.enqueue(encoder.encode(`\u200b[[WORK]] Nova arbeitet…\n`));
 
+        // PER-STEP PROGRESS, NOT ONE STATIC LINE (2026-11-30). The line above says "Nova arbeitet…" and then nothing
+        // changes for as long as the turn runs — up to a minute and a half on the calls measured today. The loop
+        // knows what it is doing at every step, so it now says it: thinking, running which tools, checking its own
+        // answer. Still a STATUS (the same marker, stripped by the client, never stored): progress, never words in
+        // her mouth.
+        let sent = "";
         const text = await runAssistant(context, {
           userContext,
           // Every tool call this turn makes is recorded against this conversation, so a claim like
           // "steht drauf" can be checked against what was actually called (migration 0038).
           conversationId,
+          onProgress: (label) => {
+            // `null` = the answer is arriving; the panel should stop showing a status line.
+            if (label === null) return;
+            try {
+              controller.enqueue(encoder.encode(`\u200b[[WORK]] ${label}\n`));
+            } catch {
+              // the client went away; the turn still finishes and is still delivered by the queue
+            }
+          },
+          // THE ANSWER AS IT IS WRITTEN (2026-11-30). Each delta goes straight out, so the bubble fills while the
+          // model is still generating instead of appearing 40 seconds later in one block. `sent` is what he has
+          // already seen; the block below appends only what streaming did NOT deliver.
+          onText: (delta) => {
+            try {
+              sent += delta;
+              controller.enqueue(encoder.encode(delta));
+            } catch {
+              // the client went away mid-answer; the finished text is still stored below
+            }
+          },
         });
-        controller.enqueue(encoder.encode(text));
+        // WHAT IS LEFT OVER. The honesty label, a reserved choice marker, or the whole answer when the provider sent
+        // nothing streamed (then `sent` is empty and everything is new). On a REPAIR round the visible text and the
+        // returned text disagree by design — he already saw both half-answers, so nothing is repeated.
+        if (!sent) {
+          controller.enqueue(encoder.encode(text));
+        } else if (text.startsWith(sent)) {
+          const rest = text.slice(sent.length);
+          if (rest) controller.enqueue(encoder.encode(rest));
+        }
 
         // Only the ANSWER is written here now: his message already exists (see the top of this function).
         // Strip the choice-button marker from storage.
@@ -247,6 +303,16 @@ export async function GET(req: NextRequest) {
     const params = new URL(req.url).searchParams;
     const conversationId = params.get("conversation_id");
     if (conversationId) {
+      // `?head=1` — "has anything landed since I last looked?" (2026-12-09). His report: "manchmal ist eine Nachricht
+      // von Nova schon ready, aber ich muss den browser refreshen". The panel polls this while an answer is owed (the
+      // answer can be written by the queue or by another device, so its own stream cannot be trusted to announce it).
+      // One row, one column: cheap enough to ask every few seconds, and it re-reads the thread only when it moved.
+      if (params.get("head") === "1") {
+        return NextResponse.json({
+          at: await newestMessageAt(conversationId),
+          conversation_id: conversationId,
+        });
+      }
       const messages = await getConversationWindow(conversationId, { days: 2, maxTurns: 200 }).catch(
         () => []
       );

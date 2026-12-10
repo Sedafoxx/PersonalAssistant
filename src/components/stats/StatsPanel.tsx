@@ -1,18 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { STAT_KEYS, type StatKey } from "@/lib/stats";
+import { useCallback, useEffect, useState } from "react";
 import type { LifeKpis } from "@/lib/kpi-rules";
-// Type-only, so the server module (and the Supabase client inside it) never reaches the browser bundle.
-import type { UsageSummary } from "@/lib/usage";
 import { MemoryPanel } from "@/components/memory/MemoryPanel";
 import { ToolLogPanel } from "@/components/tools/ToolLogPanel";
-import { LifeVerdict } from "@/components/stats/LifeVerdict";
+import { LifeVerdict, type WeekWordsView } from "@/components/stats/LifeVerdict";
 
-// The Stats tab: milestones CRUD per active goal plus a hand-rolled metrics
-// dashboard (SVG / CSS only — no chart dependency). One call to
-// /api/stats/overview on mount, with explicit loading + error states so the
-// panel never renders against undefined data.
+// THE STATS WINDOW, REWORKED (2026-12-06).
+//
+// His words: "the On Track and Quiet rectangles are out of bound. and also there are so many random stats. i think
+// a rework is long overdue. look at the current state of this app and rework a more suitable stat window."
+//
+// THE STATE OF THE APP, measured before anything was removed (scripts/_probe-stats-live.ts):
+//   · `journal_entries` — the source of the five "Life stats" categories — last written 2026-09-06, three months
+//     ago. Those bars were a fossil: five coloured rectangles that could never move again.
+//   · the "Phone" card read `app_usage`, written by the Android app, which is discontinued; the query does not even
+//     resolve in this project, so the card said "nothing recorded today" forever.
+//   · "Today at a glance", "Today's wins" and "Moved forward today" were three cards about the same day.
+//   · meanwhile the ONE store that knows what he did — `goal_evidence.note`, which holds "Beinpresse 3×12 @ 90 kg"
+//     — was not on the tab at all, and the eight live streaks were only visible one tap deep inside a goal editor.
+//
+// So this page answers three questions, in this order, and nothing else:
+//   1. AM I CONSISTENT?  → the verdict (this week against his own 28-day rate) and every streak with its week.
+//   2. WHAT DID I DO?    → the 14-day planned-vs-done shape, and the ledger's own notes, day by day.
+//   3. HOW WAS I?        → the mood line, with the reflection streak that feeds it.
+// Everything that is bookkeeping (memory, tool log) and everything that is editing (goals, milestones) sits behind
+// a closed door at the bottom — it is the record, not the readout.
 
 interface Milestone {
   id: string;
@@ -33,12 +46,21 @@ interface HabitSummaryView {
   total: number;
   lastDay: string | null;
   bySource?: Record<string, number>;
-  /** Whether the streak counts days or weeks (his "mindestens einmal die Woche"). */
-  period?: "day" | "week";
+  /** Whether the streak counts days or weeks ("mindestens einmal die Woche"). */
+  period?: "day" | "week" | "month";
   /** The amount a period must reach to count (1 = "a page"). null/undefined = any amount. */
   target?: number | null;
+  /** Days in the CURRENT period (2026-12-05): "diese Woche 2/3". */
+  periodDone?: number;
+  /** Weekdays this habit rests on (0=Sun…6=Sat), 2026-12-06. */
+  restDays?: number[];
+  /** Days of the current Mon–Sun week with evidence, and how many days that week HAS (rest days excluded). */
+  weekDone?: number;
+  weekActiveDays?: number;
+  restToday?: boolean;
   /** What was recorded on the most recent counting day — "one page" vs "twenty". */
   lastAmount?: number;
+  recentNotes?: { day: string; note: string }[];
 }
 
 interface GoalWithMilestones {
@@ -56,80 +78,60 @@ interface GoalWithMilestones {
   milestones: Milestone[];
 }
 
+/** One day of the ledger that carries a note — "what I actually did" (lib/stats-notes.ts). */
+interface LedgerNoteView {
+  day: string;
+  goal: string;
+  note: string;
+}
+
 interface Overview {
-  life: {
-    totalXp: number;
-    level: number;
-    xpIntoLevel: number;
-    xpForNextLevel: number;
-    streak: number;
-    statTotals: Record<StatKey, number>;
-    entryCount: number;
-    tasksXp: number;
-    tasksCompleted: number;
-  };
   reflectionStreak: number;
   goals: GoalWithMilestones[];
   /** Habit streaks by goal id — absent means no habit goals exist yet. */
   habits?: Record<string, HabitSummaryView>;
-  /**
-   * Today's phone usage, measured by the app on the device (lib/usage.ts). Null means the tab could not
-   * read it, which the panel shows as such rather than as a day without phone use.
-   */
-  usage?: UsageSummary | null;
+  ledgerNotes: LedgerNoteView[];
+  /** This week's reflections, quoted — "it is more of a feeling and how i report" (2026-12-06). */
+  weekWords: WeekWordsView[];
   taskTrend: { day: string; planned: number; done: number }[];
   mood: { day: string; mood: number | null }[];
   today: { planned: number; done: number };
-  movementToday: DayMovement;
-  /**
-   * The life board (lib/kpis.ts): consistency per life dimension, the one goal that went quiet, and
-   * planned-vs-done split by origin. Optional because the API sources it best-effort.
-   */
+  /** The life board (lib/kpis.ts): consistency per dimension and the one goal that went quiet. */
   kpis?: LifeKpis | null;
-  /** The coin balance, so XP can sit beside the scoreboard that actually buys something. */
-  coins?: number | null;
-  // Today's wins — the summary the Coach tab used to render. Optional in the
-  // type on purpose: the card renders from whatever the API managed to gather.
-  wins?: {
-    habits_done: number;
-    habits_total: number;
-    reflection_completed: boolean;
-    todos_completed: number;
-    journaled: boolean;
-    mood: number | null;
-    lines: string[];
-  };
 }
-
-interface GoalMovement {
-  goal_id: string;
-  goal_title: string;
-  tasks_done: number;
-  tasks_open: number;
-  milestones_done: number;
-}
-
-interface DayMovement {
-  day: string;
-  goals: GoalMovement[];
-  goalsMoved: number;
-  tasksDone: number;
-  milestonesDone: number;
-}
-
-const STAT_META: Record<StatKey, { label: string; color: string }> = {
-  health: { label: "Health", color: "bg-rose-500" },
-  focus: { label: "Focus", color: "bg-dg-green" },
-  social: { label: "Social", color: "bg-amber-500" },
-  creativity: { label: "Creativity", color: "bg-fuchsia-500" },
-  discipline: { label: "Discipline", color: "bg-emerald-500" },
-};
 
 const MOOD_EMOJI = ["", "😞", "🙁", "😐", "🙂", "😄"];
 
 function shortDay(day: string): string {
   const d = new Date(`${day}T00:00:00`);
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return d.toLocaleDateString("de-AT", { day: "numeric", month: "short" });
+}
+
+/** "3 Wochen" / "9 Tage" — a streak counts PERIODS, so the unit has to say which one. */
+function streakWords(streak: number, period: HabitSummaryView["period"]): string {
+  if (period === "week") return `${streak} ${streak === 1 ? "Woche" : "Wochen"}`;
+  if (period === "month") return `${streak} ${streak === 1 ? "Monat" : "Monate"}`;
+  return `${streak} ${streak === 1 ? "Tag" : "Tage"}`;
+}
+
+function Section({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="dg-panel p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mb-3">
+        <p className="text-[11px] uppercase tracking-wide text-dg-bevel">{title}</p>
+        {hint && <p className="text-[10px] text-dg-bevel-dark">{hint}</p>}
+      </div>
+      {children}
+    </section>
+  );
 }
 
 export function StatsPanel() {
@@ -186,181 +188,95 @@ export function StatsPanel() {
 
   if (!data) return null;
 
-  const { life } = data;
-  const xpPct =
-    life.xpForNextLevel > 0
-      ? Math.round((life.xpIntoLevel / life.xpForNextLevel) * 100)
-      : 0;
-  const maxStat = Math.max(1, ...STAT_KEYS.map((k) => life.statTotals[k] ?? 0));
   const maxTrend = Math.max(1, ...data.taskTrend.map((t) => Math.max(t.planned, t.done)));
+  const planned14 = data.taskTrend.reduce((s, t) => s + t.planned, 0);
+  const done14 = data.taskTrend.reduce((s, t) => s + t.done, 0);
 
-  // NOT imported from lib/usage on purpose: that module pulls in the Supabase service client, and this is a
-  // client component. Six lines duplicated here is cheaper than a database client in the browser bundle.
-  const phoneDuration = (seconds: number): string => {
-    const s = Math.max(0, Math.round(seconds));
-    if (s < 60) return `${s}s`;
-    const mins = Math.round(s / 60);
-    if (mins < 60) return `${mins} min`;
-    const h = Math.floor(mins / 60);
-    return mins % 60 ? `${h}h ${mins % 60}min` : `${h}h`;
-  };
-  const phoneClock = (iso: string | null): string =>
-    iso ? new Date(iso).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) : "?";
-  const usage = data?.usage ?? null;
-  const phonePeak = usage ? Math.max(1, ...usage.byHour) : 1;
+  const habitRows = data.goals
+    .filter((g) => g.kind === "habit" || g.kind === "both")
+    .map((goal) => ({ goal, summary: data.habits?.[goal.id] ?? null }))
+    .sort((a, b) => (b.summary?.streak ?? 0) - (a.summary?.streak ?? 0));
+
+  const moodLogged = data.mood.filter((m) => m.mood != null);
+  const moodAvg =
+    moodLogged.length > 0
+      ? moodLogged.reduce((s, m) => s + (m.mood ?? 0), 0) / moodLogged.length
+      : null;
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
       <div className="px-4 py-4 pb-16 max-w-xl mx-auto space-y-4">
-        {/* THE VERDICT FIRST. Everything below this is detail — and the detail was already here, which is
-            why the tab felt like a drawer: numbers without an opinion. */}
-        <LifeVerdict kpis={data.kpis} />
+        {/* 1a — THE WEEK, IN HIS WORDS. Not a department score: the sentences he typed in the evening, the odd
+            promise he made, and the ONE goal the ledger says went quiet. */}
+        <LifeVerdict kpis={data.kpis} weekWords={data.weekWords} />
 
-        {/* Level + XP — DEMOTED, not deleted. The coin economy is the scoreboard that buys something, so XP
-            sits on one line beside the balance instead of owning a panel at the top of a tab about his life.
-            Still the long-horizon number; no longer the headline. */}
-        <section className="dg-panel px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="text-sm font-bold text-dg-cyan">Lv {life.level}</span>
-            <span className="text-[11px] text-dg-bevel tabular-nums truncate">
-              {life.totalXp} XP · {life.xpIntoLevel}/{life.xpForNextLevel} bis Lv {life.level + 1}
-            </span>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {typeof data.coins === "number" && (
-              <span className="text-sm text-amber-300 tabular-nums" title="Münzen (Rewards)">
-                ◈ {data.coins}
-              </span>
-            )}
-            <div className="w-16 h-1.5 bg-dg-panel-hi overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all"
-                style={{ width: `${xpPct}%` }}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* The streak that is still real. "Journal streak" used to sit beside it: a counter over
-            journal_entries, and nothing has written to that table since the evening reflection
-            replaced the journal — so it was a number frozen at its last value, on a screen whose
-            own label ("no journal") contradicted it. Removed rather than repaired: there is no
-            journal left to keep a streak for. */}
-        {/* A STREAK OF ZERO IS NOT A STAT (2026-10-03). His note asked for exactly this: "der tote
-            Journal-Streak bei 0 soll weg". The dead journal_entries counter is already gone (see the note
-            above); what remained was this tile showing a bare 0 on a screen whose whole job is to show what
-            is moving. Nothing moving, no tile. It reappears the moment there is a real streak. */}
-        {data.reflectionStreak > 0 && (
-          <section className="grid grid-cols-1 gap-3">
-            <div className="dg-panel p-4 text-center">
-              <p className="text-2xl">🌙</p>
-              <p className="text-2xl font-bold text-dg-cyan tabular-nums">
-                {data.reflectionStreak}
-              </p>
-              <p className="text-[11px] text-dg-bevel mt-0.5">Reflection streak</p>
-            </div>
-          </section>
-        )}
-
-        {/* Today at a glance */}
-        <section className="dg-panel p-4">
-          <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-2">
-            Today — planned vs done
-          </p>
-          <p className="text-sm text-dg-muted">
-            <span className="font-semibold text-dg-cyan tabular-nums">
-              {data.today.done}
-            </span>{" "}
-            of{" "}
-            <span className="font-semibold text-white tabular-nums">
-              {data.today.planned}
-            </span>{" "}
-            tasks complete.
-          </p>
-        </section>
-
-        {/* Today's wins. This was the Coach tab's "wins card": the numbers were
-            still being computed for a screen that no longer existed, which is the
-            worst of both worlds — a summary nobody could see. It belongs here,
-            next to the rest of the record. */}
-        <section className="dg-panel p-4">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
-              {"Today's wins"}
-            </p>
-            {data.wins && (
-              <p className="text-[10px] text-dg-bevel-dark tabular-nums">
-                {data.wins.habits_done}/{data.wins.habits_total} habits
-                {data.wins.journaled ? " · journaled" : ""}
-                {data.wins.reflection_completed ? " · reflected" : ""}
-              </p>
-            )}
-          </div>
-          {!data.wins || data.wins.lines.length === 0 ? (
-            <p className="text-xs text-dg-bevel-dark">
-              Nothing logged yet today — the first small thing counts.
+        {/* 1b — THE STREAKS, all of them, on one screen. They used to be buried one tap deep in the goal editor,
+            which is why the tab could feel like a drawer: the numbers that ARE the habit system were invisible. */}
+        <Section
+          title="Streaks"
+          hint={`${habitRows.length} Ziele · ${data.reflectionStreak} Tage Reflexion`}
+        >
+          {habitRows.length === 0 ? (
+            <p className="text-sm text-dg-bevel">
+              Noch kein Ziel mit Streak. Sag Nova &bdquo;ich will 3× pro Woche ins Gym&ldquo; — sie legt es an.
             </p>
           ) : (
-            <ul className="space-y-1">
-              {data.wins.lines.map((line, i) => (
-                <li key={i} className="text-xs text-dg-muted leading-relaxed">
-                  {line}
-                </li>
-              ))}
+            <ul className="space-y-3">
+              {habitRows.map(({ goal, summary }) => {
+                const s = summary;
+                const periodDone = s?.periodDone ?? 0;
+                const target = s?.target ?? null;
+                // THE DENOMINATOR DEPENDS ON THE HABIT (2026-12-06). A weekly target says "3/3"; a DAILY habit with
+                // rest days says "3/5" — five ACTIVE weekdays, because the weekend is off. Before this, "3 von 5" was
+                // a weekly target that only counted once the week was over, which is the mechanic he reported missing.
+                const week =
+                  s && target
+                    ? `diese Woche ${Math.min(periodDone, target)}/${target}`
+                    : s && s.restDays?.length
+                      ? `diese Woche ${s.weekDone ?? 0}/${s.weekActiveDays ?? 7}`
+                      : s
+                        ? `${s.last7}/7 Tage`
+                        : "noch keine Daten";
+                const restNote = s?.restDays?.length
+                  ? s.restToday
+                    ? "heute frei"
+                    : `${s.restDays.map((d) => ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][d]).join("+")} frei`
+                  : null;
+                const pct = s ? Math.min(100, Math.round((s.last30 / 30) * 100)) : 0;
+                return (
+                  <li key={goal.id} className="min-w-0">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="min-w-0 flex-1 truncate text-sm text-white">{goal.title}</span>
+                      {s && (
+                        <span className="shrink-0 text-xs tabular-nums text-amber-200">
+                          🔥 {streakWords(s.streak, s.period)}
+                        </span>
+                      )}
+                      <span className="shrink-0 text-[11px] tabular-nums text-dg-bevel">{week}</span>
+                      {restNote && <span className="shrink-0 text-[10px] text-dg-bevel-dark">{restNote}</span>}
+                    </div>
+                    <div className="mt-1 h-1.5 bg-dg-well overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500/80 transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    {s?.recentNotes?.[0] && (
+                      <p className="mt-1 text-[10px] text-dg-bevel-dark truncate">
+                        zuletzt {shortDay(s.recentNotes[0].day)}: {s.recentNotes[0].note}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
-        </section>
+        </Section>
 
-        {/* Moved forward today — across life dimensions */}
-        <MovementToday movement={data.movementToday} />
-        {/* Milestones — COLLAPSED, and deliberately not moved: there is no Goals tab to move it to
-            (TABS is chat, today, feed, lists, rewards, stats — checked, not assumed), and inventing one is
-            his decision, not mine. So the editing surface stays but stops being the third thing he sees on
-            a screen that is supposed to tell him how his life is going. */}
-        <details>
-          <summary className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2 cursor-pointer">
-            Goals and milestones — bearbeiten
-          </summary>
-          {data.goals.length === 0 ? (
-            <div className="dg-panel px-4 py-8 text-center">
-              <p className="text-sm text-dg-bevel">No active goals yet.</p>
-              <p className="text-xs text-dg-bevel-dark mt-1">
-                Add milestones once a goal exists to break it into steps.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {data.goals.map((goal) => (
-                <GoalCard
-                  key={goal.id}
-                  goal={goal}
-                  habit={data.habits?.[goal.id] ?? null}
-                  onChanged={fetchOverview}
-                />
-              ))}
-            </div>
-          )}
-        </details>
-
-        {/* Planned vs done — 14 days */}
-        <section className="dg-panel p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
-              Planned vs done — 14 days
-            </p>
-            <div className="flex items-center gap-2 text-[10px] text-dg-bevel">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 bg-dg-green" />
-                planned
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 bg-emerald-500" />
-                done
-              </span>
-            </div>
-          </div>
+        {/* 2a — THE SHAPE OF THE FORTNIGHT: what was planned, what got finished. One chart, one line of numbers. */}
+        <Section title="Erledigt" hint="14 Tage">
           {data.taskTrend.length === 0 ? (
-            <p className="text-xs text-dg-bevel-dark">No task activity in this window.</p>
+            <p className="text-xs text-dg-bevel-dark">Keine Aufgaben in diesem Fenster.</p>
           ) : (
             <>
               <div className="flex items-end gap-1 h-24">
@@ -368,7 +284,7 @@ export function StatsPanel() {
                   <div
                     key={t.day}
                     className="flex-1 flex items-end justify-center gap-0.5 h-full"
-                    title={`${t.day} · planned ${t.planned}, done ${t.done}`}
+                    title={`${t.day} · geplant ${t.planned}, erledigt ${t.done}`}
                   >
                     <div
                       className="w-1/2 bg-dg-green/70"
@@ -386,124 +302,58 @@ export function StatsPanel() {
                 <span>{shortDay(data.taskTrend[data.taskTrend.length - 1].day)}</span>
               </div>
               <p className="mt-2 text-xs text-dg-bevel tabular-nums">
-                {data.taskTrend.reduce((s, t) => s + t.planned, 0)} planned ·{" "}
-                {data.taskTrend.reduce((s, t) => s + t.done, 0)} done over 14 days.
+                {done14} von {planned14} erledigt in 14 Tagen · heute {data.today.done}/{data.today.planned}
+              </p>
+              <p className="mt-1 flex items-center gap-3 text-[10px] text-dg-bevel-dark">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 bg-dg-green/70" /> geplant
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 bg-emerald-500/80" /> erledigt
+                </span>
               </p>
             </>
           )}
-        </section>
+        </Section>
 
-        {/* The phone — what it actually did, measured by the app ON the device.
-+            Two deliberate choices in this block: the window is stated, because a total without its coverage
-+            is how "25 min" read like a whole day when it was one hour; and the hours are shown, because
-+            "when" is the question he actually asked ("which apps i use when"). */}
-        <section className="dg-panel p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">Phone</p>
-            {!!usage && usage.sessions > 0 && (
-              <span className="text-[11px] text-dg-muted tabular-nums">
-                {phoneDuration(usage.totalSeconds)}
-              </span>
-            )}
-          </div>
-
-          {!usage || usage.sessions === 0 ? (
+        {/* 2b — WHAT ACTUALLY HAPPENED, in her own notes: "Beinpresse 3×12 @ 90 kg". This is the card the tab was
+            missing; it is also the answer to the question he actually asks ("was hab ich am Chest-Tag gemacht"). */}
+        <Section title="Notiert" hint="aus dem Ledger, pro Tag eine Zeile">
+          {data.ledgerNotes.length === 0 ? (
             <p className="text-xs text-dg-bevel leading-relaxed">
-              Nothing recorded for today yet. The app uploads every ~30 minutes — “nothing recorded” is not
-              the same as “no phone use”.
+              Noch keine Details — sie entstehen im Chat („hab heute Beine gemacht: 12×40, 12×50, 12×70&ldquo;),
+              nicht in einem Formular.
             </p>
           ) : (
-            <>
-              <p className="text-xs text-dg-muted mb-3">
-                {usage.sessions} session(s), {phoneClock(usage.firstAt)}–{phoneClock(usage.lastAt)}. Measured
-                foreground time, not attention: a video playing while you cook counts here too.
-              </p>
-
-              <ul className="space-y-1.5">
-                {usage.apps.slice(0, 6).map((a) => (
-                  <li key={a.package} className="flex items-center gap-2">
-                    <span className="w-24 shrink-0 truncate text-xs text-dg-muted">{a.label}</span>
-                    <span className="h-2 flex-1 bg-dg-panel-hi overflow-hidden">
-                      <span
-                        className="block h-full bg-gradient-to-r from-indigo-500 to-fuchsia-500"
-                        style={{
-                          width: `${Math.max(
-                            2,
-                            Math.round((a.seconds / Math.max(1, usage.apps[0].seconds)) * 100)
-                          )}%`,
-                        }}
-                      />
-                    </span>
-                    <span className="w-14 shrink-0 text-right text-[10px] text-dg-bevel tabular-nums">
-                      {phoneDuration(a.seconds)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              {/* The 24 hours, so a day's shape is visible and not just its size. */}
-              <div className="mt-4 flex items-end gap-[2px] h-12">
-                {usage.byHour.map((seconds, hour) => (
-                  <span
-                    key={hour}
-                    title={`${String(hour).padStart(2, "0")}:00 — ${phoneDuration(seconds)}`}
-                    className="flex-1 h-full bg-dg-well flex items-end"
-                  >
-                    <span
-                      className="block w-full bg-dg-cyan"
-                      style={{ height: `${Math.round((seconds / phonePeak) * 100)}%` }}
-                    />
+            <ul className="space-y-2.5">
+              {data.ledgerNotes.map((n) => (
+                <li key={`${n.day}|${n.goal}`} className="flex gap-2.5">
+                  <span className="shrink-0 w-11 pt-0.5 text-[10px] tabular-nums text-dg-bevel-dark">
+                    {shortDay(n.day)}
                   </span>
-                ))}
-              </div>
-              <div className="mt-1 flex justify-between text-[9px] text-dg-bevel-dark tabular-nums">
-                <span>00</span>
-                <span>06</span>
-                <span>12</span>
-                <span>18</span>
-                <span>23</span>
-              </div>
-            </>
-          )}
-        </section>
-
-        {/* Life stats */}
-        <section className="dg-panel p-4">
-          <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-3">
-            Life stats
-          </p>
-          <div className="space-y-2">
-            {STAT_KEYS.map((k) => {
-              const v = life.statTotals[k] ?? 0;
-              const w = Math.round((v / maxStat) * 100);
-              return (
-                <div key={k} className="flex items-center gap-2">
-                  <span className="w-20 text-xs text-dg-muted">{STAT_META[k].label}</span>
-                  <div className="flex-1 h-2 bg-dg-well overflow-hidden">
-                    <div
-                      className={`h-full ${STAT_META[k].color} transition-all`}
-                      style={{ width: `${w}%` }}
-                    />
+                  <div className="min-w-0">
+                    <p className="text-[9px] uppercase tracking-wide text-dg-bevel-dark">{n.goal}</p>
+                    <p className="text-xs text-dg-muted leading-relaxed break-words">{n.note}</p>
                   </div>
-                  <span className="w-8 text-right text-xs text-dg-bevel tabular-nums">
-                    {v}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
 
-        {/* Mood */}
-        <section className="dg-panel p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-[11px] uppercase tracking-wide text-dg-bevel">
-              Mood — last 14 days
-            </p>
-            <span className="text-[10px] text-dg-bevel">1 😞 → 5 😄</span>
-          </div>
+        {/* 3 — HOW I WAS. The mood is an instrument only when it has readings, and the line says how many it has. */}
+        <Section
+          title="Stimmung"
+          hint={
+            moodLogged.length > 0
+              ? `${moodLogged.length}/${data.mood.length} Tage${
+                  moodAvg != null ? ` · Ø ${moodAvg.toFixed(1)} ${MOOD_EMOJI[Math.round(moodAvg)] ?? ""}` : ""
+                }`
+              : "14 Tage"
+          }
+        >
           {data.mood.length === 0 ? (
-            <p className="text-xs text-dg-bevel-dark">No mood check-ins yet.</p>
+            <p className="text-xs text-dg-bevel-dark">Noch keine Abendreflexion.</p>
           ) : (
             <>
               <MoodLine mood={data.mood} />
@@ -511,27 +361,37 @@ export function StatsPanel() {
                 <span>{shortDay(data.mood[0].day)}</span>
                 <span>{shortDay(data.mood[data.mood.length - 1].day)}</span>
               </div>
-              <p className="mt-2 text-xs text-dg-bevel tabular-nums">
-                {data.mood.filter((m) => m.mood != null).length} of {data.mood.length} days
-                logged
-                {(() => {
-                  const logged = data.mood.filter((m) => m.mood != null);
-                  if (logged.length === 0) return "";
-                  const avg =
-                    logged.reduce((s, m) => s + (m.mood ?? 0), 0) / logged.length;
-                  return ` · average ${avg.toFixed(1)} ${MOOD_EMOJI[Math.round(avg)] ?? ""}`;
-                })()}
-              </p>
             </>
           )}
-        </section>
+        </Section>
 
-        {/* THE RECORD, behind one door. Both of these are the assistant's own bookkeeping — what it
-            remembers, and what it actually did — and leaving them open by default is why this tab read as a
-            maintenance drawer rather than a readout about his life. Nothing removed, one tap away. */}
+        {/* THE EDITING, behind a door: goals and milestones are a workspace, not a statistic. */}
+        <details>
+          <summary className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2 cursor-pointer">
+            Ziele & Meilensteine — bearbeiten
+          </summary>
+          {data.goals.length === 0 ? (
+            <div className="dg-panel px-4 py-8 text-center">
+              <p className="text-sm text-dg-bevel">Noch kein aktives Ziel.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {data.goals.map((goal) => (
+                <GoalCard
+                  key={goal.id}
+                  goal={goal}
+                  habit={data.habits?.[goal.id] ?? null}
+                  onChanged={fetchOverview}
+                />
+              ))}
+            </div>
+          )}
+        </details>
+
+        {/* THE BOOKKEEPING, behind a door: what she remembers, and what she actually did. */}
         <details className="dg-panel p-4">
           <summary className="text-[11px] uppercase tracking-wide text-dg-bevel cursor-pointer">
-            System — was Nova sich merkt, und was es tatsächlich getan hat
+            System — was Nova sich merkt, und was sie tatsächlich getan hat
           </summary>
           <div className="mt-3 space-y-4">
             <MemoryPanel />
@@ -542,119 +402,6 @@ export function StatsPanel() {
     </div>
   );
 }
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
-// Plain-text rendering of a goal's counts — the accessible fallback so the
-// numbers stay readable without relying on the coloured chips.
-function movementSummary(g: GoalMovement): string {
-  const parts: string[] = [];
-  if (g.tasks_done > 0) parts.push(`${g.tasks_done} done`);
-  if (g.tasks_open > 0) parts.push(`${g.tasks_open} open`);
-  if (g.milestones_done > 0) parts.push(plural(g.milestones_done, "milestone"));
-  return `${g.goal_title}: ${parts.join(", ")}`;
-}
-
-const CHIP_TONES = {
-  done: "bg-emerald-500/15 text-emerald-300",
-  open: "bg-dg-panel-hi text-dg-muted",
-  milestone: "bg-dg-green/15 text-dg-cyan",
-} as const;
-
-function Chip({
-  tone,
-  children,
-}: {
-  tone: keyof typeof CHIP_TONES;
-  children: ReactNode;
-}) {
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 text-[11px] tabular-nums ${CHIP_TONES[tone]}`}
-    >
-      {children}
-    </span>
-  );
-}
-
-// Which parts of life moved today — one compact, full-width row per goal, so
-// the counts read at a glance on a phone. Only non-zero counts render as chips,
-// the list is capped so it stays scannable, and every row has a text fallback.
-const MOVEMENT_CAP = 6;
-
-function MovementToday({ movement }: { movement: DayMovement }) {
-  const shown = movement.goals.slice(0, MOVEMENT_CAP);
-  const hidden = Math.max(0, movement.goals.length - shown.length);
-
-  return (
-    <section className="dg-panel p-4">
-      <p className="text-[11px] uppercase tracking-wide text-dg-bevel mb-2">
-        Moved forward today
-      </p>
-
-      {movement.goalsMoved === 0 ? (
-        <p className="text-sm text-dg-muted">
-          Nothing has moved yet today — there is still time. One small step will
-          show up here.
-        </p>
-      ) : (
-        <>
-          <p className="text-sm text-dg-muted">
-            <span className="font-semibold text-dg-cyan tabular-nums">
-              {movement.goalsMoved} dimension
-              {movement.goalsMoved === 1 ? "" : "s"} moved today
-            </span>
-          </p>
-          <p className="mt-1 text-xs text-dg-bevel tabular-nums">
-            {plural(movement.tasksDone, "task")} done
-            {movement.milestonesDone > 0
-              ? ` · ${plural(movement.milestonesDone, "milestone")} done`
-              : ""}
-          </p>
-
-          <ul className="mt-3 space-y-1">
-            {shown.map((g) => (
-              <li
-                key={g.goal_id}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-[40px] bg-white/[0.03] px-3 py-2"
-              >
-                <span className="text-sm text-white leading-snug flex-1 min-w-0 break-words">
-                  {g.goal_title}
-                </span>
-                <span className="sr-only">{movementSummary(g)}</span>
-                <span
-                  aria-hidden="true"
-                  className="flex flex-wrap items-center gap-1"
-                >
-                  {g.tasks_done > 0 && (
-                    <Chip tone="done">{g.tasks_done} done</Chip>
-                  )}
-                  {g.tasks_open > 0 && (
-                    <Chip tone="open">{g.tasks_open} open</Chip>
-                  )}
-                  {g.milestones_done > 0 && (
-                    <Chip tone="milestone">
-                      {plural(g.milestones_done, "milestone")}
-                    </Chip>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          {hidden > 0 && (
-            <p className="mt-2 text-xs text-dg-bevel">+{hidden} more</p>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-// A local Metric() used to sit here, never referenced since the life board replaced the old tile row.
-// Deleted 2026-10-03 (he asked): dead code on a screen under active change is a lie about what renders.
 
 function GoalCard({
   goal,
@@ -671,8 +418,8 @@ function GoalCard({
   const [editTitle, setEditTitle] = useState("");
   const [editDate, setEditDate] = useState("");
 
-  // A 'habit' keeps only a streak; a 'both' goal (his "Punkt 2") keeps a milestone tree AND a streak,
-  // so it shows BOTH the progress bar and the streak line — not one instead of the other.
+  // A 'habit' keeps only a streak; a 'both' goal (his "Punkt 2") keeps a milestone tree AND a streak, so it shows
+  // BOTH the progress bar and the streak — not one instead of the other.
   const hasStreak = goal.kind === "habit" || goal.kind === "both";
   const hasTree = goal.kind !== "habit";
   const isBoth = goal.kind === "both";
@@ -748,7 +495,7 @@ function GoalCard({
   return (
     <div className="dg-panel p-4">
       <div className="flex items-start justify-between gap-2">
-        <h4 className="text-sm font-medium text-white leading-snug">
+        <h4 className="min-w-0 text-sm font-medium text-white leading-snug break-words">
           {goal.title}
           {hasStreak && (
             <span className="ml-1.5 align-middle text-[10px] px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/30 text-amber-200">
@@ -756,7 +503,7 @@ function GoalCard({
             </span>
           )}
         </h4>
-        <span className="text-xs text-dg-bevel tabular-nums flex-shrink-0">
+        <span className="shrink-0 text-xs text-dg-bevel tabular-nums">
           {isBoth
             ? `${habit?.streak ?? 0}${habit?.period === "week" ? "w" : "d"} · ${progress}/${total}`
             : hasStreak
@@ -765,20 +512,13 @@ function GoalCard({
         </span>
       </div>
 
-      {/* A streak is derived from the evidence ledger — the days it actually happened. A progress bar
-          would imply a finish line, which is the same category error as the dead evening-reflection
-          counter this replaced. A 'both' goal gets the bar TOO: its milestones really do have an end. */}
       {hasStreak && (
-        <p className="mt-2 text-[11px] text-dg-bevel">
+        <p className="mt-2 text-[11px] text-dg-bevel leading-relaxed">
           {habit && habit.total > 0
-            ? `🔥 ${habit.streak}-day streak · ${habit.last30}/30 days · ${habit.total} total · from ${
-                Object.keys(habit.bySource ?? {}).length
-              } source(s)${
-                habit.target
-                  ? ` · needs ${habit.target}/day${habit.lastAmount ? ` (last: ${habit.lastAmount})` : ""}`
-                  : ""
+            ? `🔥 ${streakWords(habit.streak, habit.period)} · ${habit.last30}/30 Tage · ${habit.total} gesamt${
+                habit.target ? ` · Vorgabe ${habit.target}` : ""
               }`
-            : "No evidence yet — a done task, the reflection, or its checklist item counts."}
+            : "Noch keine Evidenz — ein erledigter Task, die Reflexion oder ein Häkchen zählt."}
         </p>
       )}
       {hasTree && (
@@ -790,33 +530,29 @@ function GoalCard({
         </div>
       )}
 
-      {/* Steps exist for a habit too (2026-09-24). His own gap list asked for exactly that — "Kein
-          Ziel mit Meilensteinen UND Streak gleichzeitig … Zähler und Meilenstein in einem Ziel" — so
-          the number above stays the streak while the steps are still visible. The first row says
-          which is which, instead of leaving it to be inferred from a missing progress bar. */}
       {goal.milestones.length > 0 && (
         <ul className="mt-3 space-y-1">
           {hasStreak && !hasTree && (
             <li className="text-[10px] uppercase tracking-wide text-dg-bevel-dark px-2">
-              Steps — they do not move the number above
+              Schritte — sie bewegen die Zahl oben nicht
             </li>
           )}
           {goal.milestones.map((m) => (
-            <li key={m.id} className=" bg-white/[0.03] px-2 py-1.5">
+            <li key={m.id} className="bg-white/[0.03] px-2 py-1.5">
               {editingId === m.id ? (
                 <div className="flex flex-col gap-2">
                   <input
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder="Milestone title"
-                    className="h-10 bg-transparent text-sm text-white placeholder-gray-500 outline-none border border-dg-bevel-dark px-3 focus:border-dg-cyan"
+                    className="h-10 min-w-0 bg-transparent text-sm text-white placeholder-gray-500 outline-none border border-dg-bevel-dark px-3 focus:border-dg-cyan"
                   />
                   <div className="flex gap-2 items-center">
                     <input
                       type="date"
                       value={editDate}
                       onChange={(e) => setEditDate(e.target.value)}
-                      className="h-10 flex-1 bg-transparent text-xs text-dg-muted outline-none border border-dg-bevel-dark px-2"
+                      className="h-10 flex-1 min-w-0 bg-transparent text-xs text-dg-muted outline-none border border-dg-bevel-dark px-2"
                     />
                     <button
                       onClick={() => saveEdit(m.id)}
@@ -838,7 +574,7 @@ function GoalCard({
                   <button
                     onClick={() => toggle(m)}
                     aria-label={m.done ? "Mark undone" : "Mark done"}
-                    className="flex-shrink-0 w-10 h-10 -my-1.5 flex items-center justify-center"
+                    className="shrink-0 w-10 h-10 -my-1.5 flex items-center justify-center"
                   >
                     <span
                       className={`w-5 h-5 border flex items-center justify-center ${
@@ -858,10 +594,7 @@ function GoalCard({
                       )}
                     </span>
                   </button>
-                  <button
-                    onClick={() => startEdit(m)}
-                    className="flex-1 min-w-0 text-left py-1"
-                  >
+                  <button onClick={() => startEdit(m)} className="flex-1 min-w-0 text-left py-1">
                     <span
                       className={`block text-sm truncate ${
                         m.done ? "line-through text-dg-bevel-dark" : "text-white"
@@ -878,7 +611,7 @@ function GoalCard({
                   <button
                     onClick={() => remove(m)}
                     aria-label="Delete milestone"
-                    className="flex-shrink-0 w-10 h-10 flex items-center justify-center text-dg-bevel-dark hover:text-dg-red-hi transition-colors"
+                    className="shrink-0 w-10 h-10 flex items-center justify-center text-dg-bevel-dark hover:text-dg-red-hi transition-colors"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
@@ -891,9 +624,6 @@ function GoalCard({
         </ul>
       )}
 
-      {/* Milestones belong to a tree. A 'both' goal HAS a tree (that is its "Punkt 2"), so it gets the
-          box; only a plain habit does not, because a habit with a tree is how the two ways of counting
-          progress got mixed up in the first place. */}
       {hasTree && (
         <div className="mt-3 flex gap-2 items-center">
           <input
@@ -906,7 +636,7 @@ function GoalCard({
           <button
             onClick={addMilestone}
             disabled={!input.trim() || busy}
-            className="flex-shrink-0 h-10 px-3 bg-dg-green hover:bg-dg-lime disabled:opacity-40 text-xs font-medium text-white transition-colors"
+            className="shrink-0 h-10 px-3 bg-dg-green hover:bg-dg-lime disabled:opacity-40 text-xs font-medium text-white transition-colors"
           >
             Add
           </button>
@@ -916,8 +646,8 @@ function GoalCard({
   );
 }
 
-// Hand-rolled SVG line chart for mood. Gaps (null) break the line; each logged
-// point gets a dot so a glance still reads the shape.
+// Hand-rolled SVG line chart for mood. Gaps (null) break the line; each logged point gets a dot so a glance still
+// reads the shape.
 function MoodLine({ mood }: { mood: { day: string; mood: number | null }[] }) {
   const W = 320;
   const H = 80;
@@ -926,7 +656,6 @@ function MoodLine({ mood }: { mood: { day: string; mood: number | null }[] }) {
   const x = (i: number) => (n <= 1 ? W / 2 : pad + (i / (n - 1)) * (W - pad * 2));
   const y = (v: number) => H - pad - ((v - 1) / 4) * (H - pad * 2);
 
-  // Build contiguous segments so null days do not draw a misleading line.
   const segments: { x: number; y: number }[][] = [];
   let current: { x: number; y: number }[] = [];
   mood.forEach((m, i) => {
@@ -945,7 +674,7 @@ function MoodLine({ mood }: { mood: { day: string; mood: number | null }[] }) {
       className="w-full h-20"
       preserveAspectRatio="none"
       role="img"
-      aria-label="Mood over the last 14 days"
+      aria-label="Stimmung der letzten 14 Tage"
     >
       {[1, 3, 5].map((v) => (
         <line
@@ -970,9 +699,7 @@ function MoodLine({ mood }: { mood: { day: string; mood: number | null }[] }) {
         />
       ))}
       {mood.map((m, i) =>
-        m.mood == null ? null : (
-          <circle key={m.day} cx={x(i)} cy={y(m.mood)} r="2.5" fill="#c7d2fe" />
-        )
+        m.mood == null ? null : <circle key={m.day} cx={x(i)} cy={y(m.mood)} r="2.5" fill="#c7d2fe" />
       )}
     </svg>
   );

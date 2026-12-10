@@ -654,8 +654,90 @@ export function formatRegisters(registers: Register[], now = Date.now()): string
 // was already done. Anything a pattern cannot read safely (a whole dictation, mixed lists) still goes
 // through update_register, where it describes the change and the code applies it to the value.
 
-/** Item text: letters, digits, spaces and the few marks German food names actually use. */
-const ITEM = "[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9 \\-'.&]{1,39}";
+/**
+ * Item text: ONE TO FOUR WORDS of letters/digits, plus the marks German food names use.
+ *
+ * WHY THE WORD LIMIT (2026-11-30). The old pattern allowed any 40 characters including spaces, so a sentence
+ * like "stop okay was sind alle deine aufzeichnungen" parsed the item as "stop okay was" and fired a pantry
+ * removal for it. It changed nothing (no register held it) but it is the same mechanism that put conversation
+ * prose ("ja davor viel von Togo", "gleich einen Kochlöffel") into the pantry as items. A grocery is short;
+ * anything longer is a sentence wearing a noun.
+ */
+const ITEM = "(?:[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9\\-'.&]*)(?:[ ][A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9\\-'.&]*){0,5}";
+
+/** Words that are never an item on their own — pronouns, filler, and the verbs of the patterns themselves. */
+const NOT_AN_ITEM = new Set([
+  "was", "wer", "wie", "wo", "wann", "warum", "das", "dies", "die", "der", "den", "dem", "es", "ich", "wir",
+  "du", "er", "sie", "man", "mir", "mich", "dir", "dich", "alle", "alles", "nichts", "etwas", "zeug",
+  "sachen", "hier", "dort", "da", "dann", "noch", "schon", "jetzt", "stop", "okay", "ok", "ja", "nein",
+  "gekauft", "alle", "aus", "weg", "leer", "mehr", "hab", "habe", "ist", "sind",
+]);
+
+/**
+ * Does this look like something you keep in a pantry — or like a fragment of a sentence?
+ *
+ * Deliberately strict, because a false positive writes garbage into his register and a false negative costs one
+ * sentence in the chat. First and last word are checked: an item never STARTS with a pronoun and never ENDS with a
+ * verb from the patterns ("was sind alle").
+ */
+export function looksLikeItem(text: string): boolean {
+  const clean = text.trim();
+  if (clean.length < 3) return false;
+  const words = clean.toLowerCase().split(/\s+/);
+  // Six words, not four: "Sonnencreme LSF 30+ fürs Gesicht" is an item. The real work is done by the first/last
+  // word check below — prose starts with a pronoun or filler and ends with a verb of the patterns.
+  if (words.length > 6) return false;
+  if (NOT_AN_ITEM.has(words[0]) || NOT_AN_ITEM.has(words[words.length - 1])) return false;
+  // A digit-free two-letter word ("zu", "am") is not a grocery either.
+  return words.some((w) => w.length >= 3);
+}
+
+/**
+ * Which PLACE a sentence names, if any.
+ *
+ * THE BUG THIS FIXES (2026-11-30, his report: "i said i am out of red pepper — Nova fails to remove it from the
+ * list"; she had herself called it "der Kühlschrank-Bug, der schon die Paprika blockiert"). The code-side sweep
+ * used to decide that anything bought belongs in the dry goods: `registers.find(r => r.key === "vorratsschrank")`.
+ * So "ich hab Mangold gekauft" put fresh greens next to the rice, the fridge never received it, and the reply
+ * afterwards described a pantry that did not match his kitchen. A purchase is only recorded automatically when he
+ * said WHERE it went — otherwise the model places it (it has update_register) or asks.
+ */
+export function placeInText(text: string): string | null {
+  const t = text.toLowerCase();
+  // "Kühlschrank" AND "Kuehlschrank": the first version only matched the umlaut-free spelling, so the sentence that
+  // named the place was treated as naming none (caught by registers-test 9b).
+  if (/k(?:ü|ue)hlschrank|\bfridge\b/.test(t)) return "kuehlschrank";
+  if (/vorrat|speis(?:e)?kammer|\bregal\b/.test(t)) return "vorratsschrank";
+  if (/tiefk|gefrier|froster|\bfreezer\b/.test(t)) return "tiefkuehlfach";
+  if (/haushalt|drogerie|putz(?:zeug|mittel)?/.test(t)) return "haushalt";
+  return null;
+}
+
+/**
+ * WHERE A PURCHASE GOES when he did not say — a rule, not a guess at random.
+ *
+ * The old code sent EVERY unplaced purchase to `vorratsschrank`, which is how fresh Mangold ended up beside the
+ * rice (2026-11-30). Sending nothing instead left the write to the model's mood, and the eval case `kitchen-in`
+ * flickered green/red on that (measured 5 runs). This is the middle ground: fresh food goes cold, frozen food goes
+ * to the freezer, cleaning to the household shelf, and only the genuinely dry things land in the pantry — which is
+ * also where an unknown item belongs, because tins and packets keep.
+ *
+ * A plain keyword rule can be wrong, and that is fine: the reply names the place it filed it in, so he can move it
+ * with one sentence. Silent surprise is what we are avoiding, not imperfection.
+ */
+export function classifyPlace(item: string): string {
+  const t = item.toLowerCase();
+  if (/tiefk|gefroren|gefrier|\beis\b|pizza/.test(t)) return "tiefkuehlfach";
+  if (/putz|sp(ü|ue)l|wasch|shampoo|zahn|seife|klopapier|toiletten|m(ü|ue)ll/.test(t)) return "haushalt";
+  if (
+    /mangold|salat|gurke|tomate|paprika|zwiebel|knoblauch|karott|kartoffel|zitrone|apfel|banane|beere|obst|gem(ü|ue)se|pilz|kr(ä|ae)uter|tofu|milch|joghurt|k(ä|ae)se|butter|wurst|schinken|fleisch|fisch|ei(er)?\b|sahne|quark|frischk(ä|ae)se|avocado|spinat|brokkoli|lauch|sellerie|ingwer|champignon/.test(
+      t
+    )
+  ) {
+    return "kuehlschrank";
+  }
+  return "vorratsschrank";
+}
 
 export interface Statement {
   verb: "out" | "in";
@@ -665,6 +747,13 @@ export interface Statement {
 function tidyItem(raw: string): string {
   return raw
     .replace(/\b(mehr|leider|jetzt|schon|glaub|glaube|wohl|auch|echt|komplett|damit|dann)\b/gi, " ")
+    // THE PLACE IS NOT PART OF THE ITEM (2026-11-30): "ich hab Mangold für den Kühlschrank gekauft" parsed the item
+    // as "Mangold für den Kühlschrank" — a noun phrase that matches nothing and would store a sentence. The place is
+    // read separately by placeInText and has no business inside the item.
+    .replace(
+      /\b(?:für|fuer|in|ins|zum|zur)\s+(?:den\s+|die\s+|das\s+|dem\s+)?(?:k(?:ü|ue)hlschrank|vorratsschrank|tiefk(?:ü|ue)hlfach|gefrierfach|haushalt)\b/gi,
+      " "
+    )
     // A sentence names the item with its article ("die Linsen"); the register stores the thing
     // ("Linsen (Dose)"). Found by running it end to end: "die Linsen sind alle" parsed the item as
     // "die Linsen" and therefore matched nothing — the bug was here, not in the pattern.
@@ -693,7 +782,8 @@ export function pantryStatements(text: string): Statement[] {
   const add = (verb: "out" | "in", raw: string): void => {
     const clean = tidyItem(raw);
     const key = `${verb}:${normaliseItem(clean)}`;
-    if (clean.length < 3 || !/[A-Za-zÀ-ÿ]/.test(clean) || seen.has(key)) return;
+    // `looksLikeItem` is the guard against fragments: "was sind alle …" is not a grocery.
+    if (!looksLikeItem(clean) || !/[A-Za-zÀ-ÿ]/.test(clean) || seen.has(key)) return;
     seen.add(key);
     out.push({ verb, item: clean });
   };
@@ -721,6 +811,8 @@ export interface AppliedStatement {
   register: string | null;
   /** True when the stored value really changed. */
   changed: boolean;
+  /** Bought, but he named no place — nothing was written, and the reply should ask instead of guessing. */
+  unplaced?: boolean;
 }
 
 export interface PantryOutcome {
@@ -757,10 +849,16 @@ export async function applyPantryStatements(text: string): Promise<PantryOutcome
       applied.push({ verb: "out", item: st.item, register: null, changed: false });
       continue;
     }
-    // Bought and nowhere in the registers: the pantry is where bought dry goods live.
-    const target = registers.find((r) => r.key === "vorratsschrank") ?? registers[0];
+    // BOUGHT, NOWHERE IN THE REGISTERS, NO PLACE NAMED → a RULE decides, not "whatever the dry goods are"
+    // (2026-11-30). The old default sent every purchase to `vorratsschrank`, which is how fresh Mangold ended up
+    // beside the rice; sending nothing instead left it to the model's mood and the `kitchen-in` case flickered.
+    // `classifyPlace` puts fresh food in the fridge, frozen in the freezer, cleaning on the household shelf, and
+    // everything else — tins, packets, unknowns — in the pantry. The reply says where it went, so one sentence from
+    // him moves it.
+    const named = placeInText(text) ?? classifyPlace(st.item);
+    const target = registers.find((r) => r.key === named) ?? null;
     if (!target) {
-      applied.push({ verb: "in", item: st.item, register: null, changed: false });
+      applied.push({ verb: "in", item: st.item, register: null, changed: false, unplaced: true });
       continue;
     }
     const result = await updateRegister(target.key, { add: [st.item] });
@@ -777,9 +875,10 @@ export async function applyPantryStatements(text: string): Promise<PantryOutcome
  */
 export function pantryInstruction(outcome: PantryOutcome): string {
   const done = outcome.applied.filter((a) => a.changed);
+  const unplaced = outcome.applied.filter((a) => a.unplaced);
   const known = outcome.applied.filter((a) => a.register && !a.changed);
-  const missing = outcome.applied.filter((a) => !a.register);
-  if (!done.length && !known.length && !missing.length) return "";
+  const missing = outcome.applied.filter((a) => !a.register && !a.unplaced);
+  if (!done.length && !known.length && !missing.length && !unplaced.length) return "";
   const lines: string[] = [];
   if (done.length) {
     lines.push(
@@ -798,6 +897,18 @@ export function pantryInstruction(outcome: PantryOutcome): string {
       `He said these changed and NO register holds them: ${missing
         .map((a) => `"${a.item}"`)
         .join(", ")} — say that plainly. Do not report a change that did not happen.`
+    );
+  }
+  if (unplaced.length) {
+    // THE CODE DOES NOT GUESS; THE MODEL STILL DECIDES (2026-11-30). Writing every purchase into the dry goods is
+    // what put fresh food next to the rice — but refusing outright made her ask a question she could answer
+    // herself (the eval case `kitchen-in` caught it: Mangold was filed nowhere). So: her call, in this turn.
+    lines.push(
+      `He bought ${unplaced.map((a) => `"${a.item}"`).join(", ")} but did NOT say where it goes, and the code does ` +
+        `NOT guess any more. YOUR CALL, now: file it with update_register in the place that fits — fresh produce, ` +
+        `dairy, tofu, leftovers → kuehlschrank; rice, pasta, tins, spices → vorratsschrank; frozen → tiefkuehlfach; ` +
+        `cleaning and bathroom → haushalt — or, if it truly fits nowhere, ask ONE short question. Never say it is ` +
+        `filed unless the call succeeded.`
     );
   }
   return `## A register edit happened this turn\n${lines.join("\n")}`;

@@ -56,7 +56,7 @@ export const EVIDENCE_SOURCES: EvidenceSource[] = [
 
 export interface HabitSummary {
   goalId: string;
-  /** Consecutive days ending today or yesterday — the same rule the reflection streak uses. */
+  /** Consecutive days ending today or yesterday — the same rule the reflection streak uses. Rest days are skipped. */
   streak: number;
   /** Distinct COUNTING days in the last 7 / 30 days, and in total. */
   last7: number;
@@ -71,6 +71,33 @@ export interface HabitSummary {
   period: HabitPeriod;
   /** What was recorded on `lastDay`, added up — "one page" vs "twenty". */
   lastAmount: number;
+  /**
+   * WHAT HE DID ON THE LAST DAYS, newest first (2026-12-05): the dated answer to "was haben wir am Chest-Tag
+   * gemacht?". Before this the ledger knew only that a day counted, so the details of a workout had nowhere to live.
+   */
+  recentNotes?: { day: string; note: string }[];
+  /**
+   * How many days inside the CURRENT period already count (2026-12-05).
+   *
+   * A weekly rhythm is not answered by a streak number: his sentence was "ich muss noch 2 mal ins gym die woche", and
+   * for that the honest number is "1 of 3 done this week". Without it, "dir fehlen noch 2 diese Woche" (which she said
+   * on 29.11.) could only be a guess.
+   */
+  periodDone?: number;
+  /**
+   * The weekdays this habit RESTS on (0 = Sunday … 6 = Saturday), 2026-12-06.
+   *
+   * His report: "Handy in Jacke … wird erst als Wochenstreak gezählt, wenn ich alle 5 von 5 mache, aber eigentlich ist
+   * es eine Tagesstreak, die einfach am Samstag und Sonntag pausiert." A rest day is never a miss and never required;
+   * it is skipped when walking the streak. Empty = every day counts, which is every habit that existed before.
+   */
+  restDays?: number[];
+  /** Active (non-rest) days in the CURRENT week — the honest denominator for "3 von 5". */
+  weekActiveDays?: number;
+  /** Days of the CURRENT (Mon–Sun) week that carry evidence — the numerator for "3 von 5", whatever the period. */
+  weekDone?: number;
+  /** Whether TODAY is a rest day, so the screen can say "frei" instead of "offen". */
+  restToday?: boolean;
 }
 
 /** Shift a YYYY-MM-DD string by whole days, in UTC, so the arithmetic is not timezone luck. */
@@ -78,6 +105,37 @@ export function shiftDay(day: string, delta: number): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + delta);
   return d.toISOString().slice(0, 10);
+}
+
+/** 0 = Sunday … 6 = Saturday, read in UTC so the weekday never depends on the process timezone. */
+export function weekdayOf(day: string): number {
+  return new Date(`${day}T00:00:00Z`).getUTCDay();
+}
+
+/** Is this a day the habit rests on? No rest days = nothing rests. */
+export function isRestDay(day: string, restDays?: number[] | null): boolean {
+  return !!restDays && restDays.length > 0 && restDays.includes(weekdayOf(day));
+}
+
+/**
+ * The most recent day at or before `today` that is NOT a rest day.
+ *
+ * This is the day a streak is judged against: on a Sunday evening a Mon–Fri habit has not been missed, it is
+ * resting, so "kept" still means "kept on Friday". Bounded to two weeks so a pathological rest list (all seven
+ * days) cannot spin.
+ */
+export function latestActiveDay(today: string, restDays?: number[] | null): string {
+  let cursor = today;
+  for (let i = 0; i < 14 && isRestDay(cursor, restDays); i += 1) cursor = shiftDay(cursor, -1);
+  return cursor;
+}
+
+/** How many days of the week containing `day` are active (Mon–Sun, Monday-aligned like weekIndex). */
+export function activeDaysInWeek(day: string, restDays?: number[] | null): number {
+  const monday = shiftDay(day, -((weekdayOf(day) + 6) % 7));
+  let count = 0;
+  for (let i = 0; i < 7; i += 1) if (!isRestDay(shiftDay(monday, i), restDays)) count += 1;
+  return count;
 }
 
 /**
@@ -137,26 +195,23 @@ export function streakView(
   rows: { day: string; amount?: number | null }[],
   period: HabitPeriod,
   target: number | null,
-  today = logicalDay()
+  today = logicalDay(),
+  restDays: number[] = []
 ): StreakView {
   const need = Math.max(1, target ?? 1);
   const keys = new Set(countingKeys(rows, period, need));
-  const current = periodKey(today, period);
+  // On a rest day the "current period" for a daily habit is the last ACTIVE day (2026-12-06) — otherwise the flame
+  // would read "open" (or dead) every Saturday for a habit that simply has the weekend off.
+  const current =
+    period === "day" && restDays.length > 0 ? latestActiveDay(today, restDays) : periodKey(today, period);
   const stage = rows.reduce(
     (n, r) => (r.day && periodKey(r.day, period) === current ? n + (r.amount ?? 1) : n),
     0
   );
 
-  /** Consecutive counting periods starting at `start` and walking back. */
-  const runFrom = (start: string): number => {
-    let count = 0;
-    let cursor = start;
-    while (keys.has(cursor)) {
-      count += 1;
-      cursor = prevKey(cursor, period);
-    }
-    return count;
-  };
+  /** Consecutive counting periods starting at `start` and walking back — ONE frozen period bridged. */
+  const runFrom = (start: string): number =>
+    runWithOneGap((key) => keys.has(key), start, (key) => prevKey(key, period));
 
   /** The fraction is only shown while it says something: not when the period is done, not when it is empty. */
   const number = (periods: number, showFraction: boolean): string =>
@@ -183,6 +238,43 @@ export function streakView(
     target: need,
     label: stage > 0 ? `${stage}/${need}` : "0",
   };
+}
+
+/**
+ * HOW MANY PERIODS A RUN IS WORTH — counting straight back from `start`, bridging EXACTLY ONE missing period.
+ *
+ * THE BUG THIS FIXES (his report, 2026-11-28): "when a streak is frozen, the counter is not reset to 0 but just
+ * kept at the same number as before."
+ *
+ * It WAS kept while the freeze showed — and then collapsed the moment he did the period the freeze was giving him
+ * a second chance for: six periods, one missed period (the freeze), then today counted as **1**, because the walk
+ * stopped at the gap. A freeze buys ONE missed period; it cannot also buy the six before it.
+ *
+ * So one gap is stepped over and the next one ends the run. Two misses in a row is still exactly what "dead"
+ * means — that verdict is made before this is ever called.
+ */
+function runWithOneGap(
+  has: (key: string) => boolean,
+  start: string,
+  before: (key: string) => string
+): number {
+  let count = 0;
+  let cursor = start;
+  let bridged = false;
+  for (;;) {
+    if (has(cursor)) {
+      count += 1;
+      cursor = before(cursor);
+      continue;
+    }
+    if (bridged) break;
+    const behind = before(cursor);
+    // A `before` that does not move would spin here for ever; refuse rather than hang a request.
+    if (behind === cursor || !has(behind)) break;
+    bridged = true;
+    cursor = behind;
+  }
+  return count;
 }
 
 /**
@@ -263,21 +355,34 @@ export function countingDays(
 export function streakFromKeys(
   keys: Iterable<string>,
   period: HabitPeriod,
-  today = logicalDay()
+  today = logicalDay(),
+  restDays: number[] = []
 ): number {
   const set = new Set(keys);
   if (set.size === 0) return 0;
-  let cursor = periodKey(today, period);
+
+  // REST DAYS (2026-12-06). "Handy in Jacke" is a daily habit with a free weekend: judged on a Sunday it is not
+  // broken, it is resting. So a daily streak starts at the last ACTIVE day and STEPS OVER its rest days instead of
+  // stopping at them — a Saturday is neither a count nor a miss. Weekly/monthly goals have no rest concept (their
+  // period already contains the weekend, and a target is what defines success there).
+  const daily = period === "day" && restDays.length > 0;
+  const stepBack = (day: string): string => {
+    let c = shiftDay(day, -1);
+    for (let i = 0; i < 14 && isRestDay(c, restDays); i += 1) c = shiftDay(c, -1);
+    return c;
+  };
+
+  let cursor = daily ? latestActiveDay(today, restDays) : periodKey(today, period);
   if (!set.has(cursor)) {
-    cursor = prevKey(cursor, period);
+    cursor = daily ? stepBack(cursor) : prevKey(cursor, period);
+    // Two misses in a row = dead, and this early return is where that is decided.
     if (!set.has(cursor)) return 0;
   }
-  let streak = 0;
-  while (set.has(cursor)) {
-    streak += 1;
-    cursor = prevKey(cursor, period);
-  }
-  return streak;
+  // …and one miss INSIDE the run is bridged, so the number the chat reports and the number under the flame are
+  // the same number (see runWithOneGap — this used to stop at the first gap and report "1" after a freeze).
+  return runWithOneGap((key) => set.has(key), cursor, (key) =>
+    daily ? stepBack(key) : prevKey(key, period)
+  );
 }
 
 /**
@@ -286,6 +391,8 @@ export function streakFromKeys(
  */
 export function keptInPeriod(s: HabitSummary, today = logicalDay()): boolean {
   if (!s.lastDay) return false;
+  // A rest day cannot be "kept" and must not read as missed: on Sunday a Mon–Fri habit is kept as of Friday.
+  if (s.period === "day" && s.restDays?.length) return s.lastDay === latestActiveDay(today, s.restDays);
   return periodKey(s.lastDay, s.period) === periodKey(today, s.period);
 }
 
@@ -298,6 +405,15 @@ export interface RecordEvidenceInput {
   day?: string;
   /** How much of it: 1 page, 20 pages, 1 workout. Defaults to 1. */
   amount?: number;
+  /**
+   * WHAT happened that day, in his words (2026-12-05).
+   *
+   * The ledger could only ever say THAT a day counted. So "was hab ich am Chest-Tag gemacht, wir haben fix min 4
+   * Übungen gemacht" was unanswerable — the details went into free-text memory facts, which never line up with a
+   * date — and "die vierte Übung fehlt bei mir" was the honest result of a store that had no room for them. Details
+   * belong next to the day they happened.
+   */
+  note?: string | null;
 }
 
 /**
@@ -315,12 +431,14 @@ export async function recordEvidence(input: RecordEvidenceInput): Promise<boolea
     typeof input.amount === "number" && Number.isFinite(input.amount) && input.amount > 0
       ? input.amount
       : 1;
+  const note = input.note?.trim() ? input.note.trim().slice(0, 400) : null;
   const { error } = await db.from("goal_evidence").insert({
     goal_id: input.goalId,
     day,
     source: input.source,
     source_ref: input.sourceRef,
     amount,
+    note,
   });
 
   if (error) {
@@ -331,7 +449,8 @@ export async function recordEvidence(input: RecordEvidenceInput): Promise<boolea
     if (error.code === "23505" || /duplicate key/i.test(error.message)) {
       await db
         .from("goal_evidence")
-        .update({ amount, day })
+        // The second statement about a day is usually the richer one — the amount AND what was actually done.
+        .update({ amount, day, ...(note ? { note } : {}) })
         .eq("goal_id", input.goalId)
         .eq("source", input.source)
         .eq("source_ref", input.sourceRef);
@@ -411,6 +530,27 @@ export async function syncHabitProgress(goalId: string): Promise<number | null> 
   return keys.length;
 }
 
+/**
+ * Any evidence for this goal on this day, whatever wrote it — "has he already done it today?".
+ *
+ * Why the SOURCE does not matter: the two doors (a tap on the flame, and a sentence in the chat) were writing
+ * different `source_ref`s for the same day, so a day could be recorded twice. This is the question both of them
+ * should ask, and the one log_streak_day now asks before it writes (2026-11-28).
+ */
+export async function evidenceForDay(
+  goalId: string,
+  day: string
+): Promise<{ id: string; source: string; amount: number }[]> {
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("goal_evidence")
+    .select("id,source,amount")
+    .eq("goal_id", goalId)
+    .eq("day", day);
+  if (error) return [];
+  return (data ?? []) as { id: string; source: string; amount: number }[];
+}
+
 /** Every COUNTING day for one goal, newest first. */
 export async function getHabitDays(goalId: string): Promise<string[]> {
   const db = createServiceClient();
@@ -438,28 +578,36 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
   if (goalIds.length === 0) return out;
   const db = createServiceClient();
   const [evidence, targetRows] = await Promise.all([
-    db.from("goal_evidence").select("goal_id,day,source,amount").in("goal_id", goalIds).limit(5000),
-    db.from("goals").select("id,habit_target,habit_period").in("id", goalIds),
+    db.from("goal_evidence").select("goal_id,day,source,amount,note").in("goal_id", goalIds).limit(5000),
+    db.from("goals").select("id,habit_target,habit_period,habit_rest_days").in("id", goalIds),
   ]);
   if (evidence.error) return out;
-  const meta = new Map<string, { target: number | null; period: HabitPeriod }>(
+  const meta = new Map<string, { target: number | null; period: HabitPeriod; restDays: number[] }>(
     ((targetRows.data ?? []) as {
       id: string;
       habit_target: number | null;
       habit_period: string | null;
+      habit_rest_days: number[] | null;
     }[]).map((g) => [
       g.id,
-      { target: g.habit_target ?? null, period: parseHabitPeriod(g.habit_period) },
+      {
+        target: g.habit_target ?? null,
+        period: parseHabitPeriod(g.habit_period),
+        restDays: (g.habit_rest_days ?? []).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+      },
     ])
   );
 
   const rows = new Map<string, { day: string; amount: number }[]>();
   const sources = new Map<string, Record<string, number>>();
+  // What he SAID he did, per day (2026-12-05) — the dated counterpart of a note.
+  const notes = new Map<string, { day: string; note: string }[]>();
   for (const row of (evidence.data ?? []) as {
     goal_id: string;
     day: string;
     source: string;
     amount: number;
+    note: string | null;
   }[]) {
     const list = rows.get(row.goal_id) ?? [];
     list.push({ day: row.day, amount: row.amount ?? 1 });
@@ -467,11 +615,36 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
     const bySource = sources.get(row.goal_id) ?? {};
     bySource[row.source] = (bySource[row.source] ?? 0) + 1;
     sources.set(row.goal_id, bySource);
+    if (row.note) {
+      const notesFor = notes.get(row.goal_id) ?? [];
+      notesFor.push({ day: row.day, note: row.note });
+      notes.set(row.goal_id, notesFor);
+    }
   }
 
   for (const id of goalIds) {
-    const { target, period } = meta.get(id) ?? { target: null, period: "day" as HabitPeriod };
+    const { target, period, restDays } = meta.get(id) ?? {
+      target: null,
+      period: "day" as HabitPeriod,
+      restDays: [] as number[],
+    };
+    // Days inside the CURRENT period — computed BEFORE the early return below, because that early return is exactly
+    // the case this number exists for: a weekly goal with 2 of 3 done has NO counting key yet (the week is not
+    // earned), and "0 of 3" would be a lie (2026-12-05, caught by habit-note-test).
+    const currentKey = periodKey(today, period);
+    const periodDone = new Set(
+      (rows.get(id) ?? []).filter((r) => periodKey(r.day, period) === currentKey).map((r) => r.day)
+    ).size;
+    const weekKey = periodKey(today, "week");
+    const weekDone = new Set(
+      (rows.get(id) ?? []).filter((r) => periodKey(r.day, "week") === weekKey).map((r) => r.day)
+    ).size;
     const empty: HabitSummary = {
+      periodDone,
+      weekDone,
+      restDays,
+      weekActiveDays: activeDaysInWeek(today, restDays),
+      restToday: isRestDay(today, restDays),
       goalId: id,
       streak: 0,
       last7: 0,
@@ -518,12 +691,25 @@ async function summariesFor(goalIds: string[], today: string): Promise<Map<strin
     };
     out.set(id, {
       ...empty,
-      streak: streakFromKeys(keys, period, today),
+      streak: streakFromKeys(keys, period, today, restDays),
       last7: windowDays(7),
       last30: windowDays(30),
       total: keys.length,
       lastDay,
       lastAmount,
+      // Newest first, ONE note per day (a day can carry several evidence rows), at most four — this rides in the
+      // prompt, so it has to stay short enough to be worth its characters.
+      recentNotes: (() => {
+        const seen = new Set<string>();
+        const picked: { day: string; note: string }[] = [];
+        for (const n of [...(notes.get(id) ?? [])].sort((a, b) => b.day.localeCompare(a.day))) {
+          if (seen.has(n.day)) continue;
+          seen.add(n.day);
+          picked.push(n);
+          if (picked.length === 4) break;
+        }
+        return picked;
+      })(),
     });
   }
   return out;
@@ -560,12 +746,27 @@ export async function getHabitSummaries(
 }
 
 /** "🔥 5-day streak · 12 of the last 30 days" — the one line a habit needs. Never advice. */
+const WEEKDAY_DE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+
 export function habitLine(s: HabitSummary): string {
   const unit = s.period === "week" ? "week" : "day";
-  const target = s.target
-    ? ` · target ${s.target}/${unit}${s.lastAmount > 0 ? ` (last ${s.lastAmount})` : ""}`
-    : "";
-  if (s.total === 0) return `no evidence yet${target}`;
+  // "2 mal ins Gym diese Woche" IS A QUESTION ABOUT THIS WEEK (2026-12-05), not about the streak. When the goal has a
+  // weekly rhythm with a number, that number is what he needs to see and to be able to ask about.
+  //
+  // A DAILY habit with REST DAYS asks the same question with a different denominator (2026-12-06, "Handy in Jacke"):
+  // "3 von 5" means three of the five weekdays, not three days of a weekly target. Both are "this week, how far am I".
+  const weekProgress =
+    s.period === "week" && s.target
+      ? ` · diese Woche ${Math.min(s.periodDone ?? 0, s.target)}/${s.target}`
+      : s.restDays?.length && s.period === "day"
+        ? ` · diese Woche ${s.weekDone ?? 0}/${s.weekActiveDays ?? 7}`
+        : "";
+  const rest = s.restDays?.length ? ` · frei ${s.restDays.map((d) => WEEKDAY_DE[d]).join("+")}` : "";
+  const target =
+    s.target && !weekProgress
+      ? ` · target ${s.target}/${unit}${s.lastAmount > 0 ? ` (last ${s.lastAmount})` : ""}`
+      : "";
+  if (s.total === 0) return `no evidence yet${weekProgress}${target}${rest}`;
   const streak = s.streak > 0 ? `${s.streak}-${unit} streak` : "streak broken";
-  return `${streak} · ${s.last30}/30 days · ${s.total} ${unit}s${target}`;
+  return `${streak} · ${s.last30}/30 days · ${s.total} ${unit}s${weekProgress}${target}${rest}`;
 }

@@ -1,3 +1,10 @@
+# Nova's soul — HIS INSTRUCTION, 2026-12-05: "create soul.md but do not upload it to github".
+#
+# The file is a local MIRROR of the `soul` table (src/lib/soul.ts), regenerated with `npm run soul`. The table is
+# what she reads at runtime, so nothing in the app depends on this file being committed — and the mirror never has to
+# be: it is character, written in her voice, not code that needs review.
+soul.md
+
 # dependencies
 node_modules/
 
@@ -26,6 +33,9 @@ finance-plan.md
 # agent working docs: design specs and reviews, which quote personal context
 # (finances, goals, relationships). Not part of the app, so they stay local.
 plans/
+# Anomaly profiles recorded from the ledger (src/lib/anomaly.ts). They contain step names and shapes only, but they
+# are a corpus of what the app did — like the tool log itself, not something to commit.
+.anomaly/
 
 # database backups: a full dump of every table, so obviously personal. Written by
 # scripts/db-backup.mjs, kept on disk only. Losing these to a git mistake would be

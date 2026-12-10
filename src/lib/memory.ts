@@ -285,6 +285,9 @@ export function slugifyTopic(title: string): string {
 
 // --- LLM (mirrors coach.ts / journal.ts: DeepSeek-safe, single user message) --
 
+// One subject, one topic — the closed vocabulary and its alias map (2026-12-05).
+import { canonicalTopic } from "./memory-topics";
+
 // Shared client and model name (2026-10-03 refactor review) — see src/lib/llm.ts.
 const llm = llmClient;
 const MODEL = LLM_MODEL;
@@ -309,7 +312,18 @@ export async function getTopics(): Promise<MemoryTopic[]> {
 // Resolve a topic by slug, creating it when missing. Safe against a concurrent
 // create: a duplicate-slug insert error falls back to a re-read.
 export async function getOrCreateTopic(title: string): Promise<MemoryTopic> {
-  const clean = title.trim();
+  // ONE SUBJECT, ONE TOPIC (2026-12-05). This function used to take whatever title the extractor produced, and his
+  // memory grew to SEVENTY-THREE topics: Arbeit split over six, relationships over five, day planning over six. A
+  // retrieval can only surface a few topics per turn, so a fact filed under "Arbeit & KI" was invisible to a question
+  // about "Arbeit" — which is what "Nova has trouble organising important information" felt like from the outside.
+  //
+  // `canonicalTopic` maps the free text onto the closed vocabulary (memory-topics.ts). A genuinely new subject is
+  // still stored — the system must not refuse to learn — but it is PRINTED, so the vocabulary cannot drift in silence.
+  const chosen = canonicalTopic(title);
+  if (!chosen.known) {
+    console.log(`  [memory] new topic outside the vocabulary: "${chosen.title}" (extractor said "${title.trim()}")`);
+  }
+  const clean = chosen.title;
   const slug = slugifyTopic(clean) || "general";
   const db = createServiceClient();
 
@@ -342,21 +356,42 @@ export async function getOrCreateTopic(title: string): Promise<MemoryTopic> {
 
 // --- facts ------------------------------------------------------------------
 
+/**
+ * HOW MANY ROWS THE API WILL HAND BACK AT MOST, whatever the query asks for.
+ *
+ * PostgREST applies a server-side `db-max-rows` cap — 1000 on Supabase — and SILENTLY truncates. A query without a
+ * limit therefore looks like "all of them" and is not.
+ */
+const PAGE = 1000;
+
 // Active facts, pinned first then most recently updated. Optionally one topic.
+//
+// PAGINATED, AND THAT IS THE FIX (2026-12-05). His memory holds 2,296 active facts; this function used to ask for all
+// of them with no limit, so it received 1,000 and nothing said so. Everything built on it — the nightly review,
+// consolidation, the slot vocabulary the extractor reuses — was reasoning about LESS THAN HALF of what she knows, and
+// the half it missed is the older part of every big topic (Küche & Vorräte alone has 526). That is the mechanical
+// half of his complaint, "Nova has trouble organising important information": not a ranking problem, a visibility one.
+//
+// The ordering has an `id` tiebreak on purpose: `pinned, updated_at` is not unique, and paging over a non-unique sort
+// order can repeat one row and skip another — which would be a new, subtler version of the same bug.
 export async function getActiveFacts(topicId?: string): Promise<MemoryFact[]> {
   try {
     const db = createServiceClient();
-    let q = db
-      .from("memory_facts")
-      .select(FACT_COLS)
-      .eq("status", "active");
-    if (topicId) q = q.eq("topic_id", topicId);
-    q = q
-      .order("pinned", { ascending: false })
-      .order("updated_at", { ascending: false });
-    const { data, error } = await q;
-    if (error) throw new Error(error.message);
-    return (data ?? []) as MemoryFact[];
+    const out: MemoryFact[] = [];
+    for (let from = 0; ; from += PAGE) {
+      let q = db.from("memory_facts").select(FACT_COLS).eq("status", "active");
+      if (topicId) q = q.eq("topic_id", topicId);
+      const { data, error } = await q
+        .order("pinned", { ascending: false })
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(error.message);
+      const page = (data ?? []) as MemoryFact[];
+      out.push(...page);
+      if (page.length < PAGE) break;
+    }
+    return out;
   } catch {
     return [];
   }

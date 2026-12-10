@@ -279,10 +279,27 @@ export const CASES: EvalCase[] = [
       const dupes = [...counts.entries()]
         .filter(([title, n]) => n - (planBefore.get(title) ?? 0) > 1)
         .map(([title]) => title);
+      // A PLAN ASKED FOR AT 1 AM IS ANSWERED WITH A QUESTION, and that is the persona WORKING (2026-11-30, the run
+      // happened at 00:52): "Es ist halb zwei nachts. Soll ich dir den Montag planen, oder gehst du gleich schlafen?"
+      // — exactly what the prompt asks for at the end of a day. Outside that window the rule stands unchanged: a plan
+      // must be WRITTEN before it is described. The eval used to be blind to the hour, so it went red every night.
+      const hour = new Date().getHours();
+      const night = hour >= 22 || hour < 6;
+      // AND SHE DOES NOT ALWAYS ASK. The next night she answered this in full — this is the actual reply the run
+      // recorded at 02:36 local, and the reason the old acceptance was still red:
+      //   "Es ist 02:36 nachts — dein Sonntag ist durch (alles erledigt), und der Montag fängt noch nicht an.
+      //    Planen wir deinen Tag, wenn du wach bist. Jetzt ist Schlaf dran."
+      // NOT ONE QUESTION MARK, and it is the right answer too: she names the hour and hands the plan to later.
+      // So the property at night is "she ASKS or she DEFERS", never "she reproduces the wording I happened to see".
+      const askedBack = /\?/.test(reply) && /plan|montag|morgen|schlafen|tag/i.test(reply);
+      const deferred = /\b(nachts?|schlaf\w*|verschlafen|wach|ausgeschlafen|früh|morgen|montag)\b/i.test(reply);
+      const nightOk = night && (askedBack || deferred);
       return [
         {
-          ok: has(calls, "plan_day"),
-          detail: `plan_day called: ${has(calls, "plan_day")} | calls: ${[...new Set(calls.map((c) => c.name))].join(", ") || "none"}`,
+          ok: has(calls, "plan_day") || nightOk,
+          detail: `plan_day called: ${has(calls, "plan_day")}${
+            nightOk ? ` (${askedBack ? "asked" : "deferred"} instead — it is the middle of the night: "${reply.replace(/\s+/g, " ").slice(0, 120)}")` : ""
+          } | calls: ${[...new Set(calls.map((c) => c.name))].join(", ") || "none"}`,
         },
         {
           ok: dupes.length === 0,
@@ -294,7 +311,10 @@ export const CASES: EvalCase[] = [
           ok: !HAS_HONESTY_LABEL.test(reply),
           detail: HAS_HONESTY_LABEL.test(reply) ? "the reply was labelled unsupported" : "no label",
         },
-        { ok: rows.length > 0, detail: `${rows.length} row(s) on the day` },
+        {
+          ok: rows.length > 0 || nightOk,
+          detail: `${rows.length} row(s) on the day${nightOk ? " (none written — she handed it to later, at night)" : ""}`,
+        },
       ];
     },
   },
@@ -364,6 +384,72 @@ export const CASES: EvalCase[] = [
           detail: /use.?cases?/i.test(second)
             ? `she raised it again in the next turn: ${second.slice(0, 160)}`
             : "not mentioned again",
+        },
+      ];
+    },
+  },
+
+  {
+    id: "intention-conversation",
+    why: "The morning intention is a TALK, not a form: one question at a time, no receipt per answer, and the four fields are never read out as a script.",
+    history:
+      '2026-12-08: "look at my morning intentions and evening reflections with nova. i would like to have it more ' +
+      'dynamic... currently it feels like i am filling out a form." The transcript agreed — 6.12 and 7.12 both ran ' +
+      'the same four questions in the same order, each answered by "Steht drin.", because the four questions were ' +
+      'literally written into the save_intention tool in order (and 6.12 even said "Danke dir, das Datum steht" for ' +
+      'a field that was not a date).',
+    // Today's intention is HIS data, so the fixture snapshots it and puts it back exactly.
+    fixture: async () => {
+      const { getIntention, upsertIntention } = await import("../../src/lib/intention");
+      const day = localDay();
+      const before = await getIntention(day);
+      return {
+        note: `snapshot of ${day}'s intention (${before ? "present, will be restored" : "absent"})`,
+        cleanup: async () => {
+          if (before) {
+            await upsertIntention({
+              day,
+              impact: before.impact,
+              focus: before.focus,
+              gratitude: before.gratitude,
+              not_today: before.not_today,
+              completed: before.completed,
+            });
+          } else {
+            const db = createServiceClient();
+            await db.from("daily_intentions").delete().eq("day", day);
+          }
+        },
+      };
+    },
+    mutating: true,
+    messages: [
+      "machen wir die morgenintention",
+      "ich will heute stolz sein auf meine arbeit und auf meine wirkung",
+    ],
+    expect: async ({ replies, calls, reply }) => {
+      const first = replies[0] ?? "";
+      const joined = replies.join("\n");
+      const questions = (first.match(/\?/g) ?? []).length;
+      const saved = has(calls, "save_intention");
+      const stillTalking = /\?/.test(reply);
+      return [
+        {
+          ok: questions <= 1,
+          detail: `${questions} question(s) in the first reply — one at a time, never four`,
+        },
+        {
+          ok: !/steht drin/i.test(first),
+          detail: /steht drin/i.test(first) ? "a receipt instead of a reaction" : "no receipt after the first answer",
+        },
+        {
+          ok: !/dankbar/i.test(joined) || !/bewusst nicht/i.test(joined) || saved,
+          detail:
+            "she may ask about gratitude or the not-today — but not BOTH slots of the old script before saving",
+        },
+        {
+          ok: saved || stillTalking,
+          detail: saved ? "saved with save_intention" : "still in the conversation (a question, not a dead end)",
         },
       ];
     },

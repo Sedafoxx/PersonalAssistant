@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OPTION_KINDS, type OptionKind } from "@/lib/options";
 import { type Slot, type SlotKind, type WeekWindow } from "@/lib/week";
+import { laneLayout, type Lane } from "@/lib/day-lanes";
+import { shiftIsoDay, weekMonday } from "@/lib/dates";
 
 // THE WEEK VIEW — his ask of 2026-10-14: "in the calendar i actually want a week view Monday to Sunday. Not
 // like it is today. and i wanna be able to add items like slots via click and then a dialog box appears like
@@ -18,15 +20,44 @@ import { type Slot, type SlotKind, type WeekWindow } from "@/lib/week";
 //      than scrolling sideways: no fixed column width, `minmax(0,1fr)` everywhere, truncated titles, 9px
 //      labels. A week that needs horizontal scrolling is a week he will not look at.
 //
+// TWO THINGS HE REPORTED ON 2026-12-07, fixed here:
+//
+//   · "wenn ich scrollen will, verschieb ich manchmal events. normalerweise sollt ich zum verschieben ein event
+//     halten und dann erst wirds verschiebbar." — TRUE, and it was a design mistake: `pointerdown` armed a move
+//     immediately and the block carried `touch-none`, so a scroll gesture that STARTS on a block could never
+//     scroll. Now the touch gesture is: HOLD (260 ms) → armed (a small vibration says so) → the block follows the
+//     finger; a swipe before that is a scroll and stays one, because nothing calls preventDefault until armed.
+//     The mouse keeps dragging on movement — a mouse cannot scroll a list by dragging.
+//   · "ich brauch einen day view weil manchmal gibt es parallele events wo ich dann nix sehe wenn sie übereinander
+//     sind." — a naive calendar draws two 18:00 blocks on the same pixels and the second one is invisible. The day
+//     view is ONE column at full width, and both views now lay overlapping blocks side by side (lib/day-lanes).
+//
 // The click-target is the SLOT, not the day: clicking 15:00 in Thursday's column opens the dialog prefilled
 // with Thursday 15:00. That is the whole interaction, and it is why the grid is made of half-hour rows.
 
 const DAY_ABBR = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+/** "Mo" … "So" for a `YYYY-MM-DD`, so ONE column and SEVEN columns are labelled by the same rule. */
+function weekdayLabel(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return DAY_ABBR[(d.getUTCDay() + 6) % 7] ?? "";
+}
+
+/** Today, as the calendar means it (a local calendar day, not lib/dates' 04:00 logical day). */
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 const START_HOUR = 6;
 const END_HOUR = 23;
 const ROW_MINUTES = 30;
 const ROW_H = 24; // px per half hour — compact enough for 17 hours to fit a phone screen with scrolling
 const ROWS = ((END_HOUR - START_HOUR) * 60) / ROW_MINUTES;
+/** How long a finger must stay put on a block before it becomes movable (his report, 2026-12-07). */
+const LONG_PRESS_MS = 260;
+/** Movement (px) before a touch counts as a SCROLL rather than a hold — comfortably above a shaky thumb. */
+const SCROLL_SLOP = 10;
 
 const KIND_LABEL: Record<SlotKind, string> = {
   event: "Termin",
@@ -126,15 +157,27 @@ export function WeekView({
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Week or ONE day (his ask of 2026-12-07: parallel events must not hide each other). */
+  const [view, setView] = useState<"week" | "day">("week");
+  /** The day the day-view shows. Its week is what gets requested, so stepping past Sunday loads the next week. */
+  const [day, setDay] = useState<string>(() => todayIso());
 
   // ---- drag and resize (2026-10-14, his "we need drag or resize") ----
   //
-  // Pointer events, no library. The block keeps hold of the pointer (`setPointerCapture`), so the gesture
-  // cannot be stolen by the scroll container halfway through — which is the classic way a drag "sticks".
+  // MOUSE: movement drags. A mouse cannot scroll a list by dragging, so nothing has to be learned.
   //
-  // TAP AND DRAG SHARE THE SAME GESTURE: under ~4px of movement nothing happened and the pointerup opens the
-  // dialog; past that it is a move. That matters because the alternative (a separate mode or a modifier key)
-  // is a thing to learn, and a calendar is not a thing anyone should have to learn twice.
+  // TOUCH: HOLD FIRST (his report of 2026-12-07 — "wenn ich scrollen will, verschieb ich manchmal events.
+  // normalerweise sollt ich zum verschieben ein event halten und dann erst wirds verschiebbar"). The touch
+  // gesture is handled by native, NON-PASSIVE listeners on the grid (see the effect below), because that is the
+  // only way to decide at the moment of movement whether it is a scroll or a move:
+  //   · a touch that moves more than SCROLL_SLOP before the hold ends → it is a SCROLL, we do nothing at all and
+  //     the browser scrolls the grid natively (nothing was prevented, nothing was captured);
+  //   · a touch that stays still for LONG_PRESS_MS → ARMED: the block is faded-in-place with a preview, a short
+  //     vibration says "you can move it now", and from then on every touchmove is prevented and drags.
+  // The old code armed the move on touchstart AND put `touch-none` on the block, so a scroll that began on a block
+  // could never scroll — it moved the appointment instead. That was the bug.
+  //
+  // TAP: a touch that never moves and never arms opens the dialog, exactly like a mouse click.
   //
   // WHAT CAN BE DRAGGED: anything with a clock — a Termin, Todo, Erinnerung or Option. An all-day block has no
   // time to move, so its dialog owns its day (and its own rule about what an all-day block means).
@@ -182,12 +225,17 @@ export function WeekView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the live gesture from dragRef
   }, [dragging]);
 
-  const today = useMemo(() => {
-    const d = new Date();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${d.getFullYear()}-${m}-${day}`;
-  }, []);
+  const today = useMemo(() => todayIso(), []);
+
+  /** The columns on screen: seven days, or the ONE day of the day view. */
+  const columns = useMemo(() => (view === "day" ? [day] : days), [view, day, days]);
+
+  // The day view follows the day it shows: stepping to another week's Monday asks for that week.
+  useEffect(() => {
+    if (view !== "day") return;
+    const wanted = weekMonday(day);
+    if (wanted !== monday) setMonday(wanted);
+  }, [view, day, monday]);
 
   // A LATE ANSWER MUST NOT WIN (2026-11-02). His report: "i hit the next week button and it jumps back and forth".
   // Two requests are enough to cause it: the one for the week he asked for a moment ago, and the one for the week
@@ -231,7 +279,131 @@ export function WeekView({
     return map;
   }, [slots]);
 
+  /** One lane map per day, so a column with two 18:00 blocks draws them side by side (lib/day-lanes). */
+  const lanesByDay = useMemo(() => {
+    const map = new Map<string, Map<string, Lane>>();
+    for (const [dayKey, list] of byDay) map.set(dayKey, laneLayout(list.filter((s) => !s.allDay)));
+    return map;
+  }, [byDay]);
+
   const thisWeek = days.includes(today);
+
+  // ---- THE TOUCH GESTURE: hold to move, swipe to scroll (his report, 2026-12-07) ----
+  //
+  // Native listeners on the grid, not React props: React attaches touch listeners PASSIVELY, and a passive
+  // listener cannot preventDefault — which is exactly the tool that decides "this touch is a move, not a scroll".
+  //
+  //   touchstart on a block → wait LONG_PRESS_MS (a timer). Nothing is captured, nothing is prevented.
+  //   touchmove before the timer, past SCROLL_SLOP → it was a scroll: drop the press, and because nothing was
+  //     prevented the grid scrolls as if the block were not there. THIS is the bug he reported.
+  //   the timer fires → ARMED: beginDragAt(origin), a 12 ms vibration, and every following move is prevented and
+  //     applied as a drag.
+  //   touchend → armed: commit (endDrag). Not armed and never moved: it was a tap, so open the block.
+  const pressRef = useRef<{
+    slot: Slot;
+    mode: "move" | "resize";
+    x: number;
+    y: number;
+    armed: boolean;
+    timer: number | null;
+  } | null>(null);
+
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+
+    const clearPress = (): void => {
+      const p = pressRef.current;
+      if (p?.timer) window.clearTimeout(p.timer);
+      pressRef.current = null;
+    };
+
+    const arm = (): void => {
+      const p = pressRef.current;
+      if (!p || p.armed) return;
+      p.armed = true;
+      p.timer = null;
+      try {
+        // The only signal a phone can give that the block is his to move now. iOS has no vibrate — silence is fine.
+        navigator.vibrate?.(12);
+      } catch {
+        /* not available */
+      }
+      beginDragAt(p.slot, p.mode, p.x, p.y);
+    };
+
+    const onTouchStart = (e: TouchEvent): void => {
+      if (e.touches.length !== 1) return; // a pinch belongs to the browser
+      const target = e.target as HTMLElement | null;
+      const node = target?.closest?.("[data-slot-id]") as HTMLElement | null;
+      const id = node?.dataset.slotId;
+      if (!id) return;
+      const slot = slots.find((s) => s.id === id);
+      if (!slot || slot.allDay) return;
+      const mode: "move" | "resize" = target?.closest?.("[data-slot-grip]") ? "resize" : "move";
+      const touch = e.touches[0];
+      if (!touch) return;
+      clearPress();
+      pressRef.current = {
+        slot,
+        mode,
+        x: touch.clientX,
+        y: touch.clientY,
+        armed: false,
+        timer: window.setTimeout(arm, LONG_PRESS_MS),
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent): void => {
+      const p = pressRef.current;
+      const touch = e.touches[0];
+      if (!p || !touch) return;
+      if (!p.armed) {
+        // Past the slop before the hold ended → a scroll. Let go of the press and touch nothing else.
+        if (Math.abs(touch.clientY - p.y) > SCROLL_SLOP || Math.abs(touch.clientX - p.x) > SCROLL_SLOP) clearPress();
+        return;
+      }
+      if (e.cancelable) e.preventDefault(); // the block owns this touch now; the grid must not scroll under it
+      onDragMove(touch);
+    };
+
+    const onTouchEnd = (): void => {
+      const p = pressRef.current;
+      if (!p) return;
+      const armed = p.armed;
+      clearPress();
+      if (armed) {
+        void endDrag();
+        return;
+      }
+      // A tap: open the block, and keep the synthetic click that follows from opening it a second time.
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+      openEdit(p.slot);
+    };
+
+    const onTouchCancel = (): void => {
+      clearPress();
+      if (dragRef.current) {
+        dragRef.current = null;
+        setDrag(null);
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchCancel);
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers read live state through refs (same as the drag)
+  }, [slots]);
 
   function moveWeek(delta: number) {
     // FUNCTIONAL, so two quick taps ADD UP instead of both computing from the same rendered value (which loses
@@ -328,23 +500,35 @@ export function WeekView({
   /**
    * One block: positioned, styled by its kind, draggable by its body and resizable from its bottom edge.
    *
-   * `touch-none` is deliberate: without it a touch drag would scroll the grid instead of moving the block, and
-   * a calendar gesture that turns into a scroll is the kind of thing that makes people stop using drag at all.
-   * The price is that a scroll gesture starting ON a block moves the block instead — the trade Google makes
-   * too, and the dialog is always there for exact times.
+   * NO `touch-none` (it was here until 2026-12-07 and it was the bug): a block that refuses the browser's touch
+   * actions cannot be scrolled past, so every swipe that began on an appointment moved the appointment. The
+   * gesture is decided in JS instead (see the touch effect above): nothing is prevented until the hold ends, so a
+   * swipe scrolls, and only an armed gesture drags.
+   *
+   * `lane` is the parallel-events layout from lib/day-lanes: with two blocks at 18:00 each gets half the column,
+   * so neither is invisible. With one block it is untouched (the full width).
    */
-  function renderBlock(slot: Slot) {
+  function renderBlock(slot: Slot, lane?: Lane) {
     const startMin = minutes(slot.start) ?? START_HOUR * 60;
     const endMin = minutes(slot.end) ?? startMin + 30;
     const top = ((startMin - START_HOUR * 60) / ROW_MINUTES) * ROW_H;
     const height = Math.max(ROW_H - 2, ((endMin - startMin) / ROW_MINUTES) * ROW_H - 2);
     const isReminder = slot.kind === "reminder";
     const beingDragged = drag?.slot.id === slot.id;
+    const laneStyle =
+      lane && lane.lanes > 1
+        ? {
+            left: `${(lane.lane / lane.lanes) * 100}%`,
+            width: `calc(${100 / lane.lanes}% - 1px)`,
+            right: "auto",
+          }
+        : {};
     return (
       <div
         key={slot.id}
-        className={`${blockClass(slot)} touch-none ${beingDragged ? "opacity-30" : ""}`}
-        style={{ top: Math.max(0, top), height }}
+        data-slot-id={slot.id}
+        className={`${blockClass(slot)} ${beingDragged ? "opacity-30" : ""}`}
+        style={{ top: Math.max(0, top), height, ...laneStyle }}
         onPointerDown={(e) => beginDrag(e, slot, "move")}
         onPointerMove={onDragMove}
         onPointerUp={() => void endDrag()}
@@ -359,9 +543,11 @@ export function WeekView({
         {isReminder ? "🔔 " : ""}
         <span className="font-medium">{slot.start ?? ""}</span> {slot.title}
         {/* The grip. Only where there is a duration to change: a reminder is a moment, not a span, and 11px
-            rather than 7 because a thumb is not a mouse pointer. */}
+            rather than 7 because a thumb is not a mouse pointer. `data-slot-grip` is what tells the touch gesture
+            that this press is a RESIZE and not a move. */}
         {!isReminder && (
           <span
+            data-slot-grip
             className="absolute bottom-0 left-0 right-0 h-[11px] cursor-ns-resize"
             onPointerDown={(e) => beginDrag(e, slot, "resize")}
             onPointerMove={onDragMove}
@@ -374,30 +560,36 @@ export function WeekView({
 
   const snap = (min: number) => Math.round(min / 15) * 15;
 
-  /** How wide one day column is right now — needed to turn a horizontal pixel move into a day change. */
+  /** How wide one column is right now — needed to turn a horizontal pixel move into a day change. */
   function columnWidth(): number {
     const rect = gridRef.current?.getBoundingClientRect();
-    return rect ? (rect.width - 30) / 7 : 44;
+    const count = Math.max(1, columns.length);
+    return rect ? (rect.width - 30) / count : 44;
   }
 
-  function beginDrag(e: React.PointerEvent, slot: Slot, mode: "move" | "resize") {
+  /**
+   * Arm a gesture at a point. Shared by the mouse (origin = the pointerdown) and by the touch hold (origin = the
+   * touch that started it), so both paths compute the move with identical maths.
+   */
+  function beginDragAt(
+    slot: Slot,
+    mode: "move" | "resize",
+    x: number,
+    y: number,
+    capture?: { el: Element; pointerId: number }
+  ) {
     if (slot.allDay) return;
-    e.stopPropagation();
-    // On touch, preventDefault here also suppresses the compatibility mouse events and Android's long-press
-    // text selection — both of which otherwise interrupt a drag halfway through, and both of which look like
-    // "the drag does not work" from the outside.
-    e.preventDefault();
     const startMin = minutes(slot.start) ?? START_HOUR * 60;
     const endMin = minutes(slot.end) ?? startMin + 30;
     // `currentTarget`, NOT `target`: the finger usually lands on the inner <span> (the time, the title), and
     // capturing on that would break the moment its text changes — which it does on every move.
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (capture) (capture.el as HTMLElement).setPointerCapture?.(capture.pointerId);
     movedRef.current = false;
     setDrag({
       slot,
       mode,
-      fromX: e.clientX,
-      fromY: e.clientY,
+      fromX: x,
+      fromY: y,
       startMin,
       endMin,
       dayIndex: Math.max(0, days.indexOf(slot.day)),
@@ -405,6 +597,18 @@ export function WeekView({
       start: startMin,
       end: endMin,
     });
+  }
+
+  /**
+   * THE MOUSE PATH ONLY. A mouse cannot scroll a list by dragging, so arming on pointerdown costs nothing there —
+   * and it keeps the desktop calendar feeling like every other one he knows. Touch is NOT handled here (it is the
+   * hold-to-arm effect below), which is why the pointerType check is the first thing that happens.
+   */
+  function beginDrag(e: React.PointerEvent, slot: Slot, mode: "move" | "resize") {
+    if (slot.allDay || e.pointerType !== "mouse") return;
+    e.stopPropagation();
+    e.preventDefault();
+    beginDragAt(slot, mode, e.clientX, e.clientY, { el: e.currentTarget, pointerId: e.pointerId });
   }
 
   /** Both a React pointer event and a native one fit this — which is what lets the window listeners reuse it. */
@@ -417,7 +621,8 @@ export function WeekView({
     movedRef.current = true;
 
     const minuteDelta = snap((dy / ROW_H) * ROW_MINUTES);
-    const dayDelta = Math.round(dx / columnWidth());
+    // ONE column means a sideways move means nothing: in the day view a block keeps its day and only moves in time.
+    const dayDelta = columns.length > 1 ? Math.round(dx / columnWidth()) : 0;
 
     let next: DragState;
     if (d.mode === "resize") {
@@ -427,8 +632,8 @@ export function WeekView({
     } else {
       const length = d.endMin - d.startMin;
       const start = Math.max(START_HOUR * 60, Math.min(END_HOUR * 60 - length, d.startMin + minuteDelta));
-      const dayIndex = Math.max(0, Math.min(6, d.dayIndex + dayDelta));
-      next = { ...d, start, end: start + length, day: days[dayIndex] ?? d.day };
+      const dayIndex = Math.max(0, Math.min(columns.length - 1, d.dayIndex + dayDelta));
+      next = { ...d, start, end: start + length, day: columns[dayIndex] ?? d.day };
     }
     // The ref advances immediately as well as the state: several pointermove events can land in one frame,
     // and each one must build on the last rather than on what React happened to have rendered.
@@ -484,27 +689,64 @@ export function WeekView({
     }
   }
 
-  const rangeLabel = days.length === 7 ? `${shortDate(days[0])} – ${shortDate(days[6])}` : "diese Woche";
+  /** The header's range: the week, or the day-view's ONE day (with its weekday, so "Di, 9.12." is unambiguous). */
+  const rangeLabel =
+    view === "day"
+      ? `${weekdayLabel(day)}, ${shortDate(day)}`
+      : days.length === 7
+        ? `${shortDate(days[0])} – ${shortDate(days[6])}`
+        : "diese Woche";
+
+  /** Open the day view on the day he is most likely looking at: today if it is on screen, else the first column. */
+  function openDayView() {
+    setDay(days.includes(today) ? today : (days[0] ?? today));
+    setView("day");
+  }
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
-      {/* ---- the week header: navigation, today, the view switch ---- */}
+      {/* ---- the header: navigation, today, week/day, month ---- */}
       <div className="flex items-center gap-1 border-b-[3px] border-black px-2 py-2">
-        <button className="dg-btn dg-btn-quiet h-8 w-7 text-[11px]" onClick={() => moveWeek(-1)} aria-label="vorige Woche">
+        <button
+          className="dg-btn dg-btn-quiet h-8 w-7 text-[11px]"
+          onClick={() => (view === "day" ? setDay((d) => shiftIsoDay(d, -1)) : moveWeek(-1))}
+          aria-label={view === "day" ? "voriger Tag" : "vorige Woche"}
+        >
           ‹
         </button>
-        <button className="dg-btn dg-btn-quiet h-8 w-7 text-[11px]" onClick={() => moveWeek(1)} aria-label="nächste Woche">
+        <button
+          className="dg-btn dg-btn-quiet h-8 w-7 text-[11px]"
+          onClick={() => (view === "day" ? setDay((d) => shiftIsoDay(d, 1)) : moveWeek(1))}
+          aria-label={view === "day" ? "nächster Tag" : "nächste Woche"}
+        >
           ›
         </button>
         <button
           className="dg-btn dg-btn-quiet ml-1 h-8 px-2 text-[9px]"
-          onClick={() => setMonday(today)}
-          disabled={thisWeek}
+          onClick={() => {
+            setDay(today);
+            setMonday(weekMonday(today));
+          }}
+          disabled={view === "day" ? day === today : thisWeek}
         >
           Heute
         </button>
-        <span className="dg-title dg-outline ml-1 truncate text-[10px] text-dg-lime">{rangeLabel}</span>
-        <button className="dg-btn dg-btn-quiet ml-auto h-8 px-2 text-[9px]" onClick={onSwitchToMonth}>
+        <span className="dg-title dg-outline ml-1 min-w-0 flex-1 truncate text-[10px] text-dg-lime">{rangeLabel}</span>
+        {/* THE DAY VIEW — his ask of 2026-12-07: "ich brauch einen day view weil manchmal gibt es parallele events
+            wo ich dann nix sehe wenn sie übereinander sind". */}
+        <button
+          className={`dg-btn h-8 px-2 text-[9px] ${view === "day" ? "dg-btn-lime" : "dg-btn-quiet"}`}
+          onClick={openDayView}
+        >
+          Tag
+        </button>
+        <button
+          className={`dg-btn h-8 px-2 text-[9px] ${view === "week" ? "dg-btn-lime" : "dg-btn-quiet"}`}
+          onClick={() => setView("week")}
+        >
+          Woche
+        </button>
+        <button className="dg-btn dg-btn-quiet h-8 px-2 text-[9px]" onClick={onSwitchToMonth}>
           Monat
         </button>
       </div>
@@ -520,28 +762,34 @@ export function WeekView({
       )}
 
       <div className="flex-1 overflow-auto">
-        {/* ---- the day header: seven narrow columns, Monday first ---- */}
-        <div className="sticky top-0 z-20 grid grid-cols-[30px_repeat(7,minmax(0,1fr))] border-b border-dg-ink bg-black/95">
+        {/* ---- the day header: seven narrow columns — or the ONE wide column of the day view ---- */}
+        <div
+          className="sticky top-0 z-20 grid border-b border-dg-ink bg-black/95"
+          style={{ gridTemplateColumns: `30px repeat(${Math.max(1, columns.length)}, minmax(0, 1fr))` }}
+        >
           <div />
-          {days.map((day, i) => (
+          {columns.map((columnDay) => (
             <button
-              key={day}
+              key={columnDay}
               className={`border-l border-dg-ink/60 px-0.5 py-1 text-center text-[9px] ${
-                day === today ? "bg-dg-lime/15 text-dg-lime" : "text-dg-bevel"
+                columnDay === today ? "bg-dg-lime/15 text-dg-lime" : "text-dg-bevel"
               }`}
-              onClick={() => openNew(day, 9 * 60)}
-              title={`${day}: 09:00 anlegen`}
+              onClick={() => openNew(columnDay, 9 * 60)}
+              title={`${columnDay}: 09:00 anlegen`}
             >
-              <span className="block leading-[11px]">{DAY_ABBR[i]}</span>
-              <span className="block text-[10px] leading-[12px]">{dayNumber(day)}</span>
+              <span className="block leading-[11px]">{weekdayLabel(columnDay)}</span>
+              <span className="block text-[10px] leading-[12px]">{dayNumber(columnDay)}</span>
             </button>
           ))}
         </div>
 
         {/* ---- all-day blocks: an appointment with no clock, an untimed todo ---- */}
-        <div className="grid grid-cols-[30px_repeat(7,minmax(0,1fr))] border-b border-dg-ink/60">
+        <div
+          className="grid border-b border-dg-ink/60"
+          style={{ gridTemplateColumns: `30px repeat(${Math.max(1, columns.length)}, minmax(0, 1fr))` }}
+        >
           <div className="px-0.5 text-right text-[8px] leading-[16px] text-dg-bevel-dark">ganz</div>
-          {days.map((day) => (
+          {columns.map((day) => (
             <div key={day} className="border-l border-dg-ink/60 px-[1px] py-[1px]">
               {(byDay.get(day) ?? [])
                 .filter((s) => s.allDay)
@@ -567,8 +815,12 @@ export function WeekView({
         {/* ---- the time grid ---- */}
         <div
           ref={gridRef}
-          className="grid select-none grid-cols-[30px_repeat(7,minmax(0,1fr))]"
-          style={{ height: ROWS * ROW_H }}
+          className="grid select-none"
+          style={{
+            gridTemplateColumns: `30px repeat(${Math.max(1, columns.length)}, minmax(0, 1fr))`,
+            height: ROWS * ROW_H,
+          }}
+          title="Zum Verschieben kurz halten, zum Scrollen wischen"
         >
           {/* hour labels */}
           <div className="relative">
@@ -583,7 +835,7 @@ export function WeekView({
             ))}
           </div>
 
-          {days.map((day) => {
+          {columns.map((day) => {
             const timed = (byDay.get(day) ?? []).filter((s) => !s.allDay);
             return (
               <div key={day} className="relative border-l border-dg-ink/60">
@@ -608,12 +860,12 @@ export function WeekView({
                   );
                 })}
 
-                {/* the blocks */}
+                {/* the blocks — each with its LANE, so two at 18:00 stand beside each other instead of on top */}
                 {timed
                   // EVERY block renders, including the one being dragged — it is faded rather than removed
                   // (see the note above: removing it releases the pointer capture and kills the gesture),
                   // while the PREVIEW below shows where it is going.
-                  .map((slot) => renderBlock(slot))}
+                  .map((slot) => renderBlock(slot, lanesByDay.get(day)?.get(slot.id)))}
 
                 {drag && drag.day === day && drag.slot.kind !== "reminder" && (
                   <div

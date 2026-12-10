@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { affirmationForDay, getAffirmations } from "@/lib/affirmations";
+import { getDayAffirmation } from "@/lib/affirmation-day";
 import { logicalDay } from "@/lib/dates";
 
 // TODAY'S AFFIRMATION, FOR A WIDGET AND FOR THE LOCK SCREEN (2026-10-19).
@@ -57,7 +58,10 @@ export async function GET(req: NextRequest) {
     const requested = Number(req.nextUrl.searchParams.get("line") ?? "");
     const pinned =
       Number.isInteger(requested) && requested >= 1 && requested <= list.length ? requested - 1 : null;
-    const text = pinned !== null ? list[pinned] : affirmationForDay(list, day);
+    // NOVA'S LINE FOR THE DAY WINS, unless he pinned one of his own (2026-12-08): the lock screen must show the same
+    // sentence as the Today tab, or the two disagree about what this morning is about.
+    const own = pinned === null ? await getDayAffirmation(day).catch(() => null) : null;
+    const text = pinned !== null ? list[pinned] : (own?.text ?? affirmationForDay(list, day));
     const format = req.nextUrl.searchParams.get("format") ?? "text";
 
     if (format === "text") {
