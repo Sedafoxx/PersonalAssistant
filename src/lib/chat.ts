@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { chatReasoning, llmClient, LLM_MODEL, withTurn } from "./llm";
+import { chatReasoning, isToolsEffortRefusal, llmClient, LLM_MODEL, withTurn } from "./llm";
 import { VOICE_RULES } from "./voice";
 import { TOOL_DEFINITIONS, executeTool, resultFailed } from "./claude-tools";
 import { recordToolEvent } from "./tool-events";
@@ -22,6 +22,17 @@ import {
 // client is also LAZY now — it used to be built at module load, which is the footgun that once
 // white-screened the app when a server-only key reached a client bundle.
 export { LLM_MODEL };
+
+/**
+ * LEARNED ONCE PER PROCESS, NOT ONCE PER TURN (2026-12-11).
+ *
+ * From gpt-5.4 on, the provider refuses `reasoning_effort` together with function tools:
+ * `400 Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. … set
+ * reasoning_effort to 'none'.` — measured on three models, with no parameter, `low` and `none`. `chatReasoning()`
+ * therefore answers "none" for the families measured so far; this flag is the safety net for the next release that
+ * changes the rule without telling us. It costs ONE refused call per warmed instance, not a dead turn.
+ */
+let toolsNeedNoEffort = false;
 
 // The ONE persona, and it has a name: Nova. Everything the assistant knows how
 // to do — capture, tool discipline, coaching, day planning — lives here, in one
@@ -424,7 +435,8 @@ async function runTurn(
       // slow: the answer looks right and nothing is written. So the fast path gets "medium" (~4.8s measured,
       // against 15.3s as-is), and anything that still needs longer is finished by the queue instead of the
       // stream (see the chat_turn job). Speed is a budget, not the goal.
-      ...chatReasoning(),
+      // THE ONE THING THE CHAT ALWAYS SENDS IS TOOLS (2026-12-11): with tools, this generation only accepts "none".
+      ...chatReasoning({ tools: true }),
       // THE ANSWER ARRIVES AS IT IS WRITTEN (2026-11-30). This is the fix for the wait itself: today's turns spent
       // 38-136 seconds inside ONE call and the screen showed a counter for all of it, because a reply that is not
       // streamed is only known when it is finished. Streamed, the first words reach him in about a second.
@@ -487,6 +499,15 @@ async function runTurn(
         }
         break;
       } catch (err) {
+        // A REFUSED SHAPE IS NOT A DEAD STREAM (see toolsNeedNoEffort): the connection was fine, the request was
+        // refused before any token. Correct the ONE parameter and go again, without spending the stream retry.
+        if (isToolsEffortRefusal(err) && !toolsNeedNoEffort) {
+          toolsNeedNoEffort = true;
+          console.log('  [chat] this model refuses reasoning_effort with tools — retrying the same request with "none"');
+          (request as unknown as { reasoning_effort?: string }).reasoning_effort = "none";
+          attempt--;
+          continue;
+        }
         const shown = streamedText.value.length > 0;
         console.log(
           `  [chat] the stream died after ${streamedText.value.length} char(s): ${

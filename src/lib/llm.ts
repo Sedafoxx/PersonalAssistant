@@ -355,8 +355,10 @@ export const LLM_MODEL = process.env.LLM_MODEL ?? "gpt-4o";
  * again rather than a sweep through every module.
  */
 export function outputLimit(tokens: number): { max_completion_tokens: number } | { max_tokens: number } {
-  // The gpt-5 family and the o-series reasoning models; everything else (DeepSeek, gpt-4o, gpt-4.1) takes max_tokens.
-  return /^(gpt-5|o[1-9])/i.test(LLM_MODEL)
+  // The gpt-5/gpt-6 families and the o-series reasoning models; everything else (DeepSeek, gpt-4o, gpt-4.1) takes
+  // max_tokens. `gpt-6` was added 2026-12-11 after measuring it: `400 Unsupported parameter: 'max_tokens' is not
+  // supported with this model. Use 'max_completion_tokens' instead.` — the same refusal gpt-5 gave, one generation on.
+  return /^(gpt-5|gpt-6|o[1-9])/i.test(LLM_MODEL)
     ? { max_completion_tokens: tokens }
     : { max_tokens: tokens };
 }
@@ -371,7 +373,7 @@ export function outputLimit(tokens: number): { max_completion_tokens: number } |
  * config change.
  */
 export function sampling(temperature: number): { temperature?: number } {
-  return /^(gpt-5|o[1-9])/i.test(LLM_MODEL) ? {} : { temperature };
+  return /^(gpt-5|gpt-6|o[1-9])/i.test(LLM_MODEL) ? {} : { temperature };
 }
 
 /**
@@ -389,11 +391,46 @@ export function sampling(temperature: number): { temperature?: number } {
  * It lives in THIS file on purpose: llm-test pins "the LLM_* switch is read in exactly one place", and that invariant
  * is what keeps a provider change a one-file change.
  */
-export function chatReasoning(): { reasoning_effort?: "minimal" | "low" | "medium" | "high" } {
+/**
+ * THE KNOB IS NOT AVAILABLE ON A TOOL CALL ANY MORE (2026-12-11, measured — this is the whole harness question).
+ *
+ * The chat loop ALWAYS sends tools, and from gpt-5.4 on the provider refuses effort and tools together on
+ * /v1/chat/completions:
+ *   `400 Function tools with reasoning_effort are not supported for gpt-5.6-luna in /v1/chat/completions.
+ *    To use function tools, use /v1/responses or set reasoning_effort to 'none'.`
+ *
+ * Measured on the same tiny tool call: no parameter → the same 400, `low` → the same 400, `none` → 200 and the
+ * tool is called (0 reasoning tokens, 1.2-1.3 s). So on this family the ONLY value the chat may send is "none";
+ * everything else is a dead turn. That is not a preference — it is the difference between answering and not.
+ *
+ * Two doors stay honest:
+ *   * the version rule below, so the normal path never pays for a refused call;
+ *   * `isToolsEffortRefusal()` + the retry in chat.ts, so the NEXT release that changes the rule costs one 400
+ *     per process instead of every turn. The model naming is a moving target: today `gpt-5` itself was retired and
+ *     gpt-5.6 / gpt-6 arrived, and only this error message told us what they accept.
+ *
+ * Deliberating *and* calling tools is what /v1/responses offers. That is a different API shape for every call site
+ * and is not done here; until then the choice is "tools, thinking off" or "no tools".
+ */
+const TOOLS_REFUSE_EFFORT = /^(gpt-5\.[4-9]|gpt-6|o[3-9])/i;
+
+export function chatReasoning(opts: { tools?: boolean } = {}): {
+  reasoning_effort?: "none" | "minimal" | "low" | "medium" | "high";
+} {
   const raw = (process.env.LLM_REASONING_EFFORT ?? "medium").trim().toLowerCase();
-  if (raw === "" || raw === "off" || raw === "default" || raw === "none") return {};
-  if (raw === "minimal" || raw === "low" || raw === "medium" || raw === "high") return { reasoning_effort: raw };
-  return { reasoning_effort: "medium" }; // a typo must not silently change the model's behaviour
+  const knob: "minimal" | "low" | "medium" | "high" =
+    raw === "minimal" || raw === "low" || raw === "medium" || raw === "high" ? raw : "medium";
+  const off = raw === "" || raw === "off" || raw === "default" || raw === "none";
+  if (opts.tools && TOOLS_REFUSE_EFFORT.test(LLM_MODEL)) return { reasoning_effort: "none" };
+  if (off) return {};
+  return { reasoning_effort: knob }; // a typo must not silently change the model's behaviour
+}
+
+/** Was this error the provider refusing `reasoning_effort` together with function tools? See above. */
+export function isToolsEffortRefusal(err: unknown): boolean {
+  const e = err as { status?: number; message?: string; error?: { message?: string } };
+  const text = `${e?.message ?? ""} ${e?.error?.message ?? ""}`;
+  return e?.status === 400 && /function tools with reasoning_effort are not supported/i.test(text);
 }
 
 /**
