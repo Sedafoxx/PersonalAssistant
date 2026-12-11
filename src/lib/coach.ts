@@ -7,7 +7,7 @@
 // second identity: there is ONE assistant, ONE prompt (src/lib/chat.ts) and ONE
 // memory store (src/lib/memory.ts). Read "coach" here as "the morning/evening
 // ritual", never as "the other agent".
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, sampling } from "./llm";
 import { VOICE_RULES } from "./voice";
 import { createServiceClient } from "./supabase";
 import { getGoals, type Goal } from "./goals";
@@ -756,8 +756,9 @@ export async function extractMemories(
     // temperature 0: extraction is parsing, not writing. The same sentence should
     // produce the same fact, or the store churns ("twice a week" one turn, "two
     // times per week" the next) and de-duplication by key has nothing stable to
-    // match on.
-    temperature: 0,
+    // match on. `sampling(0)` because gpt-5 refuses any value but its default —
+    // see the note in lib/llm.ts; on such a model the prompt has to carry it.
+    ...sampling(0),
     messages: [
       { role: "system", content: vocabulary ? `${MEMORY_SYSTEM}\n\n${vocabulary}` : MEMORY_SYSTEM },
       { role: "user", content: exchange },

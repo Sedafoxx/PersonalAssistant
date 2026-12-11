@@ -28,7 +28,7 @@ import { logicalDay } from "./dates";
 import { getGoals } from "./goals";
 import { getHabitSummaries, habitLine, keptInPeriod, shiftDay } from "./habits";
 import { getIntentionHistory, type DailyIntention } from "./intention";
-import { LIGHT_REASONING, llmClient, LLM_MODEL } from "./llm";
+import { LIGHT_REASONING, llmClient, LLM_MODEL, outputLimit } from "./llm";
 import { getReflectionHistory, type DailyReflection } from "./reflection";
 import { createServiceClient } from "./supabase";
 
@@ -229,7 +229,9 @@ export async function weeklyReview(days = 7, end = logicalDay()): Promise<Weekly
     //     of answer, `finish_reason: stop`.
     // The cap is therefore a PLATFORM constraint as much as a model one, and 6000 is the largest budget that
     // reliably finishes inside it.
-    max_tokens: 6000,
+    // (`outputLimit` because the field is called `max_completion_tokens` on gpt-5 and `max_tokens` here —
+    // see the note in lib/llm.ts. Same number, same intent.)
+    ...outputLimit(6000),
     messages: [
       { role: "system", content: REVIEW_SYSTEM },
       { role: "user", content: weekPrompt(sources) },

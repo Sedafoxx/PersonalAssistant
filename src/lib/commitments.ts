@@ -1,4 +1,4 @@
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, sampling } from "./llm";
 import { createServiceClient } from "./supabase";
 import { createItem, getItems } from "./db";
 import { getThread, getRecentChat } from "./chat-log";
@@ -217,8 +217,9 @@ export async function extractCommitments(
       // temperature 0: this is PARSING, not writing. The same sentence must yield
       // the same promise every time, or the ledger's own de-duplication (which
       // compares the words of the promise) fails against its own rephrasing and
-      // the same promise becomes two items with two due dates.
-      temperature: 0,
+      // the same promise becomes two items with two due dates. `sampling(0)`
+      // because gpt-5 refuses any value but its default (see lib/llm.ts).
+      ...sampling(0),
       messages: [
         { role: "system", content: COMMITMENT_SYSTEM },
         { role: "user", content: exchange },

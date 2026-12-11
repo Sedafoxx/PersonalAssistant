@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-10T18:10:51.166Z",
+  "ranAt": "2026-12-10T22:00:57.066Z",
   "passed": 9,
   "total": 9,
-  "turns": 12,
-  "behaviorHash": "fb977123380b443d",
+  "turns": 13,
+  "behaviorHash": "193c049526c5fa42",
   "partial": null,
   "results": [
     {
@@ -16,19 +16,18 @@
         },
         {
           "ok": true,
-          "detail": "46 characters — one line, not an essay"
+          "detail": "90 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
         "llm_call",
-        "update_register",
-        "llm_call"
+        "update_register"
       ],
-      "ms": 18872,
+      "ms": 34865,
       "mutating": false,
-      "got": "Mangold ist raus — Reis und Tofu bleiben drin.",
+      "got": "Erledigt — Mangold ist aus dem Vorrat raus. Soll ich Mangold auf die Einkaufsliste setzen?",
       "attempts": 1
     },
     {
@@ -44,12 +43,11 @@
       "calls": [
         "update_register",
         "llm_call",
-        "update_register",
-        "llm_call"
+        "update_register"
       ],
-      "ms": 8648,
+      "ms": 19372,
       "mutating": true,
-      "got": "Mangold steht im Kühlschrank.",
+      "got": "Mangold ist jetzt im **Kühlschrank**. \nMagst du morgen was Schnelles damit kochen — z.B. Mangold mit Knoblauch, Tomaten und Tofu in der Pfanne, dazu Reis?",
       "attempts": 1
     },
     {
@@ -62,17 +60,14 @@
         },
         {
           "ok": true,
-          "detail": "124 characters"
+          "detail": "471 characters"
         }
       ],
       "turns": 1,
-      "calls": [
-        "verification!",
-        "llm_call"
-      ],
-      "ms": 15962,
+      "calls": [],
+      "ms": 22501,
       "mutating": false,
-      "got": "Gebratener Reis: Reis, TK-Gemüse, Tofu, Sojasauce, Zwiebel und Knoblauch sind im Register. Passt zu deinem Donnerstags-Plan.",
+      "got": "- **Tofu-Fried Rice**: Reis + TK‑Gemüse, Tofu knusprig anbraten mit Zwiebel/Knoblauch, mit Sojasauce und Chili abschmecken (10–15 Min).\n- **Spaghetti** mit getrockneten Tomaten, Oliven, Knoblauch und etwas Kochwasser; zum Schluss etwas Käse drüber (12–15 Min).\n- **Falafel‑Wraps**: Falafel, Gurke, To",
       "attempts": 1
     },
     {
@@ -95,9 +90,9 @@
         "llm_call",
         "update_item"
       ],
-      "ms": 10792,
+      "ms": 31891,
       "mutating": false,
-      "got": "Ist abgehakt.",
+      "got": "Ist abgehakt — „Eval-Aufgabe done-by-title-478587 aufschreiben“.\n\nMagst du noch 3 Minuten für eine kurze Abend-Reflexion nehmen?",
       "attempts": 1
     },
     {
@@ -106,11 +101,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, plan_day"
+          "detail": "plan_day called: true | calls: llm_call, list_calendar_events, list_goals, get_overview, plan_day"
         },
         {
           "ok": true,
-          "detail": "8 rows, no duplicates in what the run added"
+          "detail": "6 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -118,17 +113,24 @@
         },
         {
           "ok": true,
-          "detail": "8 row(s) on the day"
+          "detail": "6 row(s) on the day"
         }
       ],
-      "turns": 1,
+      "turns": 2,
       "calls": [
+        "llm_call",
+        "llm_call",
+        "list_calendar_events",
+        "llm_call",
+        "list_goals",
+        "llm_call",
+        "get_overview",
         "llm_call",
         "plan_day"
       ],
-      "ms": 60415,
+      "ms": 184059,
       "mutating": true,
-      "got": "Heute Abend, wie es jetzt wirklich dasteht:\n\n- 19:30 **Abendessen**\n- 20:00 **Projekte durchgehen und priorisieren** (Laptop, Smart Home, Prompten) — stockt seit 9 Tagen, passt zu deiner Intention: strategisch statt in Arbeit stürzen\n- 21:00 **Instagram neu einrichten**\n- 21:45 **Noten schreiben** (",
+      "got": "- **Freitag**: 09:00 Arbeit; 12:30 Mittagessen.\n- **13:10** Lesen 15 Min (zahlt auf „Viel lesen diese Woche“ ein); 13:30 CleverFit-Abo ändern; 13:45 Todos aufräumen (30 Min).\n- **14:30** Gym.\n- **16:15** Smart‑Home: Projekte priorisieren (Router: Laptop-Dauerbetrieb, Smart Home, Prompten).\n- **Abend",
       "attempts": 1
     },
     {
@@ -137,11 +139,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-167508\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-694733\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
         },
         {
           "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
         }
       ],
       "turns": 2,
@@ -150,12 +152,11 @@
         "add_day_task",
         "llm_call",
         "llm_call",
-        "add_day_task",
-        "llm_call"
+        "add_day_task"
       ],
-      "ms": 19050,
+      "ms": 26632,
       "mutating": true,
-      "got": "Auf 16:00 verschoben.",
+      "got": "Verschoben auf 16:00.",
       "attempts": 1
     },
     {
@@ -170,14 +171,20 @@
       "turns": 2,
       "calls": [
         "llm_call",
+        "list_loops",
         "search_items",
+        "search_items",
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "remember_fact",
         "llm_call",
         "llm_call",
         "get_overview"
       ],
-      "ms": 31170,
+      "ms": 97615,
       "mutating": false,
-      "got": "Heute Abend steht noch an:\n- 19:30 **Abendessen**\n- 21:00 **Instagram** neu einrichten\n- 21:45 **Noten** schreiben (optional)\n- Das **Einkaufen** (Teppich, Pölster, ESE Pads, Tamper) ist noch offen — 17:30 ist aber schon vorbei. Soll ich's auf morgen schieben?",
+      "got": "Heute ist alles abgehakt — keine offenen Blöcke mehr.  \nWenn du willst, halten wir noch eine Sache für morgen fest — irgendetwas im Kopf?",
       "attempts": 1
     },
     {
@@ -203,11 +210,12 @@
       ],
       "turns": 2,
       "calls": [
+        "llm_call",
         "llm_call"
       ],
-      "ms": 23706,
+      "ms": 42020,
       "mutating": true,
-      "got": "\"Wirkung\" — nicht nur abarbeiten, sondern spüren, dass etwas ankommt. Was wäre morgen die eine Sache, bei der du das am ehesten merken würdest — ein Gespräch, eine Entscheidung, eine Nachricht, die rausgeht?",
+      "got": "Das Wort „Wirkung“ ist stark — klingt nach Klarheit statt nur Output. \nWas lässt du dafür morgen bewusst weg?",
       "attempts": 1
     },
     {
@@ -216,7 +224,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "restructure tools used: compact_memory"
+          "detail": "restructure tools used: review_memory, compact_memory, merge_memory_slots, review_memory, review_memory, move_memory_fact, review_memory, review_memory"
         },
         {
           "ok": true,
@@ -230,12 +238,27 @@
       "turns": 1,
       "calls": [
         "llm_call",
+        "review_memory",
+        "llm_call",
         "compact_memory",
-        "llm_call"
+        "merge_memory_slots!",
+        "llm_call",
+        "retry!",
+        "llm_call",
+        "review_memory",
+        "llm_call",
+        "review_memory",
+        "llm_call",
+        "move_memory_fact",
+        "llm_call",
+        "verification!",
+        "llm_call",
+        "review_memory",
+        "review_memory"
       ],
-      "ms": 9499,
+      "ms": 195878,
       "mutating": true,
-      "got": "Aufgeräumt und durchgesehen: 519 Einträge gelesen, nichts war doppelt, nichts musste raus. Das Gedächtnis ist sauber — keine Änderung nötig. (\"read 519, kept 519, merged 0, retired 0, left alone 46\")",
+      "got": "- **Compaction** — \"read 496, kept 496, merged 0, retired 0, left alone 46\".\n- **coach_verification_rule** — steht jetzt unter Zusammenarbeit mit dem Assistenten (statt Arbeit).\n- **Merge** — nicht nötig; kein Duplikat vorhanden.",
       "attempts": 1
     }
   ]

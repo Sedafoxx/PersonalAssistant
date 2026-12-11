@@ -343,6 +343,60 @@ export function llmClient(): OpenAI {
 export const LLM_MODEL = process.env.LLM_MODEL ?? "gpt-4o";
 
 /**
+ * THE OUTPUT LIMIT IS CALLED SOMETHING ELSE ON SOME MODELS (2026-12-10, measured).
+ *
+ * Switching Nova from `deepseek-v4-pro` to `gpt-5` was three env vars until the first real call: gpt-5 answers
+ * `400 Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.`
+ * Everything else in the shape we send — streaming with `stream_options.include_usage`, `reasoning_effort`,
+ * function calling, `response_format: json_object` — passed unchanged.
+ *
+ * So each call site now spreads this instead of naming the parameter, and the decision lives in ONE place. DeepSeek
+ * keeps `max_tokens` (it is the documented field there), which is what makes the fallback switch a config change
+ * again rather than a sweep through every module.
+ */
+export function outputLimit(tokens: number): { max_completion_tokens: number } | { max_tokens: number } {
+  // The gpt-5 family and the o-series reasoning models; everything else (DeepSeek, gpt-4o, gpt-4.1) takes max_tokens.
+  return /^(gpt-5|o[1-9])/i.test(LLM_MODEL)
+    ? { max_completion_tokens: tokens }
+    : { max_tokens: tokens };
+}
+
+/**
+ * AND THE SAMPLING TEMPERATURE IS FIXED THE SAME WAY (2026-12-10, measured).
+ *
+ * gpt-5: `400 Unsupported value: 'temperature' does not support 0.6 with this model. Only the default (1) value is
+ * supported.` Four call sites pass one — the two affirmation writers (0.6 / 0.5, for variety) and the two PARSERS
+ * (temperature 0, because extraction must not be creative). On a model that only allows 1, the parameter is left out
+ * and the intent is carried by the prompt instead; on DeepSeek nothing changes, which is what keeps the fallback a
+ * config change.
+ */
+export function sampling(temperature: number): { temperature?: number } {
+  return /^(gpt-5|o[1-9])/i.test(LLM_MODEL) ? {} : { temperature };
+}
+
+/**
+ * HOW HARD THE CHAT THINKS — a KNOB, because the model changed (2026-12-10).
+ *
+ * "medium" was measured against `deepseek-v4-pro`: "low" lost the eval twice, so medium was the floor that still wrote
+ * its tools. On a stronger model that ceiling is no longer obviously right — its whole advantage is deliberation — and
+ * what actually limits it is the 300 s route ceiling, not taste.
+ *
+ * Measured on gpt-5, same case, two settings: medium → median 14.3 s per call, and it asked before planning; high →
+ * median 58 s (max 75.5 s), planned immediately and read more. High is too close to the ceiling for a turn that needs
+ * several calls, so medium stays the default and the dial lives here: `LLM_REASONING_EFFORT=low|medium|high`, empty or
+ * "default" leaves the parameter OUT so the model uses its own depth.
+ *
+ * It lives in THIS file on purpose: llm-test pins "the LLM_* switch is read in exactly one place", and that invariant
+ * is what keeps a provider change a one-file change.
+ */
+export function chatReasoning(): { reasoning_effort?: "minimal" | "low" | "medium" | "high" } {
+  const raw = (process.env.LLM_REASONING_EFFORT ?? "medium").trim().toLowerCase();
+  if (raw === "" || raw === "off" || raw === "default" || raw === "none") return {};
+  if (raw === "minimal" || raw === "low" || raw === "medium" || raw === "high") return { reasoning_effort: raw };
+  return { reasoning_effort: "medium" }; // a typo must not silently change the model's behaviour
+}
+
+/**
  * FOR THE SCHEDULED WRITERS, NOT FOR THE CHAT (2026-10-25).
  *
  * A weekly review, a nightly review, a consolidation: these turn data that was already gathered into prose and

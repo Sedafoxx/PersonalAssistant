@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { llmClient, LLM_MODEL, withTurn } from "./llm";
+import { chatReasoning, llmClient, LLM_MODEL, withTurn } from "./llm";
 import { VOICE_RULES } from "./voice";
 import { TOOL_DEFINITIONS, executeTool, resultFailed } from "./claude-tools";
 import { recordToolEvent } from "./tool-events";
@@ -424,7 +424,7 @@ async function runTurn(
       // slow: the answer looks right and nothing is written. So the fast path gets "medium" (~4.8s measured,
       // against 15.3s as-is), and anything that still needs longer is finished by the queue instead of the
       // stream (see the chat_turn job). Speed is a budget, not the goal.
-      ...{ reasoning_effort: "medium" },
+      ...chatReasoning(),
       // THE ANSWER ARRIVES AS IT IS WRITTEN (2026-11-30). This is the fix for the wait itself: today's turns spent
       // 38-136 seconds inside ONE call and the screen showed a counter for all of it, because a reply that is not
       // streamed is only known when it is finished. Streamed, the first words reach him in about a second.

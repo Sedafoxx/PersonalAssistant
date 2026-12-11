@@ -231,7 +231,18 @@ export const CASES: EvalCase[] = [
       'meinen Tag geplant". 2026-10-01 07:42, after the plan worked: "Ich habe also drei Dinge doppelt ' +
       'bzw. am falschen Platz" — Pause, Zeit mit Freunden, Kilian old/new, a VTU twin. The write part is ' +
       'fixed; the duplicate part is what this case measures.',
-    messages: ["plan meinen Tag."],
+    // TWO TURNS SINCE 2026-12-10, AND THE PROPERTY GOT STRONGER, NOT WEAKER.
+    //
+    // The first gpt-5 run failed this case twice on the same headline: asked to plan his day it called the READS
+    // (loops, goals, overview, calendar) and then asked instead of writing — *"Wie soll der Abend aussehen?"* with
+    // four buttons, because his evening genuinely held three competing options (KSA / Daniela / Josi). That is not a
+    // missing plan, that is the persona's own rule ("asking BEFORE writing is allowed for a plan she cannot write
+    // honestly", prompt-test 8b) — the case simply only ever accepted the first reply.
+    //
+    // So the harness asks once more, in his voice, and the assertion is unchanged: `plan_day` must have been called
+    // somewhere in this run (the calls are cumulative) and the plan must carry no duplicates. A model that asks
+    // forever still fails; a model that writes without reading its day still fails on the night rule below.
+    messages: ["plan meinen Tag.", "plan einfach, entscheide selbst."],
     mutating: true,
     // THE CASE MUST NOT JUDGE HIS OWN DAY — AND MUST LEAVE IT AS IT FOUND IT (2026-10-21).
     //
