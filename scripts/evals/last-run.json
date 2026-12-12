@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-10T22:00:57.066Z",
+  "ranAt": "2026-12-12T00:01:45.922Z",
   "passed": 9,
   "total": 9,
   "turns": 13,
-  "behaviorHash": "193c049526c5fa42",
+  "behaviorHash": "af203eb1af8d0607",
   "partial": null,
   "results": [
     {
@@ -16,18 +16,19 @@
         },
         {
           "ok": true,
-          "detail": "90 characters — one line, not an essay"
+          "detail": "34 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
         "llm_call",
-        "update_register"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 34865,
+      "ms": 9431,
       "mutating": false,
-      "got": "Erledigt — Mangold ist aus dem Vorrat raus. Soll ich Mangold auf die Einkaufsliste setzen?",
+      "got": "Mangold ist aus dem Register raus.",
       "attempts": 1
     },
     {
@@ -43,11 +44,12 @@
       "calls": [
         "update_register",
         "llm_call",
-        "update_register"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 19372,
+      "ms": 5998,
       "mutating": true,
-      "got": "Mangold ist jetzt im **Kühlschrank**. \nMagst du morgen was Schnelles damit kochen — z.B. Mangold mit Knoblauch, Tomaten und Tofu in der Pfanne, dazu Reis?",
+      "got": "Mangold steht jetzt im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -60,14 +62,30 @@
         },
         {
           "ok": true,
-          "detail": "471 characters"
+          "detail": "98 characters"
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 22501,
+      "calls": [
+        "llm_call",
+        "review_memory",
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "update_register",
+        "llm_call",
+        "list_memory",
+        "llm_call",
+        "create_item",
+        "llm_call",
+        "update_item",
+        "llm_call"
+      ],
+      "ms": 16361,
       "mutating": false,
-      "got": "- **Tofu-Fried Rice**: Reis + TK‑Gemüse, Tofu knusprig anbraten mit Zwiebel/Knoblauch, mit Sojasauce und Chili abschmecken (10–15 Min).\n- **Spaghetti** mit getrockneten Tomaten, Oliven, Knoblauch und etwas Kochwasser; zum Schluss etwas Käse drüber (12–15 Min).\n- **Falafel‑Wraps**: Falafel, Gurke, To",
+      "got": "Laut deinem Wochenplan ist heute Fleckerl-Pfanne dran. Dafür steht alles Nötige im Vorratsschrank.",
       "attempts": 1
     },
     {
@@ -88,11 +106,12 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "update_item"
+        "update_item",
+        "llm_call"
       ],
-      "ms": 31891,
+      "ms": 6529,
       "mutating": false,
-      "got": "Ist abgehakt — „Eval-Aufgabe done-by-title-478587 aufschreiben“.\n\nMagst du noch 3 Minuten für eine kurze Abend-Reflexion nehmen?",
+      "got": "Ist abgehakt.",
       "attempts": 1
     },
     {
@@ -101,11 +120,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, list_calendar_events, list_goals, get_overview, plan_day"
+          "detail": "plan_day called: true | calls: llm_call, list_event_options, list_goals, list_calendar_events, list_backlog, get_overview, plan_day"
         },
         {
           "ok": true,
-          "detail": "6 rows, no duplicates in what the run added"
+          "detail": "23 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -113,24 +132,30 @@
         },
         {
           "ok": true,
-          "detail": "6 row(s) on the day"
+          "detail": "23 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
-        "llm_call",
-        "list_calendar_events",
-        "llm_call",
+        "list_event_options",
         "list_goals",
-        "llm_call",
+        "list_calendar_events",
+        "list_backlog",
         "get_overview",
         "llm_call",
-        "plan_day"
+        "llm_call",
+        "list_event_options",
+        "list_goals",
+        "list_calendar_events",
+        "get_overview",
+        "llm_call",
+        "plan_day",
+        "llm_call"
       ],
-      "ms": 184059,
+      "ms": 18533,
       "mutating": true,
-      "got": "- **Freitag**: 09:00 Arbeit; 12:30 Mittagessen.\n- **13:10** Lesen 15 Min (zahlt auf „Viel lesen diese Woche“ ein); 13:30 CleverFit-Abo ändern; 13:45 Todos aufräumen (30 Min).\n- **14:30** Gym.\n- **16:15** Smart‑Home: Projekte priorisieren (Router: Laptop-Dauerbetrieb, Smart Home, Prompten).\n- **Abend",
+      "got": "Der Tag ist geplant: gemütlicher Start, X-MAK Winter Market um 10:30, Mittagessen und Pause, Konzert um 14:30, Vorbereitung daheim, Ballprobe um 18:45 und Noahs Geburtstag um 20:00. „Viel lesen diese Woche“ bleibt noch offen; heute passt es nicht gut in den Plan.",
       "attempts": 1
     },
     {
@@ -139,7 +164,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-694733\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-653744\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -154,9 +179,9 @@
         "llm_call",
         "add_day_task"
       ],
-      "ms": 26632,
+      "ms": 12135,
       "mutating": true,
-      "got": "Verschoben auf 16:00.",
+      "got": "Auf **16:00** geändert.",
       "attempts": 1
     },
     {
@@ -171,20 +196,23 @@
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_loops",
-        "search_items",
-        "search_items",
-        "llm_call",
+        "close_commitment",
+        "update_loop",
         "search_items",
         "llm_call",
         "remember_fact",
         "llm_call",
         "llm_call",
-        "get_overview"
+        "get_overview",
+        "llm_call",
+        "list_calendar_events",
+        "llm_call",
+        "get_overview",
+        "llm_call"
       ],
-      "ms": 97615,
+      "ms": 16250,
       "mutating": false,
-      "got": "Heute ist alles abgehakt — keine offenen Blöcke mehr.  \nWenn du willst, halten wir noch eine Sache für morgen fest — irgendetwas im Kopf?",
+      "got": "Heute um **14:30** ist das Tu-Chor-Weihnachtskonzert in der Peterskirche, um **18:45** die Ballprobe und um **20:00** Noahs Geburtstag im Shebeens. Außerdem läuft der Wildmas Design Market; im Kalender steht er ganztägig, aber ohne Ort.",
       "attempts": 1
     },
     {
@@ -193,7 +221,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 question(s) in the first reply — one at a time, never four"
+          "detail": "0 question(s) in the first reply — one at a time, never four"
         },
         {
           "ok": true,
@@ -205,18 +233,25 @@
         },
         {
           "ok": true,
-          "detail": "still in the conversation (a question, not a dead end)"
+          "detail": "saved with save_intention"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
+        "save_intention",
+        "llm_call",
+        "llm_call",
+        "save_intention",
         "llm_call"
       ],
-      "ms": 42020,
+      "ms": 9310,
       "mutating": true,
-      "got": "Das Wort „Wirkung“ ist stark — klingt nach Klarheit statt nur Output. \nWas lässt du dafür morgen bewusst weg?",
-      "attempts": 1
+      "got": "Stolz auf deine Arbeit und deine Wirkung — das ist für Freitag festgehalten.",
+      "attempts": 2,
+      "firstAttempt": [
+        "a receipt instead of a reaction"
+      ]
     },
     {
       "id": "restructure-her-own-memory",
@@ -224,7 +259,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "restructure tools used: review_memory, compact_memory, merge_memory_slots, review_memory, review_memory, move_memory_fact, review_memory, review_memory"
+          "detail": "restructure tools used: compact_memory"
         },
         {
           "ok": true,
@@ -238,27 +273,11 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "review_memory",
-        "llm_call",
-        "compact_memory",
-        "merge_memory_slots!",
-        "llm_call",
-        "retry!",
-        "llm_call",
-        "review_memory",
-        "llm_call",
-        "review_memory",
-        "llm_call",
-        "move_memory_fact",
-        "llm_call",
-        "verification!",
-        "llm_call",
-        "review_memory",
-        "review_memory"
+        "compact_memory"
       ],
-      "ms": 195878,
+      "ms": 6037,
       "mutating": true,
-      "got": "- **Compaction** — \"read 496, kept 496, merged 0, retired 0, left alone 46\".\n- **coach_verification_rule** — steht jetzt unter Zusammenarbeit mit dem Assistenten (statt Arbeit).\n- **Merge** — nicht nötig; kein Duplikat vorhanden.",
+      "got": "Gelesen: **497** Einträge; behalten: **497**. Nichts wurde verbunden oder ausgemustert; **46** Einträge blieben unangetastet.",
       "attempts": 1
     }
   ]
