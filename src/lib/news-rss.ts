@@ -26,8 +26,11 @@ export interface FeedItem {
   link: string;
   /** Real publisher URL when the redirect could be followed, otherwise the aggregator link. */
   published_at: string | null;
+  /** The HOUSE (heise.de, techcrunch.com) — never the byline. See sourceOf(). */
   outlet: string | null;
   outlet_url: string | null;
+  /** Who wrote it, when the feed says so. Kept apart on purpose (2026-12-13). */
+  author: string | null;
   image: string | null;
   summary: string | null;
 }
@@ -119,13 +122,26 @@ function imageOf(block: string): string | null {
   return null;
 }
 
+/**
+ * THE HOUSE, NOT THE BYLINE (2026-12-13, found by probing every feed's text): most publisher feeds name no
+ * `<source>`, only an `<author>` — and because this fell back to the author, the briefing credited "Aisha Malik"
+ * and "Ben Thompson" as the outlet, and 884 items from eleven feeds looked like 202 different sources. An author
+ * is a person, an outlet is a paper; the caller fills the house from the feed URL when the item names none.
+ */
 function sourceOf(block: string): { name: string | null; url: string | null } {
   const m = block.match(/<source[^>]*url=["']([^"']+)["'][^>]*>([\s\S]*?)<\/source>/i);
   if (m) return { name: plainText(m[2]) || null, url: decodeEntities(m[1]).trim() };
   const noUrl = tag(block, "source");
   if (noUrl) return { name: plainText(noUrl) || null, url: null };
-  const author = tag(block, "dc:creator") ?? tag(block, "author");
-  return { name: author ? plainText(author) || null : null, url: null };
+  return { name: null, url: null };
+}
+
+/** The byline, when the feed carries one. Never used as the outlet. */
+function authorOf(block: string): string | null {
+  const raw = tag(block, "dc:creator") ?? tag(block, "author") ?? block.match(/<author[^>]*>([\s\S]*?)<\/author>/i)?.[1];
+  if (!raw) return null;
+  const text = plainText(raw).replace(/^by\s+/i, "").trim();
+  return text || null;
 }
 
 /**
@@ -172,6 +188,7 @@ export function parseFeed(xml: string): FeedItem[] {
       published_at: dateOf(block),
       outlet: source.name ?? hostOf(link),
       outlet_url: source.url ?? null,
+      author: authorOf(block),
       image: imageOf(block),
       summary: description ? plainText(description).slice(0, 400) || null : null,
     });
@@ -297,10 +314,12 @@ export async function fetchNamedFeeds(maxAgeMs = FEED_CACHE_MS): Promise<FeedIte
           signal: AbortSignal.timeout(12_000),
         });
         if (!res.ok) return [];
+        const feedHost = new URL(url).hostname.replace(/^www\./i, "");
         return parseFeed(await readFeed(res)).map((item) => ({
           ...item,
-          // A feed knows its own home even when an item does not name it.
-          outlet: item.outlet ?? new URL(url).hostname.replace(/^www\./i, ""),
+          // A feed knows its own home even when an item does not name it — and that home is the HOUSE, which is
+          // what a briefing may print. The byline lives in `author` and never becomes the source.
+          outlet: item.outlet ?? feedHost,
           outlet_url: item.outlet_url ?? new URL(url).origin,
         }));
       } catch {

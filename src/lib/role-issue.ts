@@ -29,6 +29,8 @@ export interface IssueItem {
   url: string;
   outlet: string | null;
   published_at: string | null;
+  /** No article text could be read (paywall, JS-only page). It stays a note, never the lead. */
+  paywalled?: boolean;
 }
 
 export interface IssueSection {
@@ -312,6 +314,7 @@ Du bekommst die Storys der Woche (Nummer, Titel, Ressort, Score, Quellen, warum 
 
 REGELN
 - TIEFE STATT KÜRZE: er will aus dem Heft etwas mitnehmen. Lieber drei Beiträge mit Substanz als sechs Andeutungen.
+- DER AUFMACHER BRAUCHT EINEN AUSZUG. Eine Story, bei der "Auszug: nicht lesbar" steht, ist hinter einer Paywall: sie darf als kurze Notiz erscheinen ("hinter der Paywall: …", ein Satz zur Einordnung), aber NIEMALS der Aufmacher sein. Für den Aufmacher nimm eine Story MIT Auszug.
 - Aber nichts erfinden: was nicht im Auszug oder in der Einordnung steht, behauptest du NICHT. Keine Zahl, keine Frist, kein Name, kein Zitat, das dort nicht steht. Wenn ein Auszug fehlt oder dünn ist, schreibe kürzer und sage, worum es geht — nie ausschmücken.
 - ÜBER VTU WEISST DU NUR, DASS ER DORT ARBEITET. Was die Firma macht, wie gross sie ist, welche Produkte sie hat: unbekannt. Schreibe nicht "Unternehmen wie VTU, die KI-Lösungen entwickeln" — schreibe "bei VTU" und bleib bei seiner Rolle.
 - Nicht alles aufnehmen: was seine Rolle nicht berührt, lässt du weg.
@@ -331,6 +334,18 @@ const TEXT_UA =
  * `null` and the piece is then written from its title — shorter, honestly, rather than padded with guesses.
  * Google News links resolve to nothing (see news-rss), so those stories simply have no excerpt.
  */
+/**
+ * A PAYWALL ANNOUNCES ITSELF IN THE TITLE (2026-12-13, measured house by house): heise puts "heise+ |" or
+ * "heise-Angebot:" in front of everything it sells, diePresse and derStandard append "[premium]", others say
+ * "nur für Abonnenten". Those items rarely give text, and a teaser is not an article — so they are labelled
+ * instead of written up, and never become the cover story.
+ */
+export function looksPaywalled(title: string): boolean {
+  return /(^\s*heise\+|heise-angebot|\[premium\]|\(premium\)|nur f(ü|ue)r abonnenten|^paywall\b)/i.test(
+    String(title ?? "")
+  );
+}
+
 export async function fetchArticleText(url: string, maxChars = 4000): Promise<string | null> {
   try {
     const { resolvePublisherUrl } = await import("./news-rss");
@@ -457,7 +472,20 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
   // schon viel zu kurz"). Ten pages, in parallel, once a week; a story whose page cannot be read keeps its title
   // and is written shorter rather than padded.
   const texts = await Promise.all(stories.slice(0, 10).map((s) => fetchArticleText(s.sources[0]?.url ?? "")));
-  console.log(`  [issue] ${weekStart}: ${texts.filter(Boolean).length}/${texts.length} Artikeltexte gelesen`);
+  const readable = texts
+    .map((t, i) => (t && !looksPaywalled(stories[i]?.title ?? "") ? i + 1 : 0))
+    .filter((n) => n > 0);
+  console.log(
+    `  [issue] ${weekStart}: ${readable.length}/${texts.length} Artikeltexte gelesen` +
+      (readable.length < texts.length ? ` (ohne Text: ${stories.slice(0, 10).length - readable.length}, meist Paywall)` : "")
+  );
+  // THE LEAD MUST BE ONE HE CAN ACTUALLY READ (2026-12-13, his question: "Paywall Artikel müssen wir rausnehmen
+  // oder?"). Not removed — a paywalled story is still worth a one-line note, because knowing THAT it exists is
+  // information. But the cover story cannot be written from a headline, so the model is told which numbers carry
+  // an excerpt, and a reply that ignores it is not accepted.
+  const leadRule = readable.length
+    ? `\n\nWICHTIG FUER DIESES HEFT: der Aufmacher (Feld "i") MUSS eine dieser Storys sein — nur sie haben einen Auszug: ${readable.join(", ")}.`
+    : "";
 
   // AN EMPTY RUN IS NOT A THIN ISSUE (2026-12-13, first live run): `finish=stop` with 1,893 completion tokens of
   // which ALL 1,893 were reasoning and not one character of JSON — the failure that once cost him a morning of
@@ -475,15 +503,20 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
         { role: "system", content: ISSUE_SYSTEM },
         {
           role: "user",
-          content: `Woche ${from} bis ${to}. Storys:\n\n${renderStories(stories, texts)}`,
+          content: `Woche ${from} bis ${to}. Storys:\n\n${renderStories(stories, texts)}${leadRule}`,
         },
       ],
     });
 
+  // A reply is only usable when its lead can be written from an excerpt: a cover story resting on a paywalled
+  // headline is the "headline with a sentence" he rejected this morning, just longer.
+  const usable = (p: ParsedIssue | null): p is ParsedIssue =>
+    !!p && (readable.length === 0 || !!texts[p.lead.i - 1]);
+
   let res = await ask(8000);
   let raw = res.choices[0]?.message?.content ?? "";
   let parsed = parseIssueReply(raw, stories.length);
-  if (!parsed) {
+  if (!usable(parsed)) {
     const usage = (res.usage ?? {}) as {
       completion_tokens?: number;
       completion_tokens_details?: { reasoning_tokens?: number };
@@ -497,7 +530,7 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
     raw = res.choices[0]?.message?.content ?? "";
     parsed = parseIssueReply(raw, stories.length);
   }
-  if (!parsed) {
+  if (!usable(parsed)) {
     const usage = (res.usage ?? {}) as { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
     console.warn(
       `  [issue] ${weekStart}: the reply was not a usable issue — nothing written. finish=${res.choices[0]?.finish_reason ?? "?"} ` +
@@ -510,7 +543,16 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
   const asItem = (i: number, headline: string, body: string): IssueItem => {
     const s = stories[i - 1];
     const first = s.sources[0];
-    return { headline, body, url: first?.url ?? "", outlet: first?.outlet ?? null, published_at: first?.published_at ?? null };
+    return {
+      headline,
+      body,
+      url: first?.url ?? "",
+      outlet: first?.outlet ?? null,
+      published_at: first?.published_at ?? null,
+      // No excerpt = paywall or a JS-only page. The item stays, because "this exists" is information; the UI
+      // labels it and the lead rule above keeps it off the cover.
+      paywalled: !texts[i - 1] || looksPaywalled(s.title),
+    };
   };
 
   const leadStory = stories[parsed.lead.i - 1];

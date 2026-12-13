@@ -9,6 +9,7 @@
 //   · a reply that looks like JSON but is not an issue (half a magazine written into the table).
 import {
   clipProse,
+  looksPaywalled,
   groupStories,
   issueWindow,
   parseIssueReply,
@@ -138,6 +139,15 @@ const wall =
 check("a wall of six sentences becomes two paragraphs", toParagraphs(wall, 2).split("\n\n").length === 2);
 check("…and three by default", toParagraphs(wall).split("\n\n").length === 3);
 check("a short block stays one block", toParagraphs("Kurz und gut.") === "Kurz und gut.");
+
+// PAYWALLS ANNOUNCE THEMSELVES (2026-12-13, measured: heise.de gave text for 0 of 2 probed items because both
+// were premium). A labelled item may be a note; it may never be the cover story.
+check("heise+ is a paywall", looksPaywalled("heise+ | Sechs Dateimanager im Test"));
+check("a heise shop offer is one too", looksPaywalled("heise-Angebot: Jetzt im Abo"));
+check("[premium] is a paywall", looksPaywalled("Zertrampelte Nachtblumen im Musikverein [premium]"));
+check("(premium) too", looksPaywalled("Die Lage im Nahost-Konflikt (premium)"));
+check("a normal headline is not", !looksPaywalled("EU AI Act: Was Unternehmen beachten müssen"));
+check("heise without the plus is not", !looksPaywalled("heise online: Neue Studie veröffentlicht"));
 
 check("junk returns null", parseIssueReply("kein json", 3) === null);
 check(

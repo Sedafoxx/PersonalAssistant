@@ -22,6 +22,8 @@ interface IssueItem {
   url: string;
   outlet: string | null;
   published_at: string | null;
+  /** No text could be read — behind a paywall. Marked, never invented over. */
+  paywalled?: boolean;
 }
 
 interface IssueLead extends IssueItem {
@@ -63,7 +65,7 @@ function shortDay(iso: string | null): string {
 }
 
 function Byline({ item }: { item: IssueItem }) {
-  const bits = [item.outlet, shortDay(item.published_at)].filter(Boolean);
+  const bits = [item.outlet, shortDay(item.published_at), item.paywalled ? "hinter der Paywall" : null].filter(Boolean);
   return <p className="mt-1 text-[10px] uppercase tracking-wide text-dg-bevel-dark">{bits.join(" · ")}</p>;
 }
 

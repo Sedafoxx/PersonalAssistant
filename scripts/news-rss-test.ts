@@ -89,6 +89,20 @@ check("the source url is kept", googleItems[0]?.outlet_url === "https://www.tren
 check("a Google link is NOT a direct link", isDirectLink(googleItems[0].link) === false);
 check("a publisher link IS", isDirectLink("https://www.heise.de/news/x.html") === true);
 
+console.log("\nparseFeed — the house is not the byline");
+const byline = parseFeed(`<rss><channel><item>
+  <title>Gemini in Chrome kann jetzt gespeicherte Infos anwenden</title>
+  <link>https://techcrunch.com/2026/12/13/gemini-chrome/</link>
+  <dc:creator><![CDATA[Aisha Malik]]></dc:creator>
+  <pubDate>Sat, 13 Dec 2026 10:00:00 GMT</pubDate>
+</item></channel></rss>`);
+check("the author is kept as author", byline[0]?.author === "Aisha Malik");
+// THE BUG THIS CATCHES (2026-12-13): `outlet` used to fall back to the author, so the briefing credited a person
+// as the paper — and 884 items from eleven feeds looked like 202 different sources.
+check("the author is NOT the outlet", byline[0]?.outlet === "techcrunch.com");
+// parseFeed itself knows no feed URL — fetchNamedFeeds fills `outlet_url` from it when the item names none.
+check("an item without <source> keeps no outlet_url of its own", byline[0]?.outlet_url === null);
+
 console.log("\nparseFeed — what must not throw");
 check("empty input", parseFeed("")?.length === 0);
 check("junk input", parseFeed("<html><body>nope</body></html>").length === 0);
