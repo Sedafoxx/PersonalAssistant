@@ -69,7 +69,10 @@ function Byline({ item }: { item: IssueItem }) {
 
 function Prose({ text }: { text: string }) {
   return (
-    <div className="mt-2 space-y-2 text-[14px] leading-relaxed text-dg-ink/90 font-serif">
+    // THE INK IS THE BACKGROUND (2026-12-13, his report: "im Block 'was das für dich heißt' die schrift ist
+    // schwarz? also ich les da nix"): `--dg-ink` is #0a0a0c, the page colour. Every place that used `text-dg-ink`
+    // for body copy was black on black — here, in the section pieces, in the week column and in the shelf.
+    <div className="mt-2 space-y-2 text-[14px] leading-relaxed text-white/85 font-serif">
       {text.split(/\n+/).map((p, i) => (
         <p key={i}>{p}</p>
       ))}
@@ -118,7 +121,7 @@ export function MagazinePanel() {
                     href={item.url}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="block text-[13px] leading-snug text-dg-ink break-words hover:text-dg-cyan"
+                    className="block text-[13px] leading-snug text-white/90 break-words hover:text-dg-cyan"
                   >
                     {item.headline}
                   </a>
@@ -205,7 +208,7 @@ export function MagazinePanel() {
                         </a>
                       </h4>
                       <Byline item={item} />
-                      <p className="mt-1 text-[13px] leading-relaxed text-dg-ink/85 font-serif">{item.body}</p>
+                      <p className="mt-1 text-[13px] leading-relaxed text-white/85 font-serif">{item.body}</p>
                     </li>
                   ))}
                 </ul>
@@ -215,7 +218,7 @@ export function MagazinePanel() {
             {issue.closing ? (
               <section className="mt-6 border-[3px] border-black bg-dg-well px-3 py-3">
                 <p className="text-[10px] uppercase tracking-wide text-dg-bevel">Was das für deine Woche heisst</p>
-                <p className="mt-1 text-[14px] leading-relaxed text-dg-ink font-serif">{issue.closing}</p>
+                <p className="mt-1 text-[14px] leading-relaxed text-white font-serif">{issue.closing}</p>
               </section>
             ) : null}
 
@@ -247,7 +250,7 @@ export function MagazinePanel() {
               {shelf.map((old) => (
                 <li key={old.weekStart} className="flex items-baseline gap-2">
                   <span className="text-[10px] uppercase text-dg-bevel-dark">{weekRange(old.weekStart)}</span>
-                  <span className="truncate text-[13px] text-dg-ink">{old.title}</span>
+                  <span className="truncate text-[13px] text-white/90">{old.title}</span>
                 </li>
               ))}
             </ul>

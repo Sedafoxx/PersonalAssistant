@@ -54,9 +54,15 @@ function row(title: string, outlet: string, score = 4, why = "Betrifft deine Rol
   };
 }
 
+// Long enough to clear the 400-character floor the live run forced (his report: "die artikel sind schon viel zu
+// kurz also ich lerne praktisch nix daraus"): a lead now has to carry facts, consequence and next step.
 const LEAD_BODY =
-  "Ab dem zweiten Dezember gelten die neuen Pflichten auch fuer Systeme, die schon laufen. Fuer dich heisst das: " +
-  "die Kennzeichnung muss sichtbar sein, und die Nachweise muessen auffindbar bleiben.";
+  "Ab dem zweiten Dezember gelten die neuen Pflichten auch fuer Systeme, die schon laufen. Das betrifft zum " +
+  "Beispiel Empfehlungssysteme, die seit zwei Jahren im Einsatz sind, und jede Schnittstelle, die Texte " +
+  "generiert. Fuer dich heisst das: die Kennzeichnung muss fuer Nutzer sichtbar sein, die Nachweise muessen " +
+  "auffindbar bleiben, und die Verantwortung liegt bei dem Team, das das System betreibt. In dieser Woche " +
+  "solltest du eine Liste der Systeme anlegen, die Texte oder Bilder erzeugen, und mit der Rechtsabteilung " +
+  "klaeren, welche Nachweise in welcher Form aufbewahrt werden muessen.";
 
 console.log("storyOverlap — the same news from two houses");
 check("identical headlines are 1", storyOverlap("EU AI Act Pflichten ab August", "EU AI Act Pflichten ab August") === 1);
@@ -94,7 +100,12 @@ console.log("\nrenderStories — the model sees numbers, never URLs");
 const rendered = renderStories(grouped);
 check("every story is numbered from 1", rendered.split("\n").some((l) => l.startsWith("1. ")) && rendered.split("\n").some((l) => l.startsWith("2. ")));
 check("the outlet and date are in the block", rendered.includes("heise.de") && rendered.includes("2026-12-08"));
-check("the radar's own reason travels with it", rendered.includes("Warum es hier steht"));
+check("the radar's own reason travels with it", rendered.includes("Warum es im Radar stand"));
+// THE EXCERPT (2026-12-13, his report: "die artikel sind schon viel zu kurz"): the writer must get the article,
+// not only its headline — and must be told plainly when there is none, so it writes shorter instead of guessing.
+const withExcerpt = renderStories(grouped, ["Ein langer Artikeltext mit Zahlen und Fristen.", null]);
+check("the article excerpt reaches the writer", withExcerpt.includes("Ein langer Artikeltext mit Zahlen und Fristen."));
+check("a missing excerpt is named, not silent", withExcerpt.includes("Auszug: nicht lesbar"));
 
 console.log("\nparseIssueReply — a reply that looks like JSON is not an issue");
 const good = JSON.stringify({
@@ -117,8 +128,15 @@ check(
   parseIssueReply(JSON.stringify({ title: "T", lead: { i: 9, headline: "H", body: LEAD_BODY }, sections: [] }), 3) === null
 );
 check(
-  "a lead body under 80 characters returns null",
+  "a lead body under 400 characters returns null (a headline with a sentence is not an article)",
   parseIssueReply(JSON.stringify({ title: "T", lead: { i: 1, headline: "H", body: "zu kurz" }, sections: [] }), 3) === null
+);
+check(
+  "a lead body just under the floor is still refused",
+  parseIssueReply(
+    JSON.stringify({ title: "T", lead: { i: 1, headline: "H", body: "Ein Satz mit genug Worten, aber ohne die Tiefe, die ein Aufmacher braucht. ".repeat(4).slice(0, 390) }, sections: [] }),
+    3
+  ) === null
 );
 check(
   "a section item pointing at the lead is dropped, not duplicated",

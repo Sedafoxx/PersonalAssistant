@@ -153,13 +153,20 @@ export function groupStories(rows: RadarRow[], threshold = 0.45): Story[] {
 }
 
 /** 1-based indexes into the story list, so the model never has to re-type a URL. Pure. */
-export function renderStories(stories: Story[]): string {
+export function renderStories(stories: Story[], texts: (string | null)[] = []): string {
   return stories
     .map((s, idx) => {
       const outlets = s.sources.map((src) => `${src.outlet ?? "?"}${src.published_at ? `, ${String(src.published_at).slice(0, 10)}` : ""}`);
-      return `${idx + 1}. ${s.title}\n   Ressort: ${s.tag ?? "?"} · Score ${s.score}/5 · ${outlets.join(" + ")}\n   Warum es hier steht: ${s.why}`;
+      // THE ARTICLE ITSELF, not just its headline (2026-12-13, his report: "die artikel sind schon viel zu kurz
+      // also ich lerne praktisch nix daraus"). A briefing can only be as deep as what the writer read, and until
+      // now that was a title and one sentence.
+      const excerpt = texts[idx] ? `\n   Auszug aus dem Artikel: ${texts[idx]!.slice(0, 1800)}` : "\n   Auszug: nicht lesbar (nur Titel und Einordnung)";
+      return (
+        `${idx + 1}. ${s.title}\n   Ressort: ${s.tag ?? "?"} · Score ${s.score}/5 · ${outlets.join(" + ")}\n` +
+        `   Warum es im Radar stand: ${s.why}${excerpt}`
+      );
     })
-    .join("\n");
+    .join("\n\n");
 }
 
 export interface ParsedIssue {
@@ -198,8 +205,11 @@ export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | 
   const leadRaw = obj?.lead as Record<string, unknown> | undefined;
   const leadIndex = Number(leadRaw?.i);
   if (!leadRaw || !Number.isInteger(leadIndex) || leadIndex < 1 || leadIndex > storyCount) return null;
-  const leadBody = clip(leadRaw?.body, 1400);
-  if (leadBody.length < 80) return null;
+  // THE FLOOR MOVED WITH THE DEPTH (2026-12-13, his report: "die artikel sind schon viel zu kurz also ich lerne
+  // praktisch nix daraus"): a lead that cannot reach 400 characters is a headline with a sentence attached, which
+  // is exactly what he was complaining about. The ceiling moved with it.
+  const leadBody = clip(leadRaw?.body, 4000);
+  if (leadBody.length < 400) return null;
 
   const sections: ParsedIssue["sections"] = [];
   for (const section of Array.isArray(obj?.sections) ? (obj.sections as unknown[]) : []) {
@@ -211,7 +221,7 @@ export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | 
       const it = item as Record<string, unknown>;
       const i = Number(it?.i);
       if (!Number.isInteger(i) || i < 1 || i > storyCount || i === leadIndex) continue;
-      const body = clip(it?.body, 600);
+      const body = clip(it?.body, 1400);
       const headline = clip(it?.headline, 160);
       if (!body || !headline) continue;
       items.push({ i, headline, body });
@@ -253,24 +263,71 @@ export function issueWindow(weekStart: string): { from: string; to: string } {
 
 const ISSUE_SYSTEM = `Du machst DIMIs Wochenzeitschrift über sein BERUFSLEBEN. Er ist AI/Technical Product Owner bei VTU in Wien, treibt dort die KI-Themen als KI-Champion, will strategischer arbeiten und ist offen für Head-of-AI-Rollen.
 
-Du bekommst die Storys der Woche (Nummer, Titel, Ressort, Score, Quellen, und den Satz, warum sie im Radar standen). Daraus machst du EIN Heft:
+Du bekommst die Storys der Woche (Nummer, Titel, Ressort, Score, Quellen, warum sie im Radar standen, und einen AUSZUG AUS DEM ARTIKEL). Daraus machst du EIN Heft, aus dem er etwas LERNT:
 
 - "title": der Titel des Hefts, höchstens 60 Zeichen, konkret statt dramatisch ("Was diese Woche wirklich gilt").
 - "dek": ein Satz unter dem Titel: was diese Woche ausmacht. Höchstens 200 Zeichen.
-- "lead": DER Aufmacher — die Story, die ihn diese Woche am meisten betrifft. 80 bis 140 Wörter, keine Überschrift-Wiederholung: was passiert ist, was es für seine Rolle bedeutet, was er tun sollte. Feld "i" ist die Nummer der Story.
-- "sections": höchstens 3 Ressorts ("Regulierung", "Werkzeuge", "Markt & Rollen", "Forschung"). Pro Ressort 1 bis 3 Kurzmeldungen mit 2 bis 3 Sätzen — was es ist und was es für ihn heisst. Feld "i" ist die Story-Nummer; eine Story darf NUR EINMAL im ganzen Heft vorkommen.
-- "closing": ein Schlussabsatz, 2 bis 3 Sätze: was das zusammen für seine nächste Woche bedeutet.
+- "lead": DER Aufmacher — die Story, die ihn diese Woche am meisten betrifft. 250 bis 450 Wörter, in DREI Absätzen, im JSON-String getrennt durch \\n\\n (echte Zeilenumbrüche, keine Leerzeichen):
+   1. WAS PASSIERT IST: die konkreten Fakten aus dem Auszug, mit den Zahlen, Fristen, Namen und Beispielen, die dort stehen.
+   2. WAS ES FÜR SEINE ROLLE BEDEUTET: was das für einen AI Product Owner bei VTU ändert, der das KI-Champion-Programm aufbauen soll.
+   3. WAS ER TUN KANN: ein bis zwei konkrete Schritte für diese Woche.
+  Feld "i" ist die Nummer der Story.
+- "sections": höchstens 3 Ressorts ("Regulierung", "Werkzeuge", "Markt & Rollen", "Forschung"). Pro Ressort 1 bis 3 Beiträge mit 60 bis 120 Wörtern: was es ist (mit einem konkreten Detail aus dem Auszug) und was es für ihn heisst. Feld "i" ist die Story-Nummer; eine Story darf NUR EINMAL im ganzen Heft vorkommen.
+- "closing": ein Schlussabsatz, 3 bis 5 Sätze: was das zusammen für seine nächste Woche bedeutet.
 - "greeting": ein bis zwei Sätze, was dir an IHM diese Woche aufgefallen ist. NUR wenn die Storys es hergeben, sonst null. Keine erfundene Beobachtung über ihn.
 
 REGELN
-- Nichts erfinden: was nicht in Titel/Ressort/Warum steht, behauptest du nicht. Keine Zahlen, Fristen oder Namen, die dort nicht stehen.
-- Nicht alles aufnehmen: was seine Rolle nicht berührt, lässt du weg. Ein Heft mit vier guten Beiträgen ist besser als eines mit zwölf mittelmässigen.
-- Dünne Woche: wenn die Storys wenig hergeben, schreibe das im "dek" ("eine stillere Woche") und mach kürzer — rate nicht auf, was gewesen sein könnte.
-- Zweite Person, Deutsch, kein Marketing-Ton, keine Emoji.
+- TIEFE STATT KÜRZE: er will aus dem Heft etwas mitnehmen. Lieber drei Beiträge mit Substanz als sechs Andeutungen.
+- Aber nichts erfinden: was nicht im Auszug oder in der Einordnung steht, behauptest du NICHT. Keine Zahl, keine Frist, kein Name, kein Zitat, das dort nicht steht. Wenn ein Auszug fehlt oder dünn ist, schreibe kürzer und sage, worum es geht — nie ausschmücken.
+- ÜBER VTU WEISST DU NUR, DASS ER DORT ARBEITET. Was die Firma macht, wie gross sie ist, welche Produkte sie hat: unbekannt. Schreibe nicht "Unternehmen wie VTU, die KI-Lösungen entwickeln" — schreibe "bei VTU" und bleib bei seiner Rolle.
+- Nicht alles aufnehmen: was seine Rolle nicht berührt, lässt du weg.
+- Dünne Woche: wenn wenig Substanz da ist, schreibe das im "dek" ("eine stillere Woche") und mach kürzer — rate nicht auf, was gewesen sein könnte.
+- Zweite Person, Deutsch, kein Marketing-Ton, keine Emoji, keine Aufzählungszeichen im Fliesstext.
 - Schreibe das Heft, nicht eine Analyse darüber. Keine Vorrede, keine Erklärung, kein Kommentar zu deiner Wahl.
 
 Antworte SOFORT und NUR mit diesem JSON (die erste Zeile ist die Form, nicht ein Beispiel zum Nachdenken):
 {"title":"…","dek":"…","lead":{"i":1,"headline":"…","body":"…"},"sections":[{"name":"…","items":[{"i":2,"headline":"…","body":"…"}]}],"closing":"…","greeting":null}`;
+
+const TEXT_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36";
+
+/**
+ * THE ARTICLE'S OWN WORDS (2026-12-13). The issue was shallow because it was writing from headlines; this fetches
+ * the piece and hands the excerpt to the writer. Tolerant by design: a paywall, a 403 or a JS-only page returns
+ * `null` and the piece is then written from its title — shorter, honestly, rather than padded with guesses.
+ * Google News links resolve to nothing (see news-rss), so those stories simply have no excerpt.
+ */
+export async function fetchArticleText(url: string, maxChars = 4000): Promise<string | null> {
+  try {
+    const { resolvePublisherUrl } = await import("./news-rss");
+    const target = /news\.google\.com/i.test(url) ? await resolvePublisherUrl(url) : url;
+    if (!target) return null;
+    const res = await fetch(target, {
+      headers: { "User-Agent": TEXT_UA, Accept: "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const cleaned = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<(nav|header|footer|aside|form|figure)[\s\S]*?<\/\1>/gi, " ");
+    const body =
+      /<article[^>]*>([\s\S]{200,}?)<\/article>/i.exec(cleaned)?.[1] ??
+      /<main[^>]*>([\s\S]{200,}?)<\/main>/i.exec(cleaned)?.[1] ??
+      cleaned;
+    const text = body
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&[a-z#0-9]+;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    // Under 400 characters after stripping is a cookie wall or a stub, not an article.
+    if (text.length < 400) return null;
+    return text.slice(0, maxChars);
+  } catch {
+    return null;
+  }
+}
 
 /** The lead's own picture. One request, tolerant, `null` on anything unexpected — a missing image is not an error. */
 export async function fetchOgImage(url: string): Promise<string | null> {
@@ -362,6 +419,12 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
     return empty;
   }
 
+  // THE EXCERPTS — the difference between a teaser and something he LEARNS from (his report: "die artikel sind
+  // schon viel zu kurz"). Ten pages, in parallel, once a week; a story whose page cannot be read keeps its title
+  // and is written shorter rather than padded.
+  const texts = await Promise.all(stories.slice(0, 10).map((s) => fetchArticleText(s.sources[0]?.url ?? "")));
+  console.log(`  [issue] ${weekStart}: ${texts.filter(Boolean).length}/${texts.length} Artikeltexte gelesen`);
+
   // AN EMPTY RUN IS NOT A THIN ISSUE (2026-12-13, first live run): `finish=stop` with 1,893 completion tokens of
   // which ALL 1,893 were reasoning and not one character of JSON — the failure that once cost him a morning of
   // affirmations, with the same two answers: the prompt now spells out the shape and forbids a preamble, and a
@@ -378,7 +441,7 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
         { role: "system", content: ISSUE_SYSTEM },
         {
           role: "user",
-          content: `Woche ${from} bis ${to}. Storys:\n\n${renderStories(stories)}`,
+          content: `Woche ${from} bis ${to}. Storys:\n\n${renderStories(stories, texts)}`,
         },
       ],
     });
