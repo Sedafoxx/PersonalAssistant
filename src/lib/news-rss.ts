@@ -217,15 +217,41 @@ export async function resolvePublisherUrl(link: string): Promise<string | null> 
  * A dead feed must never break a morning, so each one is fetched independently and a failure is just zero items.
  */
 export const NAMED_FEEDS = [
-  "https://www.heise.de/rss/heise-atom.xml",
-  "https://www.euractiv.de/feed/",
-  "https://www.artificialintelligenceact.eu/feed/",
-  "https://www.handelsblatt.com/contentexport/feed/technologie",
+  // ── SEIN HANDWERK: Produktmanagement und angewandte KI ────────────────────────────────────────────────────
+  // His correction on 2026-12-13: "ich lese grad eh nix … mir gehts auch nicht nur um österreichische news
+  // sondern um news generell … fachzeitschriften machen auch sinn". So the spine of the list is the trade press
+  // of HIS craft, measured in scripts/_probe-trade-feeds.ts — all with direct links and pictures.
+  "https://www.lennysnewsletter.com/feed", // Product/AI, 20 items, 20 images — the closest thing to his job
+  "https://www.producttalk.org/feed/", // Teresa Torres: discovery, continuous interviewing
+  "https://www.productcompass.pm/feed", // Paweł Huryn: PM + AI agents, 20/20 images
+  "https://www.oneusefulthing.org/feed", // Ethan Mollick: organisational AI adoption — his KI-Champion problem
+  "https://stratechery.com/feed/", // Ben Thompson: strategy, "what it means", not "what happened"
+  "https://feed.infoq.com/", // engineering-leadership practice
+  // ── WAS IN DER KI-WELT PASSIERT (international) ───────────────────────────────────────────────────────────
+  "https://www.technologyreview.com/feed/",
+  "https://arstechnica.com/ai/feed/",
+  "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+  "https://techcrunch.com/category/artificial-intelligence/feed/",
+  "https://www.zdnet.com/topic/artificial-intelligence/rss.xml",
+  "https://simonwillison.net/atom/everything/", // practical LLM work, no hype
+  "https://www.platformer.news/feed",
+  // ── REGULIERUNG UND POLITIK ───────────────────────────────────────────────────────────────────────────────
+  "https://www.artificialintelligenceact.eu/feed/", // the AI Act itself, primary source
+  "https://www.euractiv.de/feed/", // EU policy in German
+  "https://importai.substack.com/feed", // Jack Clark: research + policy, weekly
+  "https://futureoflife.org/feed/",
+  // ── DACH: sein Arbeitsmarkt, seine Sprache ────────────────────────────────────────────────────────────────
+  "https://www.heise.de/rss/heise-atom.xml", // 153 items, 145 images: the reliable German tech daily
   "https://www.golem.de/rss.php?feed=RSS2.0",
-  "https://www.cio.de/rss",
-  "https://www.computerwoche.de/rss",
+  "https://www.handelsblatt.com/contentexport/feed/technologie",
   "https://www.gruenderszene.de/feed",
   "https://www.derbrutkasten.com/feed",
+  // ── EUROPA: wo seine nächste Rolle und sein nächster Arbeitgeber sitzen ───────────────────────────────────
+  "https://tech.eu/feed/",
+  "https://sifted.eu/feed",
+  "https://www.eu-startups.com/feed/",
+  // The two Austrian generalists: kept for the local angle (a liability law for AI is his issue), but they are
+  // keyword-filtered in role-radar.ts because they also publish the police report.
   "https://www.derstandard.at/rss",
   "https://www.diepresse.com/rss",
 ];

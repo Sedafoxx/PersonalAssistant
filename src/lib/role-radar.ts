@@ -32,9 +32,23 @@ import { logicalDay } from "./dates";
  * verbatim and a paragraph of adjectives only makes the scoring vaguer.
  */
 export const ROLE =
-  "DIMI ist AI/Technical Product Owner bei VTU in Wien, treibt dort die KI-Themen als KI-Champion und will " +
-  "strategischer arbeiten (mehr Wirkung auf die Ziele anderer, nicht mehr Output). Er ist offen für Head-of-AI- " +
-  "und Product-Owner-Rollen in Wien und arbeitet auf Deutsch und Englisch.";
+  "DIMI ist Technical/AI Product Owner bei VTU in Wien (09:00–17:00, oft im Stehen). Er treibt dort die " +
+  "KI-Themen als KI-Champion: das Programm ist firmenweit angekündigt, er ist aber noch nicht registriert und " +
+  "kann keine Stunden buchen — das ist gerade seine offene Baustelle. Er baut abends mit Vibe-Coding eigene " +
+  "Sachen (fortgeschritten), will bei VTU ein Open-Source-Thema aufsetzen und will strategischer arbeiten: " +
+  "mehr Wirkung auf die Ziele anderer, nicht mehr eigener Output. Er liest auf dem Weg in die Arbeit und " +
+  "abends im Bett, also müssen Beiträge kurz genug für eine U-Bahn-Fahrt sein. Deutsch und Englisch, oft " +
+  "gemischt. Offen für Head-of-AI- und Product-Owner-Rollen in Wien oder remote in der EU.";
+
+/**
+ * ── DER ROLLENWEG IST ERLAUBT, ABER SPARSAM (2026-12-13) ───────────────────────────────────────────────────
+ *
+ * His own note left this open: "offen: nur Fachbereich oder auch Rollenweg CEO/CIO/CTO". The answer that fits
+ * what the app has already proven: BOTH, but separated. The craft is the daily briefing; the ladder is worth
+ * ONE item, and only when it says something about the role — not a job ad. Two "Head of Product" ads once filled
+ * a whole day (2026-12-13) and made the briefing look like a job board, which is why ROLE_TAG_CAP is 1.
+ */
+export const LADDER = "CEO/CIO/CTO";
 
 /** What the radar searches for. Six queries a day, so one Tavily call each — the budget the feed already pays. */
 // REWRITTEN AFTER THE FIRST LIVE RUNS (2026-12-12/13): the first six read like SEO phrases ("Pflichten
@@ -42,12 +56,15 @@ export const ROLE =
 // Instagram post. These read like a headline search instead, which is what a news index is good at. The job
 // question stays, deliberately as ONE query: one opportunity a day is a nudge, five is a job feed.
 export const ROLE_QUERIES = [
-  "EU AI Act",
-  "AI regulation Europe",
-  "AI governance product",
+  // Craft first: these are the questions his job asks every week.
+  "AI product management agents",
+  "enterprise AI adoption strategy",
+  "AI governance compliance product team",
+  "EU AI Act implementation",
   "KI Regulierung Österreich",
-  "enterprise AI strategy news",
-  "Head of AI Wien",
+  // The ladder, deliberately narrow (see LADDER): what the roles are, not which ones are open today.
+  "Head of AI role responsibilities",
+  "CIO CTO AI transformation interview",
 ];
 
 export const MAX_ITEMS = 3;
