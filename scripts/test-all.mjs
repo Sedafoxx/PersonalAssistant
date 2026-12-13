@@ -62,6 +62,7 @@ const TESTS = [
   { file: "day-phase-test.ts", tier: "cheap", what: "the assistant knows what time it is: the parts of the day, and what each one means for advice" },
   { file: "memory-hygiene-test.ts", tier: "cheap", what: "one slot per truth, and nothing durable that is really about now" },
   { file: "feed-rules-test.ts", tier: "cheap", what: "Apple links are refused, and a tap is translated before the ranker sees it" },
+  { file: "role-radar-test.ts", tier: "cheap", what: "the role radar's rules: one article beats two URLs, a below-floor item is never stored, never three of one kind, a why under 20 characters disqualifies, and junk JSON costs items not the briefing" },
   { file: "db-backup-test.ts", tier: "cheap", what: "the backup restores a destroyed row and never overwrites a newer one" },
   { file: "conversations-test.ts", tier: "cheap", what: "a conversation is found by its id alone, so a chat follows you between devices" },
   { file: "same-checkmark-test.ts", tier: "cheap", what: "one item, one checkmark: both views write one field, resolution stays separate" },

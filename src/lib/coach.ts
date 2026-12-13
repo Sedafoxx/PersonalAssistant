@@ -587,6 +587,24 @@ export async function buildAssistantContext(
         // options that cannot be read must never break the context
       }
 
+      // HIS PROFESSIONAL BRIEFING, IN HIS OWN CONTEXT (2026-12-12, his ask: "ich brauch mehr den beruflichen
+      // kontext"). Without this she could answer "was gibt es Neues in meinem Feld?" only by searching from
+      // scratch, with no idea what he was already shown this morning — and would either repeat it as news or
+      // miss it. It is also the honest limit: the sentence says SHE did not judge these, the radar did.
+      try {
+        const { roleRadarLine } = await import("./role-radar");
+        const radar = await roleRadarLine();
+        if (radar) {
+          parts.push(
+            `${radar}\n` +
+              `That is the briefing he was shown. When he asks what is new in his field, answer FROM these three ` +
+              `(never as if you had just found them) — and for anything deeper, search_web/fetch_url and cite the source.`
+          );
+        }
+      } catch {
+        // a briefing that cannot be read must never break the context
+      }
+
       parts.push(
         `## Threads and promises (people and projects — never re-ask these)\n` +
           `A thread with a state but no next step is a note; a thread with a next step is something you can put in a day.\n` +

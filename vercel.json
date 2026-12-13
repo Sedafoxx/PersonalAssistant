@@ -17,6 +17,10 @@
       "schedule": "0 7 * * *"
     },
     {
+      "path": "/api/role-radar/refresh",
+      "schedule": "30 6 * * *"
+    },
+    {
       "path": "/api/review",
       "schedule": "0 2 * * *"
     },
