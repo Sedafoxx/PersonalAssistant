@@ -8,12 +8,14 @@
 //   · the same news from three outlets counted as three items (a link list, not a magazine);
 //   · a reply that looks like JSON but is not an issue (half a magazine written into the table).
 import {
+  clipProse,
   groupStories,
   issueWindow,
   parseIssueReply,
   renderStories,
   splitIssues,
   storyOverlap,
+  toParagraphs,
 } from "../src/lib/role-issue";
 
 let pass = 0;
@@ -121,6 +123,21 @@ check("a good reply parses", parsed !== null && parsed.title === "Was diese Woch
 check("the lead keeps its index", parsed?.lead.i === 1);
 check("a section keeps its short piece", parsed?.sections[0]?.items[0]?.i === 2);
 check("the greeting survives", parsed?.greeting?.startsWith("Du warst") === true);
+
+// THE PARAGRAPH BREAKS (2026-12-13): a 1,382-character lead came out of the database with zero line breaks,
+// because `clip()` collapsed all whitespace. These two keep it from happening again — and from being printed as
+// one wall when the model sends none.
+check("clipProse keeps a paragraph break", clipProse("Erster Absatz.\n\nZweiter Absatz.") === "Erster Absatz.\n\nZweiter Absatz.");
+check("clipProse collapses spaces but not line breaks", clipProse("A  b\n\n\n\nC") === "A b\n\nC");
+check("toParagraphs leaves an existing structure alone", toParagraphs("A.\n\nB.") === "A.\n\nB.");
+const wall =
+  "Der erste Satz beschreibt den Sachverhalt ausführlich und mit Zahlen aus dem Artikel. Der zweite Satz nennt " +
+  "die Frist und die Folge für das Unternehmen. Der dritte Satz sagt, was diese Woche konkret zu tun ist. Der " +
+  "vierte Satz ordnet das für die eigene Rolle ein. Der fünfte Satz beschreibt das Risiko im Betrieb. Der sechste " +
+  "Satz schliesst den Gedanken ab.";
+check("a wall of six sentences becomes two paragraphs", toParagraphs(wall, 2).split("\n\n").length === 2);
+check("…and three by default", toParagraphs(wall).split("\n\n").length === 3);
+check("a short block stays one block", toParagraphs("Kurz und gut.") === "Kurz und gut.");
 
 check("junk returns null", parseIssueReply("kein json", 3) === null);
 check(

@@ -186,6 +186,40 @@ function clip(text: unknown, max: number): string {
 }
 
 /**
+ * THE PARAGRAPH BREAKS WERE BEING DELETED BY US (2026-12-13, found by asking the database why a 1,382-character
+ * lead had zero line breaks): `clip()` collapses ALL whitespace into single spaces, so the `\n\n` the model wrote
+ * was gone by the time the issue was stored — the prompt was being obedient and the code was throwing it away.
+ * This one keeps newlines, collapses only spaces and runs of blank lines, and never exceeds the cap.
+ */
+export function clipProse(raw: unknown, max = 4000): string {
+  const text = String(raw ?? "")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
+    .trim();
+  return text.length <= max ? text : text.slice(0, max);
+}
+
+/**
+ * …and when it STILL comes back as one block, break it at sentence boundaries rather than printing 1,400 characters
+ * as a wall. Formatting only — not one word is added. Pure.
+ */
+export function toParagraphs(text: string, max = 3): string {
+  const t = String(text ?? "");
+  if (t.includes("\n") || t.length < 300) return t;
+  const sentences = t.match(/[^.!?]+[.!?]+["'»”)]?|\S[^.!?]*$/g)?.map((s) => s.trim()).filter(Boolean) ?? [t];
+  if (sentences.length <= 1) return t;
+  const groups = Math.min(max, sentences.length);
+  const per = Math.ceil(sentences.length / groups);
+  const out: string[] = [];
+  for (let i = 0; i < sentences.length; i += per) out.push(sentences.slice(i, i + per).join(" "));
+  return out.join("\n\n");
+}
+
+/**
  * The model's reply, defensively. Anything pointing at a story that does not exist is dropped rather than
  * guessed, and an issue without a lead is no issue — the caller writes nothing rather than half a magazine.
  * Pure, so the shape is testable without a model call.
@@ -208,7 +242,7 @@ export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | 
   // THE FLOOR MOVED WITH THE DEPTH (2026-12-13, his report: "die artikel sind schon viel zu kurz also ich lerne
   // praktisch nix daraus"): a lead that cannot reach 400 characters is a headline with a sentence attached, which
   // is exactly what he was complaining about. The ceiling moved with it.
-  const leadBody = clip(leadRaw?.body, 4000);
+  const leadBody = toParagraphs(clipProse(leadRaw?.body, 4000));
   if (leadBody.length < 400) return null;
 
   const sections: ParsedIssue["sections"] = [];
@@ -221,7 +255,7 @@ export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | 
       const it = item as Record<string, unknown>;
       const i = Number(it?.i);
       if (!Number.isInteger(i) || i < 1 || i > storyCount || i === leadIndex) continue;
-      const body = clip(it?.body, 1400);
+      const body = clipProse(it?.body, 1400);
       const headline = clip(it?.headline, 160);
       if (!body || !headline) continue;
       items.push({ i, headline, body });
