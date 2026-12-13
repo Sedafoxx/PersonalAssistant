@@ -43,6 +43,10 @@ const CRON: RegExp[] = [
   /^\/api\/review$/,
   /^\/api\/backup$/,
   /^\/api\/feed\/refresh$/,
+  // THE ROLE RADAR (2026-12-13). Found by calling it after the deploy: without this line the 06:30 cron is
+  // 401'd by this file before its own CRON_SECRET check ever runs — the schedule would look scheduled and
+  // never produce a briefing, which is the quiet kind of broken. The same bearer token rules as the others.
+  /^\/api\/role-radar\/refresh$/,
 ]
 
 export async function middleware(req: NextRequest) {

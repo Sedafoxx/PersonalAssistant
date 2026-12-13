@@ -107,6 +107,24 @@ async function main(): Promise<void> {
     cronWrong.status === 401 && cronRight.status === 200,
     `without: ${cronWrong.status}, with: ${cronRight.status}`
   );
+
+  // EVERY SCHEDULE IN vercel.json MUST BE ON THE MACHINE LIST (2026-12-13). This is the failure that shipped
+  // today: the role radar's cron was added to vercel.json and not to the middleware, so Vercel would have fired
+  // it every morning into a 401 — scheduled, logged as run, and never producing anything. Reading the schedule
+  // from the file that actually deploys it is the only version of this check that cannot drift.
+  const schedule = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as {
+    crons?: { path: string; schedule: string }[];
+  };
+  const unreachable: string[] = [];
+  for (const cron of schedule.crons ?? []) {
+    const res = await middleware(request(cron.path, { bearer: "test-secret-value" }));
+    if (res.status !== 200) unreachable.push(`${cron.path} (${res.status})`);
+  }
+  check(
+    `3c. all ${schedule.crons?.length ?? 0} scheduled path(s) in vercel.json reach the handler with the bearer`,
+    unreachable.length === 0,
+    unreachable.length ? unreachable.join(", ") : "every cron path is on the machine list"
+  );
   const backup = await middleware(request("/api/backup"));
   check(
     "3c. the backup endpoint is behind the same secret (it holds his whole database)",
