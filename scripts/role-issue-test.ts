@@ -1,0 +1,186 @@
+// THE WEEKLY ISSUE'S RULES, ASSERTED (2026-12-13).
+//
+// What must never be left to the model: which links are the same story, which story gets to be the lead, what
+// happens when the JSON is junk or points at a story that does not exist, and where the shelf ends. All pure —
+// no model call, no database — so it belongs in the cheap tier.
+//
+// The two failures this suite is built around, both seen in the radar's first days:
+//   · the same news from three outlets counted as three items (a link list, not a magazine);
+//   · a reply that looks like JSON but is not an issue (half a magazine written into the table).
+import {
+  groupStories,
+  issueWindow,
+  parseIssueReply,
+  renderStories,
+  splitIssues,
+  storyOverlap,
+} from "../src/lib/role-issue";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  if (ok) {
+    pass++;
+    console.log(`  PASS ${name}`);
+  } else {
+    fail++;
+    console.log(`  FAIL ${name}${detail ? `  (${detail})` : ""}`);
+  }
+}
+
+interface Row {
+  day: string;
+  rank: number;
+  title: string;
+  url: string;
+  outlet: string | null;
+  published_at: string | null;
+  why: string;
+  tag: string | null;
+  score: number;
+}
+
+function row(title: string, outlet: string, score = 4, why = "Betrifft deine Rolle: pruefen."): Row {
+  return {
+    day: "2026-12-08",
+    rank: 1,
+    title,
+    url: `https://${outlet}/a`,
+    outlet,
+    published_at: "2026-12-08",
+    why,
+    tag: "register",
+    score,
+  };
+}
+
+const LEAD_BODY =
+  "Ab dem zweiten Dezember gelten die neuen Pflichten auch fuer Systeme, die schon laufen. Fuer dich heisst das: " +
+  "die Kennzeichnung muss sichtbar sein, und die Nachweise muessen auffindbar bleiben.";
+
+console.log("storyOverlap — the same news from two houses");
+check("identical headlines are 1", storyOverlap("EU AI Act Pflichten ab August", "EU AI Act Pflichten ab August") === 1);
+check(
+  "a reworded headline of the same story overlaps strongly",
+  storyOverlap("EU AI Act: Pflichten gelten ab August für Unternehmen", "Ab August gelten die EU AI Act Pflichten") > 0.45
+);
+check("unrelated headlines do not overlap", storyOverlap("Tennis drills for beginners", "EU AI Act Pflichten ab August") < 0.2);
+
+console.log("\ngroupStories — stories, not links");
+const grouped = groupStories([
+  row("EU AI Act: Pflichten gelten ab August für Unternehmen", "heise.de", 5),
+  row("Ab August gelten die EU AI Act Pflichten", "euractiv.com", 4),
+  row("AI strategy: proprietary intelligence rivals cannot rent", "cio.com", 4),
+]);
+check("three links become two stories", grouped.length === 2);
+check("the corroborating outlet is a source of the same story", grouped.find((s) => s.title.includes("Pflichten"))?.sources.length === 2);
+check("the highest score decides the headline", grouped[0].score === 5 && grouped[0].title.includes("Pflichten"));
+check("a single-source story is kept", grouped.some((s) => s.title.includes("proprietary")));
+
+const sameScore = groupStories([
+  row("Eine Geschichte aus einem Haus", "a.de", 4),
+  row("Eine andere Geschichte ohne Bezug", "b.de", 4),
+  row("Die dritte Meldung der Woche", "c.de", 4),
+]);
+check("equal scores keep their order rather than shuffling", sameScore.map((s) => s.title)[0].includes("Eine Geschichte"));
+check("the same URL cannot appear twice as two sources", (() => {
+  const a = row("Titel mit genug Worten", "x.de");
+  const b = { ...a, title: "Titel mit genug anderen Worten hier" };
+  const g = groupStories([a, b]);
+  return g[0].sources.length === 1;
+})());
+
+console.log("\nrenderStories — the model sees numbers, never URLs");
+const rendered = renderStories(grouped);
+check("every story is numbered from 1", rendered.split("\n").some((l) => l.startsWith("1. ")) && rendered.split("\n").some((l) => l.startsWith("2. ")));
+check("the outlet and date are in the block", rendered.includes("heise.de") && rendered.includes("2026-12-08"));
+check("the radar's own reason travels with it", rendered.includes("Warum es hier steht"));
+
+console.log("\nparseIssueReply — a reply that looks like JSON is not an issue");
+const good = JSON.stringify({
+  title: "Was diese Woche wirklich gilt",
+  dek: "Eine Woche, in der die Pflichten konkret wurden.",
+  lead: { i: 1, headline: "Der Aufmacher", body: LEAD_BODY },
+  sections: [{ name: "Regulierung", items: [{ i: 2, headline: "Kurz", body: "Zwei Saetze, die reichen." }] }],
+  closing: "Naechste Woche: die Nachweise.",
+  greeting: "Du warst diese Woche nah an dem Thema, das jetzt gilt.",
+});
+const parsed = parseIssueReply(`Hier das Heft: ${good}`, 3);
+check("a good reply parses", parsed !== null && parsed.title === "Was diese Woche wirklich gilt");
+check("the lead keeps its index", parsed?.lead.i === 1);
+check("a section keeps its short piece", parsed?.sections[0]?.items[0]?.i === 2);
+check("the greeting survives", parsed?.greeting?.startsWith("Du warst") === true);
+
+check("junk returns null", parseIssueReply("kein json", 3) === null);
+check(
+  "an index that points at no story returns null (no magazine rather than half of one)",
+  parseIssueReply(JSON.stringify({ title: "T", lead: { i: 9, headline: "H", body: LEAD_BODY }, sections: [] }), 3) === null
+);
+check(
+  "a lead body under 80 characters returns null",
+  parseIssueReply(JSON.stringify({ title: "T", lead: { i: 1, headline: "H", body: "zu kurz" }, sections: [] }), 3) === null
+);
+check(
+  "a section item pointing at the lead is dropped, not duplicated",
+  (() => {
+    const p = parseIssueReply(
+      JSON.stringify({
+        title: "T",
+        lead: { i: 1, headline: "H", body: LEAD_BODY },
+        sections: [{ name: "Regulierung", items: [{ i: 1, headline: "Nochmal", body: "Doppelt." }] }],
+      }),
+      3
+    );
+    return (p?.sections.length ?? 0) === 0;
+  })()
+);
+check(
+  "a greeting is optional and stays null when the model sends null",
+  parseIssueReply(JSON.stringify({ title: "T", lead: { i: 1, headline: "H", body: LEAD_BODY }, sections: [], greeting: null }), 3)
+    ?.greeting === null
+);
+check(
+  "at most three sections survive",
+  (() => {
+    const p = parseIssueReply(
+      JSON.stringify({
+        title: "T",
+        lead: { i: 1, headline: "H", body: LEAD_BODY },
+        sections: [2, 3, 2, 3].map((i, n) => ({ name: `R${n}`, items: [{ i, headline: `K${n}`, body: "Text." }] })),
+      }),
+      3
+    );
+    return (p?.sections.length ?? 0) <= 3;
+  })()
+);
+
+console.log("\nsplitIssues — one issue current, the rest on the shelf");
+const issues = [
+  { weekStart: "2026-12-07", title: "Diese Woche" },
+  { weekStart: "2026-11-30", title: "Letzte Woche" },
+  { weekStart: "2026-11-23", title: "Vorletzte" },
+];
+const split = splitIssues(issues, "2026-12-07");
+check("the matching week is current", split.current?.weekStart === "2026-12-07");
+check("the others are on the shelf", split.shelf.length === 2);
+check("with no match the newest is current", splitIssues(issues, "2026-12-14").current?.weekStart === "2026-12-07");
+check("an empty table has no current issue", splitIssues([], "2026-12-07").current === null);
+check(
+  "the shelf is capped",
+  splitIssues(
+    Array.from({ length: 20 }, (_, i) => ({ weekStart: `2026-01-${String((i % 28) + 1).padStart(2, "0")}`, title: `w${i}` })),
+    "2026-12-07"
+  ).shelf.length <= 8
+);
+
+console.log("\nissueWindow — seven days, Monday to Sunday");
+const window = issueWindow("2026-12-09");
+check("a Wednesday's issue starts on that Monday", window.from === "2026-12-07");
+check("and ends on Sunday", window.to === "2026-12-13");
+check("a Monday is its own week start", issueWindow("2026-12-07").from === "2026-12-07");
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) {
+  console.log("FAILURES ABOVE");
+  process.exitCode = 1;
+}

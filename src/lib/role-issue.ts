@@ -1,0 +1,487 @@
+// THE WEEKLY ISSUE — his magazine (2026-12-13).
+//
+// His words: "ich dachte eher an ein schön designten feed, also so wie als wär ich auf einer Website oder so …
+// das ist quasi meine Zeitschrift und ich scrolle die Beiträge durch und manche sind kurz und manche haben
+// bilder … Sonntag abend … der Radar soll schauen was in den letzten 7 Tagen passiert ist und was schönes
+// darstellen."
+//
+// SO THIS IS NOT A FEED WITH A DATE ON IT. A magazine is FINISHED: one cover line, one lead story, two or three
+// short pieces, an end. What makes it feel finished is that a machine decided what is NOT in it — six of the
+// week's fifteen items never make it, and that is the product. The raw material stays in `role_news` (the daily
+// radar), so the issue never has to re-search the internet and the two can always be compared.
+//
+// THREE THINGS DONE HERE THAT A SUMMARY WOULD NOT DO:
+//   1. STORIES, NOT LINKS. The same news from three outlets is one story with three sources — otherwise the
+//      issue reads like the week's link list, which is exactly what he is replacing.
+//   2. LENGTH IS ASSIGNED. One lead gets 80–140 words and a picture; the rest get two or three sentences.
+//      Left to itself a model gives every item a paragraph, and eight equal paragraphs are a list again.
+//   3. A THIN WEEK IS ALLOWED TO BE THIN. A quiet week says so in the dek instead of being padded with the
+//      third-best item of a field he does not work in.
+//
+// The picture is the article's own `og:image`, fetched once for the lead only. No generated imagery: a
+// briefing that looks like a stock-photo catalogue loses the credibility it exists to have.
+
+import { weekMonday, logicalDay } from "./dates";
+
+export interface IssueItem {
+  headline: string;
+  body: string;
+  url: string;
+  outlet: string | null;
+  published_at: string | null;
+}
+
+export interface IssueSection {
+  name: string;
+  items: IssueItem[];
+}
+
+export interface IssueLead extends IssueItem {
+  image: string | null;
+}
+
+export interface IssueSource {
+  headline: string;
+  url: string;
+  outlet: string | null;
+}
+
+export interface RoleIssue {
+  weekStart: string;
+  title: string;
+  dek: string | null;
+  lead: IssueLead;
+  sections: IssueSection[];
+  closing: string | null;
+  greeting: string | null;
+  sources: IssueSource[];
+  itemCount: number;
+  createdAt: string;
+}
+
+/** One stored radar item, as the issue reads it. */
+interface RadarRow {
+  day: string;
+  rank: number;
+  title: string;
+  url: string;
+  outlet: string | null;
+  published_at: string | null;
+  why: string;
+  tag: string | null;
+  score: number;
+}
+
+/** A story: one headline's worth of news, with every outlet that carried it. */
+export interface Story {
+  title: string;
+  why: string;
+  tag: string | null;
+  score: number;
+  sources: { url: string; outlet: string | null; published_at: string | null }[];
+}
+
+const SHELF_LIMIT = 8;
+
+// ── PURE ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+function words(text: string): Set<string> {
+  return new Set(
+    String(text ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß\s]/gi, " ")
+      .split(/\s+/)
+      .filter((w) => w.length > 3)
+  );
+}
+
+/**
+ * How much two headlines are about the same thing: Jaccard over their longer words. Pure.
+ * The same threshold the radar uses for near-duplicate titles (0.45), because the same story arriving through
+ * two queries is the same failure in both places.
+ */
+export function storyOverlap(a: string, b: string): number {
+  const wa = words(a);
+  const wb = words(b);
+  if (!wa.size || !wb.size) return 0;
+  let shared = 0;
+  for (const w of wa) if (wb.has(w)) shared++;
+  return shared / (wa.size + wb.size - shared);
+}
+
+/**
+ * The week's radar items as STORIES. Highest scoring member decides the headline and the tag; every member
+ * becomes a source. Ordered by score, then by how many outlets carried it — a story three outlets reported is
+ * a bigger story than the same score from one. Pure.
+ */
+export function groupStories(rows: RadarRow[], threshold = 0.45): Story[] {
+  const stories: Story[] = [];
+  for (const row of rows) {
+    const match = stories.find((s) => storyOverlap(s.title, row.title) >= threshold);
+    if (match) {
+      if (!match.sources.some((src) => src.url === row.url)) {
+        match.sources.push({ url: row.url, outlet: row.outlet, published_at: row.published_at });
+      }
+      if (row.score > match.score) {
+        match.score = row.score;
+        match.title = row.title;
+        match.tag = row.tag;
+        match.why = row.why;
+      }
+      continue;
+    }
+    stories.push({
+      title: row.title,
+      why: row.why,
+      tag: row.tag,
+      score: row.score,
+      sources: [{ url: row.url, outlet: row.outlet, published_at: row.published_at }],
+    });
+  }
+  return stories.sort((a, b) => b.score - a.score || b.sources.length - a.sources.length);
+}
+
+/** 1-based indexes into the story list, so the model never has to re-type a URL. Pure. */
+export function renderStories(stories: Story[]): string {
+  return stories
+    .map((s, idx) => {
+      const outlets = s.sources.map((src) => `${src.outlet ?? "?"}${src.published_at ? `, ${String(src.published_at).slice(0, 10)}` : ""}`);
+      return `${idx + 1}. ${s.title}\n   Ressort: ${s.tag ?? "?"} · Score ${s.score}/5 · ${outlets.join(" + ")}\n   Warum es hier steht: ${s.why}`;
+    })
+    .join("\n");
+}
+
+export interface ParsedIssue {
+  title: string;
+  dek: string | null;
+  lead: { i: number; headline: string; body: string };
+  sections: { name: string; items: { i: number; headline: string; body: string }[] }[];
+  closing: string | null;
+  greeting: string | null;
+}
+
+function clip(text: unknown, max: number): string {
+  return String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+/**
+ * The model's reply, defensively. Anything pointing at a story that does not exist is dropped rather than
+ * guessed, and an issue without a lead is no issue — the caller writes nothing rather than half a magazine.
+ * Pure, so the shape is testable without a model call.
+ */
+export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | null {
+  const text = String(raw ?? "");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  const obj = parsed as Record<string, unknown>;
+  const leadRaw = obj?.lead as Record<string, unknown> | undefined;
+  const leadIndex = Number(leadRaw?.i);
+  if (!leadRaw || !Number.isInteger(leadIndex) || leadIndex < 1 || leadIndex > storyCount) return null;
+  const leadBody = clip(leadRaw?.body, 1400);
+  if (leadBody.length < 80) return null;
+
+  const sections: ParsedIssue["sections"] = [];
+  for (const section of Array.isArray(obj?.sections) ? (obj.sections as unknown[]) : []) {
+    const s = section as Record<string, unknown>;
+    const name = clip(s?.name, 40);
+    if (!name) continue;
+    const items: ParsedIssue["sections"][number]["items"] = [];
+    for (const item of Array.isArray(s?.items) ? (s.items as unknown[]) : []) {
+      const it = item as Record<string, unknown>;
+      const i = Number(it?.i);
+      if (!Number.isInteger(i) || i < 1 || i > storyCount || i === leadIndex) continue;
+      const body = clip(it?.body, 600);
+      const headline = clip(it?.headline, 160);
+      if (!body || !headline) continue;
+      items.push({ i, headline, body });
+    }
+    if (items.length) sections.push({ name, items });
+  }
+
+  return {
+    title: clip(obj?.title, 90) || "Die Woche",
+    dek: clip(obj?.dek, 220) || null,
+    lead: { i: leadIndex, headline: clip(leadRaw?.headline, 160) || "", body: leadBody },
+    sections: sections.slice(0, 3),
+    closing: clip(obj?.closing, 600) || null,
+    greeting: clip(obj?.greeting, 320) || null,
+  };
+}
+
+/** Current issue and the shelf beneath it — one query, no "is it current" guessing in the UI. Pure. */
+export function splitIssues<T extends { weekStart: string }>(
+  rows: T[],
+  currentWeek: string
+): { current: T | null; shelf: T[] } {
+  const sorted = [...rows].sort((a, b) => b.weekStart.localeCompare(a.weekStart));
+  const current = sorted.find((r) => r.weekStart === currentWeek) ?? sorted[0] ?? null;
+  const shelf = sorted.filter((r) => r !== current).slice(0, SHELF_LIMIT);
+  return { current, shelf };
+}
+
+/** The 7 days an issue covers, Monday to Sunday. Pure. */
+export function issueWindow(weekStart: string): { from: string; to: string } {
+  const monday = weekMonday(weekStart);
+  const from = new Date(`${monday}T12:00:00Z`);
+  const to = new Date(from);
+  to.setUTCDate(to.getUTCDate() + 6);
+  return { from: monday, to: to.toISOString().slice(0, 10) };
+}
+
+// ── THE WORK ─────────────────────────────────────────────────────────────────────────────────────────────
+
+const ISSUE_SYSTEM = `Du machst DIMIs Wochenzeitschrift über sein BERUFSLEBEN. Er ist AI/Technical Product Owner bei VTU in Wien, treibt dort die KI-Themen als KI-Champion, will strategischer arbeiten und ist offen für Head-of-AI-Rollen.
+
+Du bekommst die Storys der Woche (Nummer, Titel, Ressort, Score, Quellen, und den Satz, warum sie im Radar standen). Daraus machst du EIN Heft:
+
+- "title": der Titel des Hefts, höchstens 60 Zeichen, konkret statt dramatisch ("Was diese Woche wirklich gilt").
+- "dek": ein Satz unter dem Titel: was diese Woche ausmacht. Höchstens 200 Zeichen.
+- "lead": DER Aufmacher — die Story, die ihn diese Woche am meisten betrifft. 80 bis 140 Wörter, keine Überschrift-Wiederholung: was passiert ist, was es für seine Rolle bedeutet, was er tun sollte. Feld "i" ist die Nummer der Story.
+- "sections": höchstens 3 Ressorts ("Regulierung", "Werkzeuge", "Markt & Rollen", "Forschung"). Pro Ressort 1 bis 3 Kurzmeldungen mit 2 bis 3 Sätzen — was es ist und was es für ihn heisst. Feld "i" ist die Story-Nummer; eine Story darf NUR EINMAL im ganzen Heft vorkommen.
+- "closing": ein Schlussabsatz, 2 bis 3 Sätze: was das zusammen für seine nächste Woche bedeutet.
+- "greeting": ein bis zwei Sätze, was dir an IHM diese Woche aufgefallen ist. NUR wenn die Storys es hergeben, sonst null. Keine erfundene Beobachtung über ihn.
+
+REGELN
+- Nichts erfinden: was nicht in Titel/Ressort/Warum steht, behauptest du nicht. Keine Zahlen, Fristen oder Namen, die dort nicht stehen.
+- Nicht alles aufnehmen: was seine Rolle nicht berührt, lässt du weg. Ein Heft mit vier guten Beiträgen ist besser als eines mit zwölf mittelmässigen.
+- Dünne Woche: wenn die Storys wenig hergeben, schreibe das im "dek" ("eine stillere Woche") und mach kürzer — rate nicht auf, was gewesen sein könnte.
+- Zweite Person, Deutsch, kein Marketing-Ton, keine Emoji.
+- Schreibe das Heft, nicht eine Analyse darüber. Keine Vorrede, keine Erklärung, kein Kommentar zu deiner Wahl.
+
+Antworte SOFORT und NUR mit diesem JSON (die erste Zeile ist die Form, nicht ein Beispiel zum Nachdenken):
+{"title":"…","dek":"…","lead":{"i":1,"headline":"…","body":"…"},"sections":[{"name":"…","items":[{"i":2,"headline":"…","body":"…"}]}],"closing":"…","greeting":null}`;
+
+/** The lead's own picture. One request, tolerant, `null` on anything unexpected — a missing image is not an error. */
+export async function fetchOgImage(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+        Accept: "text/html",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const html = (await res.text()).slice(0, 200_000);
+    const m =
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ??
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ??
+      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
+    const raw = m?.[1]?.trim();
+    if (!raw) return null;
+    const absolute = new URL(raw, url).toString();
+    return /^https?:\/\//i.test(absolute) ? absolute : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Today's rows for the "diese Woche unterwegs" column — the week so far, newest first. */
+export async function weekNews(day = logicalDay(), days = 7): Promise<IssueItem[]> {
+  const { createServiceClient } = await import("./supabase");
+  const db = createServiceClient();
+  const from = new Date(`${day}T12:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - (days - 1));
+  const { data, error } = await db
+    .from("role_news")
+    .select("day,title,url,outlet,published_at,why,score,tag")
+    .gte("day", from.toISOString().slice(0, 10))
+    .lte("day", day)
+    .order("day", { ascending: false })
+    .order("rank", { ascending: true })
+    .limit(40);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as RadarRow[]).map((r) => ({
+    headline: r.title,
+    body: r.why,
+    url: r.url,
+    outlet: r.outlet,
+    published_at: r.published_at,
+  }));
+}
+
+export interface IssueRefresh {
+  weekStart: string;
+  itemCount: number;
+  storyCount: number;
+  sections: number;
+  wrote: boolean;
+}
+
+/**
+ * Build the issue for the week containing `day` (default: today). Idempotent — a second run replaces the whole
+ * row, because a magazine that grows after it is published is a feed.
+ */
+export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh> {
+  const { createServiceClient } = await import("./supabase");
+  const { LLM_MODEL, LIGHT_REASONING, llmClient, outputLimit, sampling } = await import("./llm");
+  const db = createServiceClient();
+
+  const weekStart = weekMonday(day);
+  const { from, to } = issueWindow(weekStart);
+  const { data, error } = await db
+    .from("role_news")
+    .select("day,rank,title,url,outlet,published_at,why,tag,score")
+    .gte("day", from)
+    .lte("day", to)
+    .order("score", { ascending: false })
+    .limit(60);
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as RadarRow[];
+  const stories = groupStories(rows);
+  const empty: IssueRefresh = { weekStart, itemCount: rows.length, storyCount: stories.length, sections: 0, wrote: false };
+  if (stories.length === 0) {
+    console.log(`  [issue] ${weekStart}: no radar items this week — no issue written (an empty magazine is not a magazine)`);
+    return empty;
+  }
+
+  // AN EMPTY RUN IS NOT A THIN ISSUE (2026-12-13, first live run): `finish=stop` with 1,893 completion tokens of
+  // which ALL 1,893 were reasoning and not one character of JSON — the failure that once cost him a morning of
+  // affirmations, with the same two answers: the prompt now spells out the shape and forbids a preamble, and a
+  // second attempt runs with double the budget instead of quietly writing no issue. If both come back empty the
+  // run writes NOTHING and says so loudly, because a silent Sunday is worse than a loud log.
+  const ask = (budget: number) =>
+    llmClient().chat.completions.create({
+      model: LLM_MODEL,
+      ...sampling(0.3),
+      ...LIGHT_REASONING,
+      ...outputLimit(budget),
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: ISSUE_SYSTEM },
+        {
+          role: "user",
+          content: `Woche ${from} bis ${to}. Storys:\n\n${renderStories(stories)}`,
+        },
+      ],
+    });
+
+  let res = await ask(8000);
+  let raw = res.choices[0]?.message?.content ?? "";
+  let parsed = parseIssueReply(raw, stories.length);
+  if (!parsed) {
+    const usage = (res.usage ?? {}) as {
+      completion_tokens?: number;
+      completion_tokens_details?: { reasoning_tokens?: number };
+    };
+    console.warn(
+      `  [issue] ${weekStart}: first attempt was not a usable issue (finish=${res.choices[0]?.finish_reason ?? "?"} ` +
+        `chars=${raw.length} reasoning=${usage.completion_tokens_details?.reasoning_tokens ?? "?"}/` +
+        `${usage.completion_tokens ?? "?"}) — retrying once with double the budget`
+    );
+    res = await ask(16000);
+    raw = res.choices[0]?.message?.content ?? "";
+    parsed = parseIssueReply(raw, stories.length);
+  }
+  if (!parsed) {
+    const usage = (res.usage ?? {}) as { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
+    console.warn(
+      `  [issue] ${weekStart}: the reply was not a usable issue — nothing written. finish=${res.choices[0]?.finish_reason ?? "?"} ` +
+        `chars=${raw.length} reasoning=${usage.completion_tokens_details?.reasoning_tokens ?? "?"}/${usage.completion_tokens ?? "?"} ` +
+        `first 200: ${raw.replace(/\s+/g, " ").slice(0, 200)}`
+    );
+    return empty;
+  }
+
+  const asItem = (i: number, headline: string, body: string): IssueItem => {
+    const s = stories[i - 1];
+    const first = s.sources[0];
+    return { headline, body, url: first?.url ?? "", outlet: first?.outlet ?? null, published_at: first?.published_at ?? null };
+  };
+
+  const leadStory = stories[parsed.lead.i - 1];
+  const lead: IssueLead = {
+    ...asItem(parsed.lead.i, parsed.lead.headline || leadStory.title, parsed.lead.body),
+    image: await fetchOgImage(leadStory.sources[0]?.url ?? ""),
+  };
+  const sections: IssueSection[] = parsed.sections.map((s) => ({
+    name: s.name,
+    items: s.items.map((it) => asItem(it.i, it.headline, it.body)),
+  }));
+
+  // Every source that made it into the issue, plus the ones that only corroborate the lead.
+  const usedIndexes = [parsed.lead.i, ...parsed.sections.flatMap((s) => s.items.map((i) => i.i))];
+  const sources: IssueSource[] = usedIndexes.flatMap((i) => {
+    const s = stories[i - 1];
+    return s.sources.map((src) => ({ headline: s.title, url: src.url, outlet: src.outlet }));
+  });
+
+  const row = {
+    week_start: weekStart,
+    title: parsed.title,
+    dek: parsed.dek,
+    lead,
+    sections,
+    closing: parsed.closing,
+    greeting: parsed.greeting,
+    sources,
+    item_count: rows.length,
+    created_at: new Date().toISOString(),
+  };
+  const { error: writeError } = await db.from("role_issue").upsert(row, { onConflict: "week_start" });
+  if (writeError) throw new Error(`could not store the issue: ${writeError.message}`);
+
+  console.log(
+    `  [issue] ${weekStart}: ${rows.length} items → ${stories.length} stories → wrote "${parsed.title}" ` +
+      `(${sections.length} section(s), lead image ${lead.image ? "yes" : "none"})`
+  );
+  return { weekStart, itemCount: rows.length, storyCount: stories.length, sections: sections.length, wrote: true };
+}
+
+interface IssueRow {
+  week_start: string;
+  title: string;
+  dek: string | null;
+  lead: IssueLead;
+  sections: IssueSection[];
+  closing: string | null;
+  greeting: string | null;
+  sources: IssueSource[];
+  item_count: number;
+  created_at: string;
+}
+
+function toIssue(row: IssueRow): RoleIssue {
+  return {
+    weekStart: String(row.week_start).slice(0, 10),
+    title: row.title,
+    dek: row.dek,
+    lead: row.lead,
+    sections: Array.isArray(row.sections) ? row.sections : [],
+    closing: row.closing,
+    greeting: row.greeting,
+    sources: Array.isArray(row.sources) ? row.sources : [],
+    itemCount: row.item_count,
+    createdAt: row.created_at,
+  };
+}
+
+/** The issue for this week (or the newest one) plus the shelf under it. */
+export async function getRoleIssue(day = logicalDay()): Promise<{ current: RoleIssue | null; shelf: RoleIssue[] }> {
+  const { createServiceClient } = await import("./supabase");
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("role_issue")
+    .select("week_start,title,dek,lead,sections,closing,greeting,sources,item_count,created_at")
+    .order("week_start", { ascending: false })
+    .limit(SHELF_LIMIT + 1);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as IssueRow[];
+  const { current, shelf } = splitIssues(
+    rows.map((r) => ({ ...toIssue(r) })),
+    weekMonday(day)
+  );
+  return { current: current ?? null, shelf };
+}

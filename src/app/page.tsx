@@ -6,7 +6,7 @@ import { ListsPanel } from "@/components/lists/ListsPanel";
 import { TodayPanel } from "@/components/today/TodayPanel";
 import { CalendarPanel } from "@/components/calendar/CalendarPanel";
 import { RoutinePanel } from "@/components/routine/RoutinePanel";
-import { FeedPanel, prefetchFeed } from "@/components/feed/FeedPanel";
+import { MagazinePanel } from "@/components/magazine/MagazinePanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
 import { RewardsPanel } from "@/components/rewards/RewardsPanel";
 import { ItemsSidebar } from "@/components/sidebar/ItemsSidebar";
@@ -39,9 +39,13 @@ import { setupNotifications } from "@/lib/notifications";
 // next routine block … basically what i am hoping is that this will help me streamline my morning." It sits next to
 // Today because that is the hour it belongs to, and it writes nothing to the day: only a block that names a streak
 // touches the rest of the app, by counting that streak once.
-type Tab = "chat" | "today" | "routine" | "calendar" | "feed" | "lists" | "rewards" | "stats";
+// The FEED TAB became the MAGAZIN (his call, 2026-12-13: "ich will den Feedtab komplett damit ersetzen … das
+// ist quasi meine Zeitschrift"). Same slot, different product: the feed was a pool of goal-fitting links that
+// refreshed daily; the magazine is a finished weekly issue with a lead story, plus the week so far above it. The
+// feed's tables and 1.414 items stay in the database — this is a tab change, not a data deletion.
+type Tab = "chat" | "today" | "routine" | "calendar" | "magazin" | "lists" | "rewards" | "stats";
 
-const TABS: Tab[] = ["chat", "today", "routine", "calendar", "feed", "lists", "rewards", "stats"];
+const TABS: Tab[] = ["chat", "today", "routine", "calendar", "magazin", "lists", "rewards", "stats"];
 
 export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -73,11 +77,8 @@ export default function Home() {
 
   useEffect(() => {
     setupNotifications();
-    // Warm the Feed tab while the user is still in the conversation: by the time they tap it,
-    // the request has already run, so the tab opens on content instead of on a spinner. It is
-    // fire-and-forget, costs nothing if they never open Feed, and joins the request the tab
-    // would have made anyway (see requestFeed in FeedPanel).
-    prefetchFeed();
+    // The magazine prefetch is gone with the feed: one issue a week is a single small read, and warming it from
+    // the chat screen was a guess that only paid off for a tab opened seconds later.
     // Honor deep links from notifications, e.g. /?tab=journal
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t && (TABS as string[]).includes(t)) setTab(t as Tab);
@@ -165,8 +166,8 @@ export default function Home() {
             <RoutinePanel />
           ) : tab === "calendar" ? (
             <CalendarPanel />
-          ) : tab === "feed" ? (
-            <FeedPanel />
+          ) : tab === "magazin" ? (
+            <MagazinePanel />
           ) : tab === "lists" ? (
             <ListsPanel refreshKey={refreshKey} />
           ) : tab === "rewards" ? (

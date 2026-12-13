@@ -6,7 +6,6 @@ import { StreakGrid } from "./StreakGrid";
 import { ItemDetail } from "@/components/sidebar/ItemDetail";
 import { AffirmationBlock } from "@/components/today/AffirmationBlock";
 import { WeekGoalsBlock } from "@/components/today/WeekGoalsBlock";
-import { RoleRadarBlock } from "@/components/today/RoleRadarBlock";
 import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
 
 // The Today window: the agreed tasks for the day, the auto-surfaced due /
@@ -320,12 +319,6 @@ export function TodayPanel({
             Above the header, because "oben" means the first thing he sees — not below a progress bar that
             it is not part of. It renders nothing when the note is missing. */}
         <AffirmationBlock day={date} />
-
-        {/* His follow-up to the affirmation block (2026-12-12: "ich brauch mehr den beruflichen kontext"): the
-            three professional items of the morning, each with the sentence that says what it means for him.
-            Right under the affirmation, because both are the same kind of "read this first" — and it renders
-            nothing when today's run produced nothing, rather than showing an empty frame. */}
-        <RoleRadarBlock day={date} />
 
         {/* Header */}
         <div className="dg-panel p-4">

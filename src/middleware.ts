@@ -47,6 +47,9 @@ const CRON: RegExp[] = [
   // 401'd by this file before its own CRON_SECRET check ever runs — the schedule would look scheduled and
   // never produce a briefing, which is the quiet kind of broken. The same bearer token rules as the others.
   /^\/api\/role-radar\/refresh$/,
+  // …and its Sunday edition, which had the same trap waiting. auth-gate-test now reads vercel.json and checks
+  // every scheduled path against this list, so the next one is caught before it is deployed rather than after.
+  /^\/api\/role-issue\/refresh$/,
 ]
 
 export async function middleware(req: NextRequest) {

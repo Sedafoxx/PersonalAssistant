@@ -13,12 +13,12 @@
       "schedule": "0 17 * * 0"
     },
     {
-      "path": "/api/feed/refresh",
-      "schedule": "0 7 * * *"
-    },
-    {
       "path": "/api/role-radar/refresh",
       "schedule": "30 6 * * *"
+    },
+    {
+      "path": "/api/role-issue/refresh",
+      "schedule": "30 17 * * 0"
     },
     {
       "path": "/api/review",
