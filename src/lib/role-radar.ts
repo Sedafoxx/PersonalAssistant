@@ -18,7 +18,8 @@
 // Fixed facts about his role live in ROLE and ROLE_QUERIES below. They are plain constants on purpose: a
 // profile table would be a second place to keep in sync, and when his role changes he edits six lines here.
 
-import { searchAiNews, searchArticles } from "./feed-sources";
+import { searchAiNews } from "./feed-sources";
+import { fetchGoogleNews, fetchNamedFeeds, type FeedItem } from "./news-rss";
 import { logicalDay } from "./dates";
 // NO TOP-LEVEL IMPORT OF ./llm OR ./supabase (2026-12-12): `./llm` reaches `./tool-events`, which builds a
 // Supabase client at module load and throws when the env is missing. The pure half of this file (URL
@@ -268,35 +269,83 @@ const NOT_A_BRIEFING =
  * being decided by arXiv's posting schedule rather than by what happened in his field.
  */
 const MAX_RESEARCH = 8;
+/** How many items one outlet may contribute to one morning. See discoverRoleCandidates. */
+const MAX_PER_OUTLET = 4;
+/** How many non-research candidates reach the scorer at all. */
+const MAX_CANDIDATES = 40;
+
+/**
+ * THE OUTLETS THAT PUBLISH EVERYTHING (2026-12-13, seen in the first mix with the real feeds): derStandard and
+ * diePresse are worth reading for his field, but their feeds carry the whole country — and thirty scorer slots
+ * went to a shooting in Floridsdorf, the mayor of Cannes and a Musikverein review, all correctly rated 1/5. So
+ * from THESE two outlets only items that name AI at all are kept; the specialist feeds are not filtered, because
+ * heise or euractiv do not publish the police report in the first place.
+ */
+const GENERAL_NEWS = /(^|\.)(derstandard\.at|diepresse\.com)$/i;
+const ROLE_TOPIC =
+  /(^|\W)(ki|künstliche intelligenz|ai|ai[- ]act|regulierung|regulatorik|governance|compliance|agenten?|copilot|chatgpt|openai|anthropic|claude|gemini|llm|sprachmodell|machine learning|automatisierung|digitalisierung|produktmanagement)(\W|$)/i;
 
 export async function discoverRoleCandidates(day = logicalDay()): Promise<RoleCandidate[]> {
   const floor = daysAgoIso(day, LOOKBACK_DAYS);
-  const batches = await Promise.all([
-    ...ROLE_QUERIES.map((q) => searchArticles(q).catch(() => [])),
-    // Keyless (HN, arXiv, Bluesky) and cached across calls: free, and the only place a paper can come from.
+  // TAVILY IS GONE (2026-12-13, his question and then the measurement): searching through a paid API returned
+  // 35 unique candidates for six queries where our own feeds returned 383 — and the feeds come with the
+  // publisher's name, a direct link and, for nine of eleven, a picture. So the radar now reads:
+  //   · eleven named publisher feeds (checked one by one in scripts/_probe-feeds.ts),
+  //   · Google News RSS per query, free and broad, even though its links are redirects,
+  //   · and the keyless HN/arXiv/Bluesky sweep, which is the only place a paper can come from.
+  // No key, no per-search cost, and one fewer dependency that can change its terms.
+  const [named, googlePages, aiNews] = await Promise.all([
+    fetchNamedFeeds().catch(() => []),
+    Promise.all(ROLE_QUERIES.map((q) => fetchGoogleNews(q).catch(() => []))),
     searchAiNews("", { includeArxiv: true }).catch(() => []),
   ]);
 
+  // ONE SHAPE FROM HERE ON (2026-12-13, and this bug cost a whole live run): feed items carry `link`, search
+  // candidates carry `url`. Mixing them meant every RSS and Google item arrived with `url: undefined` and was
+  // skipped — the run reported "discovered: 8", all of them arXiv, and the honest-looking consequence was an
+  // empty briefing. The mapping is explicit for exactly that reason.
+  const fromFeed = (i: FeedItem) => ({
+    url: i.link,
+    title: i.title,
+    published_at: i.published_at,
+    summary: i.summary,
+    outlet_url: i.outlet_url,
+  });
+  const candidates = [
+    ...named.map(fromFeed),
+    ...googlePages.flat().map(fromFeed),
+    ...aiNews.map((c) => ({
+      url: c.url,
+      title: c.title,
+      published_at: c.published_at ?? null,
+      summary: c.summary ?? null,
+      outlet_url: null as string | null,
+    })),
+  ];
+
   const all: RoleCandidate[] = [];
-  for (const batch of batches) {
-    for (const c of batch) {
-      const url = String((c as { url?: string }).url ?? "");
-      const title = String((c as { title?: string }).title ?? "").trim();
-      if (!url || !title) continue;
-      if (NOT_A_BRIEFING.test(outletOf(url) ?? "")) continue;
-      const published = (c as { published_at?: string | null }).published_at ?? null;
-      // A dated article older than the lookback is not today's signal. Undated ones are kept — many news
-      // results carry no date, and dropping them would empty the list on some days.
-      if (published && published.slice(0, 10) < floor) continue;
-      all.push({
-        url,
-        url_norm: urlNorm(url),
-        title,
-        outlet: outletOf(url),
-        published_at: published,
-        summary: (c as { summary?: string | null }).summary ?? null,
-      });
-    }
+  for (const c of candidates) {
+    const url = String(c.url ?? "");
+    const title = String(c.title ?? "").trim();
+    if (!url || !title) continue;
+    // RSS ITEMS CARRY THE PUBLISHER, NOT THE HOST OF THE LINK: a Google News item's link points at
+    // news.google.com, and `outletOf()` would read that as the source — every RSS story would be filed under
+    // Google. `<source url>` names the publisher's own home, so that host wins when there is one.
+    const host = outletOf(c.outlet_url ?? "") ?? outletOf(url);
+    if (NOT_A_BRIEFING.test(host ?? "")) continue;
+    const published = c.published_at ?? null;
+    // A dated article older than the lookback is not today's signal. Undated ones are kept — many news
+    // results carry no date, and dropping them would empty the list on some days.
+    if (published && published.slice(0, 10) < floor) continue;
+    if (GENERAL_NEWS.test(host ?? "") && !ROLE_TOPIC.test(`${title} ${c.summary ?? ""}`)) continue;
+    all.push({
+      url,
+      url_norm: urlNorm(url),
+      title,
+      outlet: host,
+      published_at: published,
+      summary: c.summary ?? null,
+    });
   }
   const deduped = dedupeCandidates(all).sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
 
@@ -306,7 +355,21 @@ export async function discoverRoleCandidates(day = logicalDay()): Promise<RoleCa
   // news that matters is not crowded out by them.
   const research = deduped.filter((c) => /(^|\.)arxiv\.org$/i.test(c.outlet ?? ""));
   const other = deduped.filter((c) => !/(^|\.)arxiv\.org$/i.test(c.outlet ?? ""));
-  return [...other, ...research.slice(0, MAX_RESEARCH)];
+
+  // NO SINGLE HOUSE MAY FILL THE BRIEFING (2026-12-13, after the RSS source went live): heise publishes 153
+  // items a day and Google answers 400, so "the newest 30" was mostly one newsroom — a briefing that only ever
+  // quotes heise is not a briefing. Four per outlet, forty in total, then arXiv on top.
+  const perOutlet = new Map<string, number>();
+  const picked: RoleCandidate[] = [];
+  for (const c of other) {
+    const key = c.outlet ?? "?";
+    const count = perOutlet.get(key) ?? 0;
+    if (count >= MAX_PER_OUTLET) continue;
+    perOutlet.set(key, count + 1);
+    picked.push(c);
+    if (picked.length >= MAX_CANDIDATES) break;
+  }
+  return [...picked, ...research.slice(0, MAX_RESEARCH)];
 }
 
 const SCORE_SYSTEM = `Du bist Nova, die Assistentin von DIMI. Es geht NICHT um seine Ziele, sondern um seinen Beruf.
@@ -359,26 +422,45 @@ export async function scoreRoleCandidates(
   // where deliberation buys nothing — the rubric is four lines and the judgement is per headline — so it runs
   // with LIGHT_REASONING and a budget three times what the JSON needs. The first live run kept 0 items with
   // 4000 tokens; the warning below is what made that visible instead of looking like "a quiet day".
-  const res = await llmClient().chat.completions.create({
-    model: LLM_MODEL,
-    ...sampling(0),
-    ...LIGHT_REASONING,
-    ...outputLimit(8000),
-    response_format: { type: "json_object" },
-    messages: [
-      { role: "system", content: SCORE_SYSTEM },
-      { role: "user", content: `Kandidaten:\n\n${body}` },
-    ],
-  });
-  const raw = res.choices[0]?.message?.content ?? "";
-  const scored = parseScoreReply(raw, list.length);
+  const ask = (budget: number) =>
+    llmClient().chat.completions.create({
+      model: LLM_MODEL,
+      ...sampling(0),
+      ...LIGHT_REASONING,
+      ...outputLimit(budget),
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: SCORE_SYSTEM },
+        { role: "user", content: `Kandidaten:\n\n${body}` },
+      ],
+    });
+
+  // 8,000 TOKENS WERE NOT ENOUGH (2026-12-13, measured with the RSS source): 30 candidates came back as
+  // `finish=stop` with 7,731 completion tokens, ALL of them reasoning, and not one character of JSON. The budget
+  // is thinking, not answering, so it is raised AND retried — a quietly empty scoring call looks exactly like
+  // "a quiet day", which is the failure this code exists to be honest about.
+  let res = await ask(16000);
+  let raw = res.choices[0]?.message?.content ?? "";
+  let scored = parseScoreReply(raw, list.length);
   if (!scored.length && list.length) {
-    const usage = (res.usage ?? {}) as { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } };
+    const usage = (res.usage ?? {}) as {
+      completion_tokens?: number;
+      completion_tokens_details?: { reasoning_tokens?: number };
+    };
     console.warn(
-      `  [role-radar] the scoring reply produced no items: finish=${res.choices[0]?.finish_reason ?? "?"} ` +
+      `  [role-radar] scoring returned nothing usable (finish=${res.choices[0]?.finish_reason ?? "?"} ` +
         `chars=${raw.length} reasoning=${usage.completion_tokens_details?.reasoning_tokens ?? "?"}/` +
-        `${usage.completion_tokens ?? "?"} — first 200: ${raw.replace(/\s+/g, " ").slice(0, 200)}`
+        `${usage.completion_tokens ?? "?"}) — retrying once with double the budget`
     );
+    res = await ask(32000);
+    raw = res.choices[0]?.message?.content ?? "";
+    scored = parseScoreReply(raw, list.length);
+    if (!scored.length) {
+      console.warn(
+        `  [role-radar] scoring produced NOTHING twice — nothing scored, nothing stored. ` +
+          `first 200: ${raw.replace(/\s+/g, " ").slice(0, 200)}`
+      );
+    }
   }
   return scored.map((s) => {
     const c = list[s.i - 1];

@@ -61,6 +61,7 @@
     "claims:test": "node --env-file=.env.local --import tsx scripts/claim-check-test.ts",
     "radar:test": "node --import tsx scripts/role-radar-test.ts",
     "issue:test": "node --import tsx scripts/role-issue-test.ts",
+    "rss:test": "node --import tsx scripts/news-rss-test.ts",
     "plan:rules:test": "node --env-file=.env.local --import tsx scripts/plan-rules-test.ts",
     "anomaly": "node --env-file=.env.local --import tsx scripts/anomaly.ts",
     "anomaly:baseline": "node --env-file=.env.local --import tsx scripts/anomaly.ts --baseline",

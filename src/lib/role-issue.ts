@@ -81,6 +81,11 @@ export interface Story {
   sources: { url: string; outlet: string | null; published_at: string | null }[];
 }
 
+/** Google News links are redirect pages: they open, but no picture can be read from them. Pure. */
+export function isDirectLink(url: string): boolean {
+  return /^https?:\/\//i.test(url) && !/news\.google\.com/i.test(url);
+}
+
 const SHELF_LIMIT = 8;
 
 // ── PURE ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,7 +143,13 @@ export function groupStories(rows: RadarRow[], threshold = 0.45): Story[] {
       sources: [{ url: row.url, outlet: row.outlet, published_at: row.published_at }],
     });
   }
-  return stories.sort((a, b) => b.score - a.score || b.sources.length - a.sources.length);
+  // A STORY WITH A REAL LINK BEATS A REDIRECT AT THE SAME SCORE (2026-12-13): the lead gets the picture, and a
+  // news.google.com link cannot give one. So among equals, the one whose source is a publisher page goes first —
+  // which is how a heise/euractiv item ends up as the cover story instead of a title that only links onward.
+  const direct = (s: Story): number => s.sources.filter((src) => isDirectLink(src.url)).length;
+  return stories.sort(
+    (a, b) => b.score - a.score || direct(b) - direct(a) || b.sources.length - a.sources.length
+  );
 }
 
 /** 1-based indexes into the story list, so the model never has to re-type a URL. Pure. */
@@ -264,7 +275,11 @@ Antworte SOFORT und NUR mit diesem JSON (die erste Zeile ist die Form, nicht ein
 /** The lead's own picture. One request, tolerant, `null` on anything unexpected — a missing image is not an error. */
 export async function fetchOgImage(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url, {
+    // A Google News link is a redirect page, not an article — its HTML has no og:image. Resolve first, so the
+    // lead's picture works for the RSS items too and not just for the ones Tavily found.
+    const { resolvePublisherUrl } = await import("./news-rss");
+    const target = /news\.google\.com/i.test(url) ? (await resolvePublisherUrl(url)) ?? url : url;
+    const res = await fetch(target, {
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
@@ -280,7 +295,7 @@ export async function fetchOgImage(url: string): Promise<string | null> {
       html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
     const raw = m?.[1]?.trim();
     if (!raw) return null;
-    const absolute = new URL(raw, url).toString();
+    const absolute = new URL(raw, target).toString();
     return /^https?:\/\//i.test(absolute) ? absolute : null;
   } catch {
     return null;

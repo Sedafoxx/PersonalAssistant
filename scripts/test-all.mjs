@@ -64,6 +64,7 @@ const TESTS = [
   { file: "feed-rules-test.ts", tier: "cheap", what: "Apple links are refused, and a tap is translated before the ranker sees it" },
   { file: "role-radar-test.ts", tier: "cheap", what: "the role radar's rules: one article beats two URLs, a below-floor item is never stored, never three of one kind, a why under 20 characters disqualifies, and junk JSON costs items not the briefing" },
   { file: "role-issue-test.ts", tier: "cheap", what: "the weekly issue's rules: the same news from three outlets is ONE story with three sources, the highest score gets the lead, a reply that points at no story writes nothing at all, a duplicate of the lead is dropped from the sections, and the shelf ends" },
+  { file: "news-rss-test.ts", tier: "cheap", what: "our own news source: Atom and RSS both parse (CDATA, entities, media:content/enclosure images, RFC-822 dates), Google's ' - Publisher' suffix is stripped without touching a real dash, a redirect link is never mistaken for a direct one, and junk returns nothing instead of throwing" },
   { file: "db-backup-test.ts", tier: "cheap", what: "the backup restores a destroyed row and never overwrites a newer one" },
   { file: "conversations-test.ts", tier: "cheap", what: "a conversation is found by its id alone, so a chat follows you between devices" },
   { file: "same-checkmark-test.ts", tier: "cheap", what: "one item, one checkmark: both views write one field, resolution stays separate" },
