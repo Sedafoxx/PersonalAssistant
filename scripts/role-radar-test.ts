@@ -9,6 +9,7 @@
 // sentence that restates its headline. That is a feed, and the whole point of the radar was to not be one.
 import {
   MAX_ITEMS,
+  MAX_PER_HOUSE,
   MAX_PER_TAG,
   MIN_SCORE,
   chooseTop,
@@ -42,7 +43,10 @@ function candidate(url: string, title: string, published: string | null = null):
 }
 
 function scored(title: string, score: number, tag: ScoredRole["tag"], why: string, published = "2026-12-11"): ScoredRole {
-  return { ...candidate(`https://example.com/${encodeURIComponent(title)}`, title, published), score, tag, why };
+  // ONE HOUSE PER ITEM (2026-12-14): chooseTop now gives a house one slot, so a shared "example.com" would make
+  // every fixture item the same outlet — the fixture would hide the rule instead of exercising it.
+  const host = `example-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.com`;
+  return { ...candidate(`https://${host}/a`, title, published), score, tag, why };
 }
 
 const LONG_WHY = "Betrifft deine KI-Champion-Rolle: die Pflichten gelten ab August auch für dich.";
@@ -127,6 +131,31 @@ check(
     scored("Aelteste", 4, "industry", LONG_WHY, "2026-12-01"),
     scored("Neueste", 4, "tooling", LONG_WHY, "2026-12-11"),
   ])[0]?.title === "Neueste"
+);
+
+console.log("\nchooseTop — one house, one slot (the morning two simonwillison posts filled 2 of 3)");
+// The real 2026-12-14 briefing: two posts from one personal blog, different tags, both score 4 — nothing else
+// in this file looked at the house.
+const oneHouse = [
+  scored("Post eins", 5, "tooling", LONG_WHY),
+  scored("Post zwei", 5, "industry", LONG_WHY),
+  scored("Anderes Haus", 4, "register", LONG_WHY),
+].map((s, idx) => (idx < 2 ? { ...s, outlet: "simonwillison.net" } : s));
+const diverse = chooseTop(oneHouse);
+check(
+  `never more than ${MAX_PER_HOUSE} item per outlet`,
+  diverse.filter((i) => i.outlet === "simonwillison.net").length === MAX_PER_HOUSE
+);
+check(
+  "the freed slot goes to another house instead of dying",
+  diverse.length === 2 && diverse.some((i) => i.outlet !== "simonwillison.net")
+);
+check(
+  "an item with no known outlet is not treated as a duplicate of the next one",
+  chooseTop([
+    { ...scored("Ohne Haus A", 5, "tooling", LONG_WHY), outlet: null },
+    { ...scored("Ohne Haus B", 5, "industry", LONG_WHY), outlet: null },
+  ]).length === 2
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

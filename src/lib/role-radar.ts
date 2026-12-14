@@ -70,6 +70,14 @@ export const ROLE_QUERIES = [
 export const MAX_ITEMS = 3;
 export const MAX_PER_TAG = 2;
 /**
+ * A BRIEFING IS NOT A BLOG ROLL (2026-12-14, measured): the first scheduled day kept two posts from
+ * simonwillison.net — two of three slots for one personal blog, because both scored 4 and nothing in here
+ * looked at the house. The tag cap could not catch it (different tags, same author). One house, one slot;
+ * with three items a day, diversity IS the briefing. (Not to be confused with the discovery-side
+ * MAX_PER_OUTLET = 4, which only limits how many candidates one feed may send to the scorer.)
+ */
+export const MAX_PER_HOUSE = 1;
+/**
  * A BRIEFING IS NOT A JOB FEED (2026-12-13, measured): the first persisted day kept two job ads out of two
  * items, because an AI-focused "Head of Product" scores 4 by his own rule and there were two of them. He is open
  * to roles, so one belongs in a briefing; three would make this a job board with a news column.
@@ -208,7 +216,7 @@ export function tagOf(raw: unknown): RoleTag {
  * regulation items is a topic page, not a briefing), and a floor: an item scoring below MIN_SCORE is not
  * stored at all — a thin day is a real answer. Pure.
  */
-export function chooseTop(scored: ScoredRole[], max = MAX_ITEMS, perTag = MAX_PER_TAG): ScoredRole[] {
+export function chooseTop(scored: ScoredRole[], max = MAX_ITEMS, perTag = MAX_PER_TAG, perHouse = MAX_PER_HOUSE): ScoredRole[] {
   // A "why" THAT DOES NOT ADDRESS HIM IS NOT A REASON (2026-12-12, measured): the second live run stored
   // "EU AI Act Frist betrifft deine KI-Governance." — 44 characters that restate the topic and would fit any
   // reader. So the sentence must be long enough to carry a consequence AND name him. Two cheap, pure rules,
@@ -219,12 +227,17 @@ export function chooseTop(scored: ScoredRole[], max = MAX_ITEMS, perTag = MAX_PE
     .sort((a, b) => b.score - a.score || (b.published_at ?? "").localeCompare(a.published_at ?? ""));
   const chosen: ScoredRole[] = [];
   const perKind = new Map<string, number>();
+  const perHouseCount = new Map<string, number>();
   for (const s of usable) {
     if (chosen.length >= max) break;
     const count = perKind.get(s.tag) ?? 0;
     const cap = s.tag === "role" ? ROLE_TAG_CAP : perTag;
     if (count >= cap) continue;
+    // An unknown house is never capped: two nulls are not "the same outlet".
+    const house = s.outlet ?? "";
+    if (house && (perHouseCount.get(house) ?? 0) >= perHouse) continue;
     perKind.set(s.tag, count + 1);
+    if (house) perHouseCount.set(house, (perHouseCount.get(house) ?? 0) + 1);
     chosen.push(s);
   }
   return chosen;
