@@ -30,6 +30,26 @@ interface IssueLead extends IssueItem {
   image: string | null;
 }
 
+/**
+ * THE EXTRAS (2026-12-16, his ask: "mach dieses magazin länger. probier ein paar mehr dinge aus und soo und ich
+ * kann dir dann feedback geben was ich mehr mag und was weniger"). Every field is optional — an issue without
+ * them renders exactly as before, and he can say which of these he wants to keep.
+ */
+interface IssueBrief {
+  headline: string;
+  body: string;
+  url: string;
+  outlet: string | null;
+}
+
+interface IssueExtras {
+  briefs: IssueBrief[];
+  callout: { label: string; text: string } | null;
+  quote: { text: string; source: string | null } | null;
+  term: { name: string; text: string } | null;
+  tryThis: string | null;
+}
+
 interface Issue {
   weekStart: string;
   title: string;
@@ -39,6 +59,7 @@ interface Issue {
   closing: string | null;
   greeting: string | null;
   sources: { headline: string; url: string; outlet: string | null }[];
+  extras?: IssueExtras | null;
   itemCount: number;
   createdAt: string;
 }
@@ -169,6 +190,30 @@ export function MagazinePanel() {
               <Prose text={issue.lead.body} />
             </section>
 
+            {/* KURZ & WICHTIG — the small items, one or two sentences each, each with its link. */}
+            {issue.extras?.briefs?.length ? (
+              <section className="mt-6">
+                <h3 className="border-t border-dg-bevel-dark/60 pt-2 text-[10px] uppercase tracking-[0.2em] text-dg-cyan">
+                  Kurz & wichtig
+                </h3>
+                <ul className="mt-2 space-y-3">
+                  {issue.extras.briefs.map((b) => (
+                    <li key={b.url || b.headline} className="border-l-2 border-dg-cyan/25 pl-2">
+                      <h4 className="text-[14px] font-semibold leading-snug text-white">
+                        <a href={b.url} target="_blank" rel="noreferrer noopener" className="hover:text-dg-cyan">
+                          {b.headline}
+                        </a>
+                      </h4>
+                      <p className="mt-1 text-[13px] leading-relaxed text-white/85 font-serif">{b.body}</p>
+                      {b.outlet ? (
+                        <p className="mt-1 text-[10px] uppercase tracking-wide text-dg-bevel-dark">{b.outlet}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
             {issue.sections.map((section) => (
               <section key={section.name} className="mt-6">
                 <h3 className="border-t border-dg-bevel-dark/60 pt-2 text-[10px] uppercase tracking-[0.2em] text-dg-cyan">
@@ -195,10 +240,53 @@ export function MagazinePanel() {
               </section>
             ))}
 
+            {/* ZITAT — verbatim from an excerpt, or it would not be here at all (see groundedIn). */}
+            {issue.extras?.quote ? (
+              <blockquote className="mt-7 border-l-[3px] border-dg-cyan pl-3">
+                <p className="text-[18px] leading-relaxed text-white/90 font-serif italic">
+                  „{issue.extras.quote.text}"
+                </p>
+                {issue.extras.quote.source ? (
+                  <footer className="mt-1 text-[10px] uppercase tracking-wide text-dg-bevel-dark">
+                    — {issue.extras.quote.source}
+                  </footer>
+                ) : null}
+              </blockquote>
+            ) : null}
+
+            {/* BEGRIFF DER WOCHE — one term, explained so he can use it in a meeting. */}
+            {issue.extras?.term ? (
+              <section className="mt-7 border-[3px] border-black bg-dg-panel/50 px-3 py-3">
+                <p className="text-[10px] uppercase tracking-wide text-dg-bevel">Begriff der Woche</p>
+                <h4 className="mt-1 text-[16px] font-bold leading-snug text-white">{issue.extras.term.name}</h4>
+                <div className="mt-1 space-y-2 text-[14px] leading-relaxed text-white/85 font-serif">
+                  {issue.extras.term.text.split(/\n+/).map((p, i) => (
+                    <p key={i}>{p}</p>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {/* ZAHL DER WOCHE — a number from the material, and why it matters. */}
+            {issue.extras?.callout ? (
+              <section className="mt-7">
+                <p className="text-[10px] uppercase tracking-wide text-dg-bevel">{issue.extras.callout.label}</p>
+                <p className="mt-1 text-[19px] leading-snug text-dg-cyan font-serif">{issue.extras.callout.text}</p>
+              </section>
+            ) : null}
+
             {issue.closing ? (
               <section className="mt-6 border-[3px] border-black bg-dg-well px-3 py-3">
                 <p className="text-[10px] uppercase tracking-wide text-dg-bevel">Was das für deine Woche heisst</p>
                 <p className="mt-1 text-[14px] leading-relaxed text-white font-serif">{issue.closing}</p>
+              </section>
+            ) : null}
+
+            {/* PROBIER DAS — the one thing he could actually do this week. */}
+            {issue.extras?.tryThis ? (
+              <section className="mt-6 border-l-[3px] border-dg-cyan bg-dg-well px-3 py-3">
+                <p className="text-[10px] uppercase tracking-wide text-dg-bevel">Probier das diese Woche</p>
+                <p className="mt-1 text-[14px] leading-relaxed text-white/90 font-serif">{issue.extras.tryThis}</p>
               </section>
             ) : null}
 

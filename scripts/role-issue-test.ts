@@ -9,9 +9,11 @@
 //   · a reply that looks like JSON but is not an issue (half a magazine written into the table).
 import {
   clipProse,
+  groundedIn,
   looksPaywalled,
   groupStories,
   issueWindow,
+  normalizeExtras,
   parseIssueReply,
   renderStories,
   splitIssues,
@@ -198,6 +200,75 @@ check(
     return (p?.sections.length ?? 0) <= 3;
   })()
 );
+
+// THE EXTRAS (2026-12-16, his ask: "mach dieses magazin länger. probier ein paar mehr dinge aus und soo").
+const withExtras = parseIssueReply(
+  JSON.stringify({
+    title: "T",
+    lead: { i: 1, headline: "H", body: LEAD_BODY },
+    sections: [{ name: "Regulierung", items: [{ i: 2, headline: "K", body: "Text im Ressort." }] }],
+    extras: {
+      briefs: [
+        { i: 3, headline: "Kurz eins", body: "Ein bis zwei Saetze zu einer Meldung, die sonst nirgends steht." },
+        { i: 2, headline: "Schon vergeben", body: "Diese Story steht schon im Ressort und darf nicht doppelt kommen." },
+        { i: 9, headline: "Gibt es nicht", body: "Diese Story-Nummer existiert im Heft nicht und faellt raus." },
+      ],
+      callout: { label: "Zahl der Woche", text: "Rund 40 Prozent der Unternehmen haben noch keine KI-Richtlinie." },
+      quote: { text: "Die Pflichten gelten auch für Systeme, die schon laufen.", source: "heise.de" },
+      term: {
+        name: "Agentic AI",
+        text: "Software, die ein Ziel bekommt und die Schritte selbst waehlt, statt nur eine Antwort zu geben.",
+      },
+      tryThis: "Nimm dir eine halbe Stunde und schreib auf, welche drei Systeme bei euch Texte erzeugen.",
+    },
+  }),
+  3
+);
+check("extras: a brief keeps its story number and text", withExtras?.extras.briefs.length === 1);
+check(
+  "extras: a brief pointing at a story already in the issue is dropped",
+  !withExtras?.extras.briefs.some((b) => b.i === 2)
+);
+check("extras: a brief pointing at no story is dropped", !withExtras?.extras.briefs.some((b) => b.i === 9));
+check("extras: the callout survives", withExtras?.extras.callout?.label === "Zahl der Woche");
+check("extras: the quote survives with its source", withExtras?.extras.quote?.source === "heise.de");
+check("extras: the term survives", withExtras?.extras.term?.name === "Agentic AI");
+check("extras: tryThis survives", (withExtras?.extras.tryThis ?? "").startsWith("Nimm dir"));
+check(
+  "extras: a reply without extras has none (no crash, no empty boxes)",
+  (() => {
+    const p = parseIssueReply(JSON.stringify({ title: "T", lead: { i: 1, headline: "H", body: LEAD_BODY }, sections: [] }), 3);
+    return p !== null && p.extras.briefs.length === 0 && p.extras.callout === null && p.extras.quote === null;
+  })()
+);
+
+// A QUOTE IS VERBATIM OR IT IS NOT THERE (2026-12-16): a model asked for a quote composes a plausible one, so
+// the quote is checked against the excerpts we actually handed over.
+const EXCERPT_TEXT =
+  "Die neuen Pflichten gelten auch für Systeme, die seit zwei Jahren im Einsatz sind, sagte die Aufsichtsbehörde am " +
+  "Dienstag. Betroffen sind unter anderem Empfehlungssysteme und jede Schnittstelle, die Texte generiert.";
+check(
+  "quote: a sentence from the excerpt is grounded",
+  groundedIn("Die neuen Pflichten gelten auch für Systeme, die seit zwei Jahren im Einsatz sind", [EXCERPT_TEXT])
+);
+check(
+  "quote: an invented sentence is not",
+  !groundedIn("Die Behörde kündigte noch strengere Strafen für alle Anbieter an", [EXCERPT_TEXT])
+);
+check("quote: an empty excerpt cannot ground anything", !groundedIn("Die neuen Pflichten gelten auch für Systeme", [null]));
+check("quote: a short snippet is not enough", !groundedIn("Die neuen Pflichten", [EXCERPT_TEXT]));
+
+// Reading extras back from the database
+const back = normalizeExtras({
+  briefs: [{ headline: "A", body: "B" }],
+  callout: null,
+  quote: { text: "C", source: null },
+  term: null,
+  tryThis: "D",
+});
+check("normalizeExtras keeps what is there", back?.briefs.length === 1 && back?.quote?.text === "C" && back?.tryThis === "D");
+check("normalizeExtras turns junk into an empty module", normalizeExtras({ briefs: "kaputt", callout: 7, term: { name: "x" } })?.callout === null);
+check("normalizeExtras of null is null", normalizeExtras(null) === null);
 
 console.log("\nsplitIssues — one issue current, the rest on the shelf");
 const issues = [

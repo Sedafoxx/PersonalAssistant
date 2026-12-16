@@ -48,6 +48,48 @@ export interface IssueSource {
   outlet: string | null;
 }
 
+/**
+ * THE EXTRAS (2026-12-16, his ask: "mach dieses magazin länger. probier ein paar mehr dinge aus und soo und ich
+ * kann dir dann feedback geben was ich mehr mag und was weniger. overall ist es mir jedenfalls zu kurz").
+ *
+ * Five small forms that a magazine has and a briefing does not, each grounded in the week's own excerpts:
+ *   briefs  — the stories too small for a piece, one or two sentences each, WITH their link
+ *   callout — "Zahl der Woche": the number that appeared in the material, and why it matters
+ *   quote   — a sentence VERBATIM from an excerpt (checked, see groundedIn)
+ *   term    — one term from the field, explained so he can use it in a meeting
+ *   tryThis — one thing he could actually do this week
+ * All optional: a thin week leaves them empty rather than padding them.
+ */
+export interface IssueBrief {
+  headline: string;
+  body: string;
+  url: string;
+  outlet: string | null;
+}
+
+export interface IssueCallout {
+  label: string;
+  text: string;
+}
+
+export interface IssueQuote {
+  text: string;
+  source: string | null;
+}
+
+export interface IssueTerm {
+  name: string;
+  text: string;
+}
+
+export interface IssueExtras {
+  briefs: IssueBrief[];
+  callout: IssueCallout | null;
+  quote: IssueQuote | null;
+  term: IssueTerm | null;
+  tryThis: string | null;
+}
+
 export interface RoleIssue {
   weekStart: string;
   title: string;
@@ -57,6 +99,7 @@ export interface RoleIssue {
   closing: string | null;
   greeting: string | null;
   sources: IssueSource[];
+  extras: IssueExtras | null;
   itemCount: number;
   createdAt: string;
 }
@@ -176,8 +219,60 @@ export interface ParsedIssue {
   dek: string | null;
   lead: { i: number; headline: string; body: string };
   sections: { name: string; items: { i: number; headline: string; body: string }[] }[];
+  extras: {
+    briefs: { i: number; headline: string; body: string }[];
+    callout: IssueCallout | null;
+    quote: IssueQuote | null;
+    term: IssueTerm | null;
+    tryThis: string | null;
+  };
   closing: string | null;
   greeting: string | null;
+}
+
+function tokensOf(s: string): string[] {
+  return String(s ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß]+/gi, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
+ * IS THE QUOTE REAL? (2026-12-16) A magazine quotes its sources, and a model that is asked for a quote will
+ * happily compose a plausible one. So a "Zitat" only survives if a run of five consecutive words of it actually
+ * occurs in one of the excerpts we handed over — verbatim, in the source's own words. Anything else (a paraphrase,
+ * a translation, an invention) becomes null instead of printed. Pure.
+ */
+export function groundedIn(sentence: string, sources: (string | null)[]): boolean {
+  const q = tokensOf(sentence);
+  if (q.length < 5) return false;
+  const haystacks = sources.filter((s): s is string => !!s).map((s) => tokensOf(s).join(" "));
+  if (haystacks.length === 0) return false;
+  for (let i = 0; i + 5 <= q.length; i++) {
+    const gram = q.slice(i, i + 5).join(" ");
+    if (haystacks.some((h) => h.includes(gram))) return true;
+  }
+  return false;
+}
+
+/** Reading extras back from the database: anything unexpected becomes an empty module, never a crash. */
+export function normalizeExtras(raw: unknown): IssueExtras | null {
+  if (!raw || typeof raw !== "object") return null;
+  const e = raw as Record<string, unknown>;
+  const briefs = Array.isArray(e.briefs)
+    ? (e.briefs as IssueBrief[]).filter((b) => b && typeof b.headline === "string" && typeof b.body === "string")
+    : [];
+  const c = e.callout as IssueCallout | null | undefined;
+  const q = e.quote as IssueQuote | null | undefined;
+  const t = e.term as IssueTerm | null | undefined;
+  return {
+    briefs,
+    callout: c && typeof c.text === "string" ? { label: String(c.label ?? ""), text: c.text } : null,
+    quote: q && typeof q.text === "string" ? { text: q.text, source: q.source ?? null } : null,
+    term: t && typeof t.text === "string" && typeof t.name === "string" ? { name: t.name, text: t.text } : null,
+    tryThis: typeof e.tryThis === "string" && e.tryThis.trim() ? e.tryThis : null,
+  };
 }
 
 function clip(text: unknown, max: number): string {
@@ -244,9 +339,12 @@ export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | 
   // THE FLOOR MOVED WITH THE DEPTH (2026-12-13, his report: "die artikel sind schon viel zu kurz also ich lerne
   // praktisch nix daraus"): a lead that cannot reach 400 characters is a headline with a sentence attached, which
   // is exactly what he was complaining about. The ceiling moved with it.
-  const leadBody = toParagraphs(clipProse(leadRaw?.body, 4000));
+  const leadBody = toParagraphs(clipProse(leadRaw?.body, 6000));
   if (leadBody.length < 400) return null;
 
+  // `used`: ONE STORY, ONE PLACE IN THE WHOLE ISSUE (the prompt already said so; now the parser enforces it, so
+  // the same item cannot appear as a piece, a brief and a source line at once).
+  const used = new Set<number>([leadIndex]);
   const sections: ParsedIssue["sections"] = [];
   for (const section of Array.isArray(obj?.sections) ? (obj.sections as unknown[]) : []) {
     const s = section as Record<string, unknown>;
@@ -256,21 +354,53 @@ export function parseIssueReply(raw: string, storyCount: number): ParsedIssue | 
     for (const item of Array.isArray(s?.items) ? (s.items as unknown[]) : []) {
       const it = item as Record<string, unknown>;
       const i = Number(it?.i);
-      if (!Number.isInteger(i) || i < 1 || i > storyCount || i === leadIndex) continue;
-      const body = clipProse(it?.body, 1400);
+      if (!Number.isInteger(i) || i < 1 || i > storyCount || used.has(i)) continue;
+      const body = clipProse(it?.body, 2400);
       const headline = clip(it?.headline, 160);
       if (!body || !headline) continue;
+      used.add(i);
       items.push({ i, headline, body });
     }
     if (items.length) sections.push({ name, items });
   }
 
+  // THE EXTRAS (2026-12-16, "probier ein paar mehr dinge aus"). Every one is optional, every one is dropped when
+  // it is junk — a missing module is invisible, a malformed one costs the whole issue.
+  const exRaw = (obj?.extras ?? {}) as Record<string, unknown>;
+  const briefs: ParsedIssue["extras"]["briefs"] = [];
+  for (const b of Array.isArray(exRaw?.briefs) ? (exRaw.briefs as unknown[]) : []) {
+    const it = b as Record<string, unknown>;
+    const i = Number(it?.i);
+    if (!Number.isInteger(i) || i < 1 || i > storyCount || used.has(i)) continue;
+    const headline = clip(it?.headline, 120);
+    const body = clipProse(it?.body, 600);
+    if (!headline || body.length < 30) continue;
+    used.add(i);
+    briefs.push({ i, headline, body });
+  }
+  const calloutRaw = exRaw?.callout as Record<string, unknown> | undefined;
+  const calloutLabel = clip(calloutRaw?.label, 40);
+  const calloutText = clip(calloutRaw?.text, 300);
+  const callout: IssueCallout | null =
+    calloutLabel && calloutText.length >= 20 ? { label: calloutLabel, text: calloutText } : null;
+  const quoteRaw = exRaw?.quote as Record<string, unknown> | undefined;
+  const quoteText = clipProse(quoteRaw?.text, 400);
+  const quote: IssueQuote | null =
+    quoteText.length >= 30 ? { text: quoteText, source: clip(quoteRaw?.source, 80) || null } : null;
+  const termRaw = exRaw?.term as Record<string, unknown> | undefined;
+  const termName = clip(termRaw?.name, 60);
+  const termText = clipProse(termRaw?.text, 800);
+  const term: IssueTerm | null = termName && termText.length >= 40 ? { name: termName, text: termText } : null;
+  const tryText = clipProse(exRaw?.tryThis, 700);
+  const tryThis = tryText.length >= 40 ? tryText : null;
+
   return {
     title: clip(obj?.title, 90) || "Die Woche",
     dek: clip(obj?.dek, 220) || null,
     lead: { i: leadIndex, headline: clip(leadRaw?.headline, 160) || "", body: leadBody },
-    sections: sections.slice(0, 3),
-    closing: clip(obj?.closing, 600) || null,
+    sections: sections.slice(0, 4),
+    extras: { briefs: briefs.slice(0, 5), callout, quote, term, tryThis },
+    closing: clip(obj?.closing, 700) || null,
     greeting: clip(obj?.greeting, 320) || null,
   };
 }
@@ -299,31 +429,38 @@ export function issueWindow(weekStart: string): { from: string; to: string } {
 
 const ISSUE_SYSTEM = `Du machst DIMIs Wochenzeitschrift über sein BERUFSLEBEN. Er ist AI/Technical Product Owner bei VTU in Wien, treibt dort die KI-Themen als KI-Champion, will strategischer arbeiten und ist offen für Head-of-AI-Rollen.
 
-Du bekommst die Storys der Woche (Nummer, Titel, Ressort, Score, Quellen, warum sie im Radar standen, und einen AUSZUG AUS DEM ARTIKEL). Daraus machst du EIN Heft, aus dem er etwas LERNT:
+Du bekommst die Storys der Woche (Nummer, Titel, Ressort, Score, Quellen, warum sie im Radar standen, und einen AUSZUG AUS DEM ARTIKEL). Daraus machst du EIN Heft, aus dem er etwas LERNT — ein Magazin mit einem langen Aufmacher, längeren Beiträgen und ein paar festen kleinen Formen.
 
 - "title": der Titel des Hefts, höchstens 60 Zeichen, konkret statt dramatisch ("Was diese Woche wirklich gilt").
 - "dek": ein Satz unter dem Titel: was diese Woche ausmacht. Höchstens 200 Zeichen.
-- "lead": DER Aufmacher — die Story, die ihn diese Woche am meisten betrifft. 250 bis 450 Wörter, in DREI Absätzen, im JSON-String getrennt durch \\n\\n (echte Zeilenumbrüche, keine Leerzeichen):
+- "lead": DER Aufmacher — die Story, die ihn diese Woche am meisten betrifft. 500 bis 700 Wörter, in VIER bis FÜNF Absätzen, im JSON-String getrennt durch \\n\\n (echte Zeilenumbrüche, keine Leerzeichen):
    1. WAS PASSIERT IST: die konkreten Fakten aus dem Auszug, mit den Zahlen, Fristen, Namen und Beispielen, die dort stehen.
-   2. WAS ES FÜR SEINE ROLLE BEDEUTET: was das für einen AI Product Owner bei VTU ändert, der das KI-Champion-Programm aufbauen soll.
-   3. WAS ER TUN KANN: ein bis zwei konkrete Schritte für diese Woche.
+   2. DAS DETAIL: das eine Beispiel, die eine Zahl oder der eine Satz, an dem man die Sache versteht — erzählt, nicht aufgezählt.
+   3. WAS ES FÜR SEINE ROLLE BEDEUTET: was das für einen AI Product Owner bei VTU ändert, der das KI-Champion-Programm aufbauen soll.
+   4. WAS ER TUN KANN: zwei bis drei konkrete Schritte für diese Woche, jeder in einem Satz.
   Feld "i" ist die Nummer der Story.
-- "sections": höchstens 3 Ressorts ("Regulierung", "Werkzeuge", "Markt & Rollen", "Forschung"). Pro Ressort 1 bis 3 Beiträge mit 60 bis 120 Wörtern: was es ist (mit einem konkreten Detail aus dem Auszug) und was es für ihn heisst. Feld "i" ist die Story-Nummer; eine Story darf NUR EINMAL im ganzen Heft vorkommen.
-- "closing": ein Schlussabsatz, 3 bis 5 Sätze: was das zusammen für seine nächste Woche bedeutet.
+- "sections": bis zu 4 Ressorts ("Regulierung", "Werkzeuge", "Markt & Rollen", "Forschung"). Pro Ressort 1 bis 3 Beiträge mit 120 bis 200 Wörtern: was es ist (mit einem konkreten Detail aus dem Auszug) und was es für ihn heisst. Feld "i" ist die Story-Nummer; eine Story darf NUR EINMAL im ganzen Heft vorkommen (auch nicht als Kurzmeldung).
+- "extras": die kleinen Formen. Jede ist optional und darf null bzw. leer sein — lieber leer als erfunden.
+   · "briefs": bis zu 5 Kurzmeldungen ("Kurz & wichtig") aus Storys, die sonst nirgends im Heft vorkommen: Feld "i", "headline" (höchstens 70 Zeichen) und "body" (1 bis 2 Sätze, 30 bis 60 Wörter).
+   · "callout": die ZAHL DER WOCHE. "label" (z. B. "Zahl der Woche") und "text" (1 bis 2 Sätze): eine konkrete Zahl, die im Auszug steht, und warum sie für ihn zählt. Nur wenn eine solche Zahl wirklich dort steht, sonst null.
+   · "quote": das ZITAT DER WOCHE — WÖRTLICH aus einem Auszug, in der Originalsprache des Artikels, 1 bis 3 Sätze, mit "source" (das Medium). Wenn du keinen Satz wörtlich zitieren kannst, schreibe null. Ein erfundenes oder übersetztes Zitat wird verworfen.
+   · "term": BEGRIFF DER WOCHE. "name" (ein Fachbegriff aus den Storys) und "text" (2 bis 3 Sätze): was er bedeutet und in welchem Zusammenhang er diese Woche vorkam, so erklärt, dass er ihn im Meeting benutzen kann.
+   · "tryThis": "PROBIER DAS" — eine Sache, die er diese Woche konkret tun oder ausprobieren könnte, 2 bis 3 Sätze, aus dem Material abgeleitet.
+- "closing": ein Schlussabsatz, 4 bis 6 Sätze: was das zusammen für seine nächste Woche bedeutet.
 - "greeting": ein bis zwei Sätze, was dir an IHM diese Woche aufgefallen ist. NUR wenn die Storys es hergeben, sonst null. Keine erfundene Beobachtung über ihn.
 
 REGELN
-- TIEFE STATT KÜRZE: er will aus dem Heft etwas mitnehmen. Lieber drei Beiträge mit Substanz als sechs Andeutungen.
+- LÄNGE MIT SUBSTANZ: er will ein Heft, in dem er lesen kann, nicht eine Liste. Aber jede Zahl, jedes Beispiel und jeder Gedanke kommt EINMAL vor — Länge entsteht durch Tiefe, nicht durch Wiederholung.
 - DER AUFMACHER BRAUCHT EINEN AUSZUG. Eine Story, bei der "Auszug: nicht lesbar" steht, ist hinter einer Paywall: sie darf als kurze Notiz erscheinen ("hinter der Paywall: …", ein Satz zur Einordnung), aber NIEMALS der Aufmacher sein. Für den Aufmacher nimm eine Story MIT Auszug.
 - Aber nichts erfinden: was nicht im Auszug oder in der Einordnung steht, behauptest du NICHT. Keine Zahl, keine Frist, kein Name, kein Zitat, das dort nicht steht. Wenn ein Auszug fehlt oder dünn ist, schreibe kürzer und sage, worum es geht — nie ausschmücken.
 - ÜBER VTU WEISST DU NUR, DASS ER DORT ARBEITET. Was die Firma macht, wie gross sie ist, welche Produkte sie hat: unbekannt. Schreibe nicht "Unternehmen wie VTU, die KI-Lösungen entwickeln" — schreibe "bei VTU" und bleib bei seiner Rolle.
 - Nicht alles aufnehmen: was seine Rolle nicht berührt, lässt du weg.
-- Dünne Woche: wenn wenig Substanz da ist, schreibe das im "dek" ("eine stillere Woche") und mach kürzer — rate nicht auf, was gewesen sein könnte.
+- Dünne Woche: wenn wenig Substanz da ist, schreibe das im "dek" ("eine stillere Woche"), mach die Beiträge kürzer und lass Extras leer — rate nicht auf, was gewesen sein könnte.
 - Zweite Person, Deutsch, kein Marketing-Ton, keine Emoji, keine Aufzählungszeichen im Fliesstext.
 - Schreibe das Heft, nicht eine Analyse darüber. Keine Vorrede, keine Erklärung, kein Kommentar zu deiner Wahl.
 
 Antworte SOFORT und NUR mit diesem JSON (die erste Zeile ist die Form, nicht ein Beispiel zum Nachdenken):
-{"title":"…","dek":"…","lead":{"i":1,"headline":"…","body":"…"},"sections":[{"name":"…","items":[{"i":2,"headline":"…","body":"…"}]}],"closing":"…","greeting":null}`;
+{"title":"…","dek":"…","lead":{"i":1,"headline":"…","body":"…"},"sections":[{"name":"…","items":[{"i":2,"headline":"…","body":"…"}]}],"extras":{"briefs":[{"i":3,"headline":"…","body":"…"}],"callout":{"label":"Zahl der Woche","text":"…"},"quote":{"text":"…","source":"…"},"term":{"name":"…","text":"…"},"tryThis":"…"},"closing":"…","greeting":null}`;
 
 const TEXT_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36";
@@ -489,7 +626,9 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
   const usable = (p: ParsedIssue | null): p is ParsedIssue =>
     !!p && (readable.length === 0 || !!texts[p.lead.i - 1]);
 
-  let res = await ask(8000);
+  // THE BUDGET MOVED WITH THE LENGTH (2026-12-16): a 500–700-word lead plus longer pieces plus five extra forms
+  // is roughly twice the text it used to be, and the model reasons before it writes.
+  let res = await ask(14000);
   let raw = res.choices[0]?.message?.content ?? "";
   let parsed = parseIssueReply(raw, stories.length);
   if (!usable(parsed)) {
@@ -502,7 +641,7 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
         `chars=${raw.length} reasoning=${usage.completion_tokens_details?.reasoning_tokens ?? "?"}/` +
         `${usage.completion_tokens ?? "?"}) — retrying once with double the budget`
     );
-    res = await ask(16000);
+    res = await ask(28000);
     raw = res.choices[0]?.message?.content ?? "";
     parsed = parseIssueReply(raw, stories.length);
   }
@@ -541,8 +680,31 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
     items: s.items.map((it) => asItem(it.i, it.headline, it.body)),
   }));
 
+  // THE EXTRAS, resolved to the stories they point at — and the quote checked against the real excerpts: a
+  // "Zitat" that is not verbatim in any of them was made up, and is dropped instead of printed.
+  const briefs: IssueBrief[] = parsed.extras.briefs.map((b) => {
+    const s = stories[b.i - 1];
+    const first = s.sources[0];
+    return { headline: b.headline, body: b.body, url: first?.url ?? "", outlet: first?.outlet ?? null };
+  });
+  const quote = parsed.extras.quote && groundedIn(parsed.extras.quote.text, texts) ? parsed.extras.quote : null;
+  if (parsed.extras.quote && !quote) {
+    console.warn(`  [issue] ${weekStart}: the quote was not verbatim in any excerpt — dropped`);
+  }
+  const extras: IssueExtras = {
+    briefs,
+    callout: parsed.extras.callout,
+    quote,
+    term: parsed.extras.term,
+    tryThis: parsed.extras.tryThis,
+  };
+
   // Every source that made it into the issue, plus the ones that only corroborate the lead.
-  const usedIndexes = [parsed.lead.i, ...parsed.sections.flatMap((s) => s.items.map((i) => i.i))];
+  const usedIndexes = [
+    parsed.lead.i,
+    ...parsed.sections.flatMap((s) => s.items.map((i) => i.i)),
+    ...parsed.extras.briefs.map((b) => b.i),
+  ];
   const sources: IssueSource[] = usedIndexes.flatMap((i) => {
     const s = stories[i - 1];
     return s.sources.map((src) => ({ headline: s.title, url: src.url, outlet: src.outlet }));
@@ -557,15 +719,24 @@ export async function refreshRoleIssue(day = logicalDay()): Promise<IssueRefresh
     closing: parsed.closing,
     greeting: parsed.greeting,
     sources,
+    extras,
     item_count: rows.length,
     created_at: new Date().toISOString(),
   };
   const { error: writeError } = await db.from("role_issue").upsert(row, { onConflict: "week_start" });
   if (writeError) throw new Error(`could not store the issue: ${writeError.message}`);
 
+  const landed = [
+    briefs.length ? `${briefs.length} brief(s)` : null,
+    extras.callout ? "callout" : null,
+    extras.quote ? "quote" : null,
+    extras.term ? "term" : null,
+    extras.tryThis ? "tryThis" : null,
+  ].filter(Boolean);
   console.log(
     `  [issue] ${weekStart}: ${rows.length} items → ${stories.length} stories → wrote "${parsed.title}" ` +
-      `(${sections.length} section(s), lead image ${lead.image ? "yes" : "none"})`
+      `(${sections.length} section(s), lead ${lead.body.length} chars, image ${lead.image ? "yes" : "none"}; ` +
+      `extras: ${landed.join(", ") || "none"})`
   );
   return { weekStart, itemCount: rows.length, storyCount: stories.length, sections: sections.length, wrote: true };
 }
@@ -579,6 +750,7 @@ interface IssueRow {
   closing: string | null;
   greeting: string | null;
   sources: IssueSource[];
+  extras: unknown;
   item_count: number;
   created_at: string;
 }
@@ -593,6 +765,7 @@ function toIssue(row: IssueRow): RoleIssue {
     closing: row.closing,
     greeting: row.greeting,
     sources: Array.isArray(row.sources) ? row.sources : [],
+    extras: normalizeExtras(row.extras),
     itemCount: row.item_count,
     createdAt: row.created_at,
   };
@@ -604,7 +777,7 @@ export async function getRoleIssue(day = logicalDay()): Promise<{ current: RoleI
   const db = createServiceClient();
   const { data, error } = await db
     .from("role_issue")
-    .select("week_start,title,dek,lead,sections,closing,greeting,sources,item_count,created_at")
+    .select("week_start,title,dek,lead,sections,closing,greeting,sources,extras,item_count,created_at")
     .order("week_start", { ascending: false })
     .limit(SHELF_LIMIT + 1);
   if (error) throw new Error(error.message);
