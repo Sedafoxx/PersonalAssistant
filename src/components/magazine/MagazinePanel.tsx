@@ -47,8 +47,6 @@ interface Payload {
   current: Issue | null;
   shelf: Issue[];
   week: IssueItem[];
-  /** The Monday of the week the app is in — so the tab can tell this week's edition from last week's. */
-  thisWeek?: string;
   error?: string;
 }
 
@@ -107,10 +105,6 @@ export function MagazinePanel() {
   const issue = data?.current ?? null;
   const week = data?.week ?? [];
   const shelf = data?.shelf ?? [];
-  // HIS REPORT (2026-12-16): "es ist dienstag und das magazin ist nicht up to date in der app?" — it was: the
-  // edition only changes on Sunday, and the new week's finds sat in a collapsed block that read like an aside,
-  // under a headline that looked like this week's. Now the column is open and the edition says which week it is.
-  const isThisWeek = !!data?.thisWeek && issue?.weekStart === data.thisWeek;
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
@@ -157,17 +151,14 @@ export function MagazinePanel() {
         {issue ? (
           <article>
             <header className="border-b-[3px] border-black pb-3">
+              {/* HIS CORRECTION (2026-12-16): "da steht letzte ausgabe 7.12. - 13.12. … da soll einfach der
+                  zeitraum stehn wo es gültig ist" — no editorial label in front of the range, just the week the
+                  edition covers. Whether the edition is this week's is visible from the date itself. */}
               <p className="text-[10px] uppercase tracking-[0.2em] text-dg-bevel">
-                {isThisWeek ? "Ausgabe" : "Letzte Ausgabe"} · {weekRange(issue.weekStart)}
+                {weekRange(issue.weekStart)}
               </p>
               <h1 className="mt-1 text-2xl font-bold leading-tight text-white">{issue.title}</h1>
               {issue.dek ? <p className="mt-1 text-sm text-dg-muted">{issue.dek}</p> : null}
-              {!isThisWeek ? (
-                <p className="mt-2 text-[12px] leading-relaxed text-dg-muted">
-                  Diese Woche hat der Radar bisher {week.length} Stücke gefunden — die nächste Ausgabe erscheint
-                  am Sonntag um 18:30. Was seit Montag dazugekommen ist, steht oben.
-                </p>
-              ) : null}
             </header>
 
             {issue.greeting ? (
