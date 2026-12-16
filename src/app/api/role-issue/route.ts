@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRoleIssue, weekNews } from "@/lib/role-issue";
-import { logicalDay } from "@/lib/dates";
+import { logicalDay, weekMonday } from "@/lib/dates";
 
 // THE MAGAZINE, FOR THE TAB (2026-12-13).
 //
@@ -13,7 +13,9 @@ export async function GET(req: NextRequest) {
   const day = req.nextUrl.searchParams.get("day") ?? logicalDay();
   try {
     const [issue, week] = await Promise.all([getRoleIssue(day), weekNews(day)]);
-    return NextResponse.json({ ...issue, week });
+    // `thisWeek` lets the tab tell "the edition is from Sunday and is still this week's" apart from "you are
+    // reading last week's edition on a Wednesday" — the second case used to look exactly like the first.
+    return NextResponse.json({ ...issue, week, thisWeek: weekMonday(day) });
   } catch (err) {
     return NextResponse.json(
       { error: `could not read the issue: ${err instanceof Error ? err.message : String(err)}` },

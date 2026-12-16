@@ -47,6 +47,8 @@ interface Payload {
   current: Issue | null;
   shelf: Issue[];
   week: IssueItem[];
+  /** The Monday of the week the app is in — so the tab can tell this week's edition from last week's. */
+  thisWeek?: string;
   error?: string;
 }
 
@@ -105,17 +107,21 @@ export function MagazinePanel() {
   const issue = data?.current ?? null;
   const week = data?.week ?? [];
   const shelf = data?.shelf ?? [];
+  // HIS REPORT (2026-12-16): "es ist dienstag und das magazin ist nicht up to date in der app?" — it was: the
+  // edition only changes on Sunday, and the new week's finds sat in a collapsed block that read like an aside,
+  // under a headline that looked like this week's. Now the column is open and the edition says which week it is.
+  const isThisWeek = !!data?.thisWeek && issue?.weekStart === data.thisWeek;
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
       <div className="mx-auto max-w-[40rem] px-4 py-5 pb-20 space-y-6">
-        {/* 1. THE WEEK SO FAR — the live column, so a Tuesday is not an empty page. */}
+        {/* 1. THE WEEK SO FAR — the live column, open by default: it is the only thing that moves Monday–Saturday. */}
         {week.length > 0 ? (
-          <details className="dg-panel px-3 py-2">
-            <summary className="cursor-pointer text-[10px] uppercase tracking-wide text-dg-bevel">
+          <section className="dg-panel px-3 py-3">
+            <p className="text-[10px] uppercase tracking-wide text-dg-bevel">
               Diese Woche unterwegs · {week.length}
               <span className="normal-case text-dg-bevel-dark"> · was der Radar seit Montag gefunden hat</span>
-            </summary>
+            </p>
             <ul className="mt-2 space-y-2">
               {week.map((item) => (
                 <li key={item.url} className="border-l-2 border-dg-cyan/30 pl-2">
@@ -132,7 +138,7 @@ export function MagazinePanel() {
                 </li>
               ))}
             </ul>
-          </details>
+          </section>
         ) : null}
 
         {loading ? <p className="text-xs text-dg-muted">Lade die Ausgabe…</p> : null}
@@ -141,7 +147,7 @@ export function MagazinePanel() {
         {!loading && !issue ? (
           <section className="dg-panel p-4">
             <p className="text-[10px] uppercase tracking-wide text-dg-bevel">Noch keine Ausgabe</p>
-            <p className="mt-1 text-sm text-dg-ink">
+            <p className="mt-1 text-sm text-white/85">
               Die erste erscheint am Sonntag um 18:30 — bis dahin sammelt der Radar oben, was in deinem Feld
               passiert.
             </p>
@@ -152,10 +158,16 @@ export function MagazinePanel() {
           <article>
             <header className="border-b-[3px] border-black pb-3">
               <p className="text-[10px] uppercase tracking-[0.2em] text-dg-bevel">
-                Ausgabe · {weekRange(issue.weekStart)}
+                {isThisWeek ? "Ausgabe" : "Letzte Ausgabe"} · {weekRange(issue.weekStart)}
               </p>
               <h1 className="mt-1 text-2xl font-bold leading-tight text-white">{issue.title}</h1>
               {issue.dek ? <p className="mt-1 text-sm text-dg-muted">{issue.dek}</p> : null}
+              {!isThisWeek ? (
+                <p className="mt-2 text-[12px] leading-relaxed text-dg-muted">
+                  Diese Woche hat der Radar bisher {week.length} Stücke gefunden — die nächste Ausgabe erscheint
+                  am Sonntag um 18:30. Was seit Montag dazugekommen ist, steht oben.
+                </p>
+              ) : null}
             </header>
 
             {issue.greeting ? (
