@@ -244,7 +244,8 @@ export function MagazinePanel() {
             {issue.extras?.quote ? (
               <blockquote className="mt-7 border-l-[3px] border-dg-cyan pl-3">
                 <p className="text-[18px] leading-relaxed text-white/90 font-serif italic">
-                  „{issue.extras.quote.text}"
+                  {/* German quotes on both sides — an ASCII " here is an ESLint error that fails the build. */}
+                  „{issue.extras.quote.text}“
                 </p>
                 {issue.extras.quote.source ? (
                   <footer className="mt-1 text-[10px] uppercase tracking-wide text-dg-bevel-dark">
