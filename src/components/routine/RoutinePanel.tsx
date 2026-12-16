@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { defaultRoutineFor } from "@/lib/routines";
 
 // THE ROUTINE TAB (2026-11-29). His ask, verbatim: "i can create a routine and i can build routine blocks. when i
 // then start the timer, the routine starts with the first routine block e.g. stretching. it is a timer going to 5
@@ -106,9 +107,13 @@ export function RoutinePanel() {
       const res = await fetch("/api/routine");
       const data = (await res.json()) as { routines?: Routine[]; streaks?: StreakRef[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
-      setRoutines(data.routines ?? []);
+      const list = data.routines ?? [];
+      setRoutines(list);
       setStreaks(data.streaks ?? []);
       setError(null);
+      // THE DEFAULT TAB IS THE ONE FOR THIS HOUR (2026-12-16): abend routine from 16:00, morgen routine from
+      // 04:00. A selection he made (or a run in progress) is never overwritten — `prev ??` and the stored run.
+      setSelected((prev) => prev ?? readRun()?.routineId ?? defaultRoutineFor(list));
     } catch (err) {
       setError((err as Error).message);
       setRoutines([]);

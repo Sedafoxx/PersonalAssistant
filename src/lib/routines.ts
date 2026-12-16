@@ -41,6 +41,24 @@ export function clampMinutes(value: unknown, fallback = 5): number {
   return Math.min(180, Math.max(1, Math.round(n)));
 }
 
+/**
+ * WHICH ROUTINE THE TAB OPENS ON (2026-12-16, his ask: "kannst du so den default tab ändern, der aufgeht um
+ * 16 uhr. und dann auf morning routine umsteigen um 4 uhr?"). He has two: "morgen routine" and "abend routine".
+ * The evening one from 16:00, the morning one from 04:00 — the two hours he named. Matched on the title, because
+ * that is the only thing a routine carries; a title that says neither falls back to the first routine, so a new
+ * routine never leaves the tab empty. Pure: takes the time as an argument.
+ */
+export function defaultRoutineFor(
+  routines: { id: string; title: string }[],
+  at: Date = new Date()
+): string | null {
+  if (routines.length === 0) return null;
+  const hour = at.getHours();
+  const evening = hour >= 16 || hour < 4;
+  const wanted = evening ? /abend/i : /morgen/i;
+  return (routines.find((r) => wanted.test(r.title)) ?? routines[0]).id;
+}
+
 export async function listRoutines(): Promise<Routine[]> {
   const db = createServiceClient();
   const [routinesRes, blocksRes, goalsRes] = await Promise.all([

@@ -24,6 +24,7 @@ import {
   clampMinutes,
   completeBlock,
   createRoutine,
+  defaultRoutineFor,
   deleteBlock,
   deleteRoutine,
   listRoutines,
@@ -47,6 +48,27 @@ function check(name: string, ok: boolean, detail = ""): void {
 
 async function main(): Promise<void> {
   console.log("Routines: order, limits, one tap.\n");
+
+  // --- 0. which routine the tab opens on (2026-12-16) -----------------------
+  // His ask: "den default tab ändern, der aufgeht um 16 uhr. und dann auf morning routine umsteigen um 4 uhr?"
+  const paar = [
+    { id: "m", title: "morgen routine" },
+    { id: "a", title: "abend routine" },
+  ];
+  const at = (hour: number) => new Date(2026, 11, 16, hour, 0, 0);
+  check("0a. at 10:00 the tab opens on the morning routine", defaultRoutineFor(paar, at(10)) === "m");
+  check("0b. at 16:00 it is the evening routine", defaultRoutineFor(paar, at(16)) === "a");
+  check("0c. at 04:00 it is the morning routine again", defaultRoutineFor(paar, at(4)) === "m");
+  check("0d. at 03:59 it is still the evening routine", defaultRoutineFor(paar, at(3)) === "a");
+  check(
+    "0e. a title that says neither falls back to the first routine",
+    defaultRoutineFor([{ id: "x", title: "irgendwas" }], at(20)) === "x"
+  );
+  check("0f. no routines, no selection", defaultRoutineFor([], at(20)) === null);
+  check(
+    "0g. the panel actually asks for it on load (a picker nobody calls is not a feature)",
+    /defaultRoutineFor\(/.test(readFileSync("src/components/routine/RoutinePanel.tsx", "utf8"))
+  );
 
   // --- 1. the limits --------------------------------------------------------
   check(
