@@ -6,7 +6,7 @@
 //
 // Run against DeepSeek (the production model):
 //   node scripts/_run-as-deepseek.mjs node --env-file=.env.local --import tsx scripts/_probe-role-issue.ts
-import { getRoleIssue, refreshRoleIssue, weekNews } from "../src/lib/role-issue";
+import { getRoleIssue, refreshRoleIssue } from "../src/lib/role-issue";
 
 async function main(): Promise<void> {
   const started = Date.now();
@@ -35,9 +35,6 @@ async function main(): Promise<void> {
   }
   if (current.closing) console.log(`\n[Schluss] ${current.closing}`);
   console.log(`\nQuellen: ${current.sources.length} · gebaut aus ${current.itemCount} Einträgen · Regal: ${shelf.length}`);
-
-  const week = await weekNews();
-  console.log(`\n"diese Woche unterwegs": ${week.length} Zeile(n)`);
 }
 
 main().catch((err) => {

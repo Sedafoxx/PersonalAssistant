@@ -46,7 +46,6 @@ interface Issue {
 interface Payload {
   current: Issue | null;
   shelf: Issue[];
-  week: IssueItem[];
   error?: string;
 }
 
@@ -92,7 +91,7 @@ export function MagazinePanel() {
       const json = (await res.json()) as Payload;
       setData(json);
     } catch {
-      setData({ current: null, shelf: [], week: [] });
+      setData({ current: null, shelf: [] });
     } finally {
       setLoading(false);
     }
@@ -103,37 +102,14 @@ export function MagazinePanel() {
   }, [load]);
 
   const issue = data?.current ?? null;
-  const week = data?.week ?? [];
   const shelf = data?.shelf ?? [];
 
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
       <div className="mx-auto max-w-[40rem] px-4 py-5 pb-20 space-y-6">
-        {/* 1. THE WEEK SO FAR — the live column, open by default: it is the only thing that moves Monday–Saturday. */}
-        {week.length > 0 ? (
-          <section className="dg-panel px-3 py-3">
-            <p className="text-[10px] uppercase tracking-wide text-dg-bevel">
-              Diese Woche unterwegs · {week.length}
-              <span className="normal-case text-dg-bevel-dark"> · was der Radar seit Montag gefunden hat</span>
-            </p>
-            <ul className="mt-2 space-y-2">
-              {week.map((item) => (
-                <li key={item.url} className="border-l-2 border-dg-cyan/30 pl-2">
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="block text-[13px] leading-snug text-white/90 break-words hover:text-dg-cyan"
-                  >
-                    {item.headline}
-                  </a>
-                  <p className="text-[11px] leading-relaxed text-dg-cyan/80">{item.body}</p>
-                  <Byline item={item} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        {/* THE WEEK-COLUMN IS GONE (2026-12-16, his call: "gib diese weirde link sammlung im magazin tab oben
+            weg. ich will nur ein schönes magazin lowkey"). It was a list of link + one line + outlet above the
+            edition — a feed again, in the one place that exists to not be one. The tab starts with the magazine. */}
 
         {loading ? <p className="text-xs text-dg-muted">Lade die Ausgabe…</p> : null}
 
@@ -142,8 +118,7 @@ export function MagazinePanel() {
           <section className="dg-panel p-4">
             <p className="text-[10px] uppercase tracking-wide text-dg-bevel">Noch keine Ausgabe</p>
             <p className="mt-1 text-sm text-white/85">
-              Die erste erscheint am Sonntag um 18:30 — bis dahin sammelt der Radar oben, was in deinem Feld
-              passiert.
+              Die erste erscheint am Sonntag um 18:30.
             </p>
           </section>
         ) : null}

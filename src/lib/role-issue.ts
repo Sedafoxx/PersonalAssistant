@@ -408,32 +408,6 @@ export async function fetchOgImage(url: string): Promise<string | null> {
   }
 }
 
-/** This week's rows for the "diese Woche unterwegs" column — since Monday, newest first. */
-export async function weekNews(day = logicalDay()): Promise<IssueItem[]> {
-  const { createServiceClient } = await import("./supabase");
-  const db = createServiceClient();
-  // SINCE MONDAY, NOT "THE LAST SEVEN DAYS" (2026-12-16, his report: "das magazin ist nicht up to date"):
-  // the column promised "was der Radar seit Montag gefunden hat" but subtracted six days from today, so on a
-  // Wednesday it began with last week's Sunday and the page read like it had not moved since the edition.
-  const from = weekMonday(day);
-  const { data, error } = await db
-    .from("role_news")
-    .select("day,title,url,outlet,published_at,why,score,tag")
-    .gte("day", from)
-    .lte("day", day)
-    .order("day", { ascending: false })
-    .order("rank", { ascending: true })
-    .limit(40);
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as RadarRow[]).map((r) => ({
-    headline: r.title,
-    body: r.why,
-    url: r.url,
-    outlet: r.outlet,
-    published_at: r.published_at,
-  }));
-}
-
 export interface IssueRefresh {
   weekStart: string;
   itemCount: number;
