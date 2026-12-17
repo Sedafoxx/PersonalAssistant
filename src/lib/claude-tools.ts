@@ -3202,6 +3202,23 @@ async function runTool(
       // word "tomorrow". A quiet wrong-day write is the worst kind: it looks like it worked.
       // The rule now lives in lib/intention.ts as a pure function, so a test can hold it.
       const day = resolveIntentionDay(input.day as string | undefined, localDay());
+
+      // AN EMPTY INTENTION IS NOT A SAVE (2026-12-17, seen on gpt-6-luna in the morning replay): it called
+      // save_intention BEFORE asking its first question — with nothing but a day ("tomorrow"). The handler would
+      // have written an empty row for the next day and generated an affirmation for it, and the ritual would look
+      // done before it started. No content, no write: tell it what to do instead.
+      const filled = [input.impact, input.focus, input.gratitude, input.not_today]
+        .flatMap((v) => (Array.isArray(v) ? v : [v]))
+        .map((v) => (typeof v === "string" ? v.trim() : ""))
+        .filter((v) => v.length > 0);
+      if (filled.length === 0) {
+        return JSON.stringify({
+          success: false,
+          error:
+            "Nothing was saved: this call carried no focus, impact, gratitude or not_today. Ask your ONE question first, then call save_intention with what he actually said — never an empty row.",
+        });
+      }
+
       const before = await getIntention(day);
 
       const saved = await upsertIntention({

@@ -76,6 +76,16 @@ async function main(): Promise<void> {
     ].join(" / ")
   );
 
+  // AN EMPTY SAVE IS NOT A SAVE (2026-12-17, seen on gpt-6-luna): the model called save_intention before its
+  // first question, with nothing but a day. The tool refuses instead of writing an empty row for tomorrow.
+  const { executeTool } = await import("../src/lib/claude-tools");
+  const empty = await executeTool("save_intention", { day: "tomorrow", completed: false });
+  check(
+    "1e. save_intention with no content is refused, with the next step in the error",
+    /"success":false/.test(empty) && /Ask your ONE question first/.test(empty),
+    empty.slice(0, 140)
+  );
+
   // ---- 2. the live round trip ---------------------------------------------------
   const db = createServiceClient();
   try {
