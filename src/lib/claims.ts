@@ -257,9 +257,16 @@ const CLAIM_RULES: ClaimRule[] = [
     // "ist raus" about the PLAN is a dropped task, not a pantry line — his sentence on 2026-11-11 was
     // "Impro-Theater ist raus", and `triage_day_task drop` had done exactly that. Says which subject it is about;
     // a sentence that names no subject keeps the pantry reading.
+    //
+    // AND THE PLURALS, AND "RESTE" (2026-12-17 07:14, live false positive): "Gym und WLAN-Priorisierung liegen
+    // auf Freitag, die 7 alten KSA-/Geburtstags-Reste sind weg, und „Polster (Kissen)" steht auf der
+    // Einkaufsliste." — `triage_day_task drop` × 7 and two `close_commitment` ran, the sentence was TRUE, and
+    // `sind weg` fell through to the pantry rule (only `update_register` satisfies it) because neither "Reste"
+    // nor a plural ("Aufgaben", "Termine") was in this list. The pantry sentence ("Die Linsen sind alle.") names
+    // no such subject and keeps its narrow reading — pinned in claim-check-test 3n.
     instead: [
       {
-        re: /\b(plan|heute|tag|aufgabe|todo|to-do|termin|thread|loop|impro|training|projekt)\b/i,
+        re: /\b(plan|heute|tag|aufgaben?|todos?|to-dos?|termine?|threads?|loops?|impro|training|projekte?|reste?|rest|punkte?)\b/i,
         satisfiedBy: [
           "triage_day_task",
           "update_item",

@@ -122,6 +122,26 @@ function main(): void {
     kinds(gym, [ok("update_register")]).join(", ") || "(nothing — the label would disappear for the wrong reason)"
   );
 
+  // --- 3m–3n. THE SENTENCE OF 2026-12-17 07:14 ---------------------------------
+  // "Gym und WLAN-Priorisierung liegen auf Freitag, die 7 alten KSA-/Geburtstags-Reste sind weg, und
+  // „Polster (Kissen)" steht auf der Einkaufsliste." — `triage_day_task drop` ran seven times and two
+  // commitments were closed; the sentence was true. `sind weg` was read as the PANTRY rule (only
+  // `update_register` satisfies it) because "Reste" was not a subject word there, and the ⚠️ landed in his chat.
+  const aufgeraeumt =
+    'Gym und WLAN-Priorisierung liegen auf Freitag, die 7 alten KSA-/Geburtstags-Reste sind weg, und „Polster (Kissen)" steht auf der Einkaufsliste.';
+  const dayCalls = [ok("triage_day_task"), ok("plan_day"), ok("add_to_list"), ok("close_commitment")];
+  check(
+    "3m. 'sind weg' about leftovers is backed by triage_day_task / close_commitment",
+    kinds(aufgeraeumt, dayCalls).length === 0,
+    kinds(aufgeraeumt, dayCalls).join(", ") || "no claims — the day was really tidied"
+  );
+  check(
+    "3n. but 'Die Linsen sind alle.' still needs update_register (the pantry stays narrow)",
+    kinds("Die Linsen sind alle.", [ok("triage_day_task")]).includes("register_change"),
+    kinds("Die Linsen sind alle.", [ok("triage_day_task")]).join(", ") ||
+      "(nothing — the pantry reading must not be widened by this fix)"
+  );
+
   // --- 3e–3j. THE TWO SENTENCES OF 2026-12-09, which were TRUE and got the ⚠️ anyway ----
   //
   // 14:32 he asked her to cancel table tennis; `delete_calendar_event` returned ok and her reply
