@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { ritualBlock, ritualFor } from "../src/lib/ritual-playbook";
+import { resolveReflectionDay } from "../src/lib/dates";
 
 let passed = 0;
 let failed = 0;
@@ -79,6 +80,13 @@ function main(): void {
     /EINE Frage/.test(intention) && /nie zwei/.test(reflection),
     "the rule that the four-slot morning broke"
   );
+  check(
+    "2f. the evening is a real conversation: two follow-ups, a long answer is material, a one-word answer is not a stop (his 2026-12-16: 'zu schnell aus')",
+    /MINDESTENS ZWEI NACHFRAGEN/.test(reflection) &&
+      /KEIN SCHLUSS/.test(reflection) &&
+      /KEIN STOPP/.test(reflection),
+    `${reflection.length} chars`
+  );
 
   // --- 3. WIRED ONLY WHEN IN PLAY -----------------------------------------------------
   const coach = readFileSync("src/lib/coach.ts", "utf8");
@@ -93,6 +101,33 @@ function main(): void {
     "3b. and only pushes it when there is one",
     /if \(method\) parts\.push\(method\)/.test(coach),
     "no empty section in the prompt"
+  );
+
+  // --- 4. WHICH DAY A REFLECTION GOES TO ------------------------------------------------
+  // The live bug at 00:42 on 2026-12-17: the model passed day:"yesterday" while reflecting on the day that had
+  // just ended. "yesterday" was computed from the LOGICAL day — which before 04:00 already IS that day — so the
+  // reflection landed a second time one day earlier: same text, mood 4, an evening check-in that never happened.
+  check(
+    "4a. at 00:42, 'yesterday' is the day that just ended, not the one before it",
+    resolveReflectionDay("yesterday", "2026-12-16", "2026-12-17") === "2026-12-16",
+    resolveReflectionDay("yesterday", "2026-12-16", "2026-12-17")
+  );
+  check(
+    "4b. in the evening, 'yesterday' is the calendar day before",
+    resolveReflectionDay("yesterday", "2026-12-16", "2026-12-16") === "2026-12-15"
+  );
+  check(
+    "4c. 'tomorrow' is the day he gets up to",
+    resolveReflectionDay("tomorrow", "2026-12-16", "2026-12-17") === "2026-12-17" &&
+      resolveReflectionDay("tomorrow", "2026-12-16", "2026-12-16") === "2026-12-17"
+  );
+  check(
+    "4d. no day given → the logical day (the one he is still living)",
+    resolveReflectionDay(undefined, "2026-12-16", "2026-12-17") === "2026-12-16"
+  );
+  check(
+    "4e. an explicit date is taken as it is",
+    resolveReflectionDay("2026-12-14", "2026-12-16", "2026-12-17") === "2026-12-14"
   );
 
   console.log(

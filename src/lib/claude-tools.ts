@@ -65,6 +65,7 @@ import {
   upsertReflection,
   DEFAULT_CHECKLIST,
 } from "./reflection";
+import { resolveReflectionDay, todayLocal } from "./dates";
 import { saveCheckin } from "./coach";
 import { getLifeStats } from "./journal";
 import {
@@ -3242,21 +3243,11 @@ async function runTool(
       // 04:00 that is the day that just ended). `day` exists for the case they are
       // explicit about it — "this is for yesterday" at 1am — because refusing a
       // reflection just because the calendar moved on is the bug they hit.
-      const shift = (from: string, days: number): string => {
-        const [y, m, d] = from.split("-").map(Number);
-        const dt = new Date(Date.UTC(y, m - 1, d));
-        dt.setUTCDate(dt.getUTCDate() + days);
-        return dt.toISOString().slice(0, 10);
-      };
-      const dayArg = (input.day as string | undefined)?.trim().toLowerCase();
-      const day =
-        dayArg === "yesterday"
-          ? shift(localDay(), -1)
-          : dayArg === "tomorrow"
-            ? shift(localDay(), 1)
-            : isDayString(dayArg)
-              ? dayArg
-              : localDay();
+      //
+      // "yesterday" IS A CALENDAR WORD (2026-12-17, live bug): it used to be computed from the LOGICAL day, which
+      // before 04:00 is already the day that just ended — so at 00:42 on the 17th, reflecting on the 16th with
+      // day:"yesterday" wrote a second copy onto the 15th. The rule now lives in lib/reflection.ts, pure.
+      const day = resolveReflectionDay(input.day, localDay(), todayLocal());
 
       const wentWell = (input.went_well as string | undefined)?.trim();
       const couldImprove = (input.could_improve as string | undefined)?.trim();

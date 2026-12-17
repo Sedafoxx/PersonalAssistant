@@ -125,7 +125,21 @@ const CLAIM_RULES: ClaimRule[] = [
   {
     kind: "item_change",
     re: /\b(verschoben|verlegt|rescheduled|moved|abgehakt|completed|marked .{0,10}done|gelöscht|geloescht|weggeräumt|weggraeumt|entfernt|archiviert|deleted|removed)\b|\b(habe|hab)\b[^.!?]{0,40}\berledigt\b|\berledigt\b[^.!?]{0,30}\b(todo|to-do|aufgabe|task|streak)\b|\b(todo|to-do|aufgabe|task|streak)\b[^.!?]{0,30}\berledigt\b/i,
-    satisfiedBy: ["update_item", "delete_item", "triage_day_task", "add_day_task"],
+    // A PROMISE CAN BE THE THING THAT MOVED (2026-12-17, tonight's live false positive). He said "ich werde am
+    // Freitag ins Gym gehen" (a promise), she called update_commitment with due 2026-12-18 and wrote "Gym ist auf
+    // Freitag verschoben" — true, backed by a write — and got a ⚠️ "Nicht durch einen Tool-Call belegt:
+    // verschoben" printed into his chat, plus a repair round that could not fix it. `verschoben` is in this rule
+    // because tasks move; commitments move the same way, and a write on one of them makes the sentence true.
+    satisfiedBy: [
+      "update_item",
+      "delete_item",
+      "triage_day_task",
+      "add_day_task",
+      "update_commitment",
+      "create_commitment",
+      "close_commitment",
+      "log_commitment",
+    ],
     // The subject decides which family can make it true — see the note on `instead` above.
     instead: [
       {

@@ -104,6 +104,24 @@ function main(): void {
     kinds("Termin angelegt: Zahnarzt Dienstag 15:00.", []).includes("calendar_write")
   );
 
+  // --- 3k–3l. THE SENTENCE OF 2026-12-16 23:42 (tonight) ---------------------
+  // He said "ich werde am Freitag ins Gym gehen" — a promise. She moved it with update_commitment (due
+  // 2026-12-18) and wrote "Gym ist auf Freitag verschoben, das Tableau steht im Haushalt-Register." — true,
+  // backed by a write — and the ⚠️ "Nicht durch einen Tool-Call belegt: verschoben" landed in his chat, plus a
+  // repair round that could not fix it: the sentence was right, the checker was wrong.
+  const gym = "Gym ist auf Freitag verschoben, das Tableau steht im Haushalt-Register.";
+  check(
+    "3k. 'verschoben' backed by update_commitment is supported",
+    kinds(gym, [ok("update_commitment"), ok("update_register")]).length === 0,
+    kinds(gym, [ok("update_commitment"), ok("update_register")]).join(", ") ||
+      "no claims — the commitment write backs it"
+  );
+  check(
+    "3l. but 'verschoben' with no write at all is still caught (not a blanket excuse)",
+    kinds(gym, [ok("update_register")]).includes("item_change"),
+    kinds(gym, [ok("update_register")]).join(", ") || "(nothing — the label would disappear for the wrong reason)"
+  );
+
   // --- 3e–3j. THE TWO SENTENCES OF 2026-12-09, which were TRUE and got the ⚠️ anyway ----
   //
   // 14:32 he asked her to cancel table tennis; `delete_calendar_event` returned ok and her reply

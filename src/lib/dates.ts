@@ -190,6 +190,29 @@ export function logicalDay(date: Date = new Date()): string {
   return prev.toISOString().slice(0, 10);
 }
 
+/**
+ * THE DAY A REFLECTION GOES TO (2026-12-17, a live bug at 00:42).
+ *
+ * "yesterday" and "tomorrow" are ordinary words; the logical day is only the default when no day is named.
+ * Computing "yesterday" from the LOGICAL day was wrong: before 04:00 the logical day IS already the day that
+ * just ended, so a reflection on the 16th sent as day:"yesterday" landed a SECOND copy on the 15th — a day he
+ * never reflected on. `yesterday` is the calendar day before today; `tomorrow` is the day after the one he is
+ * living (at 00:42 on the 17th that is the 17th, not the 18th). Pure: both days come in as arguments.
+ */
+export function resolveReflectionDay(dayArg: unknown, logical: string, calendar: string): string {
+  const shift = (from: string, days: number): string => {
+    const [y, m, d] = from.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return dt.toISOString().slice(0, 10);
+  };
+  const arg = String(dayArg ?? "").trim().toLowerCase();
+  if (arg === "yesterday") return shift(calendar, -1);
+  if (arg === "tomorrow") return shift(logical, 1);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(arg)) return arg;
+  return logical;
+}
+
 // --- what time it is, for something that has to give advice ---------------
 
 /** The clock as the user experiences it: the time, the weekday, and both notions of "day". */
