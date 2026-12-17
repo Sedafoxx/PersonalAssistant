@@ -15,7 +15,7 @@ async function main(): Promise<void> {
   const db = createServiceClient();
   // Newest first: with ascending + limit 200 the window's OLDEST rows win and today is cut off
   // (the same trap as _probe-usage-days.ts).
-  const since = new Date(Date.now() - 14 * 3600_000).toISOString();
+  const since = new Date(Date.now() - 80 * 3600_000).toISOString();
   const { data, error } = await db
     .from("tool_events")
     .select("id,created_at,duration_ms,args,error")

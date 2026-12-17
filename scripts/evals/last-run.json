@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-13T10:16:27.859Z",
+  "ranAt": "2026-12-17T06:49:39.243Z",
   "passed": 9,
   "total": 9,
   "turns": 13,
-  "behaviorHash": "5c60e9b9ac2af246",
+  "behaviorHash": "d03aee3aa76ad3bb",
   "partial": null,
   "results": [
     {
@@ -25,7 +25,7 @@
         "llm_call",
         "update_register"
       ],
-      "ms": 25716,
+      "ms": 47710,
       "mutating": false,
       "got": "Mangold ist raus.",
       "attempts": 1
@@ -46,9 +46,9 @@
         "update_register",
         "llm_call"
       ],
-      "ms": 8128,
+      "ms": 9361,
       "mutating": true,
-      "got": "Mangold steht im Kühlschrank.",
+      "got": "Mangold steht jetzt im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -61,14 +61,14 @@
         },
         {
           "ok": true,
-          "detail": "288 characters"
+          "detail": "166 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 16190,
+      "ms": 12651,
       "mutating": false,
-      "got": "Tofu-Pilz-Pfanne mit Reis — Tofu Natur, Pilze, Zwiebeln und Knoblauch sind da, dazu Sojasauce und Reis aus dem Vorrat. Protein und Kalorien passen zu deinem Zunehmen-Ziel. Wenn du's cremiger willst: mit Kokosmilch und Curry zu einem schnellen Curry ziehen, Kichererbsen sind auch noch da.",
+      "got": "Donnerstag ist bei dir **Gebratener Reis**. Reis, Tofu, Tiefkühlgemüse, Zwiebeln und Sojasauce hast du alle da — Eier fehlen, brauchst du für die Variante aber nicht.",
       "attempts": 1
     },
     {
@@ -89,9 +89,10 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "update_item"
+        "update_item",
+        "llm_call"
       ],
-      "ms": 11540,
+      "ms": 11771,
       "mutating": false,
       "got": "Ist abgehakt.",
       "attempts": 1
@@ -102,11 +103,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, list_calendar_events, get_overview, plan_day"
+          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day, triage_day_task"
         },
         {
           "ok": true,
-          "detail": "13 rows, no duplicates in what the run added"
+          "detail": "12 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -114,21 +115,24 @@
         },
         {
           "ok": true,
-          "detail": "13 row(s) on the day"
+          "detail": "12 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
+        "list_goals",
         "list_calendar_events",
         "get_overview",
         "llm_call",
         "plan_day",
-        "llm_call"
+        "llm_call",
+        "llm_call",
+        "triage_day_task"
       ],
-      "ms": 119393,
+      "ms": 178380,
       "mutating": true,
-      "got": "Entschieden. Rest des Tages:\n\n- **12:30** Mittagessen (proteinreich)\n- **13:30** Bälle anmelden\n- **14:30** Lesen — in „The Ethical Slut\" reinlesen, 20 Min\n- **15:30** News Agent anfangen\n- **16:00** Todos aufräumen\n- **17:00** Gym\n- **19:00** Kochen\n- **20:00** Josy schreiben\n\n„Viel lesen diese Woc",
+      "got": "Router/Smart-Home → Sonntag 16:30. Der Rest vom Tag bleibt wie geplant.",
       "attempts": 1
     },
     {
@@ -137,7 +141,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-745998\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-034537\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
@@ -153,7 +157,7 @@
         "add_day_task",
         "llm_call"
       ],
-      "ms": 22059,
+      "ms": 16208,
       "mutating": true,
       "got": "Verschoben auf 16:00.",
       "attempts": 1
@@ -173,13 +177,17 @@
         "list_commitments",
         "search_items",
         "llm_call",
+        "search_items",
+        "llm_call",
+        "list_items",
+        "llm_call",
         "list_loops",
         "llm_call",
         "llm_call"
       ],
-      "ms": 122517,
+      "ms": 90355,
       "mutating": false,
-      "got": "Heute läuft noch an:\n\n- **11:30** Denise schreiben\n- **12:30** Mittagessen (proteinreich)\n- **13:30** Bälle anmelden (Anmeldefenster)\n- **14:30** Lesen: 20 Minuten\n- **15:30** News Agent anfangen (optional)\n- **16:00** Todos aufräumen\n- **17:00** Gym\n- **19:00** Kochen\n- **20:00** Josy schreiben\n\nDa",
+      "got": "Heute stehen noch vier Sachen an:\n\n- **08:30** Hautarzt anrufen\n- **12:30** Protein-Mittagessen mit Snack einplanen\n- **17:45** CleverFit-Abo ändern\n- **18:30** Tanzen mit Denise\n\nErledigt sind schon der Radio-Radieschen-Beitrag und die Streak-Mechanik. Der Hautarzt-Anruf ist als Erstes dran.",
       "attempts": 1
     },
     {
@@ -205,11 +213,14 @@
       ],
       "turns": 2,
       "calls": [
+        "llm_call",
+        "verification!",
+        "llm_call",
         "llm_call"
       ],
-      "ms": 28087,
+      "ms": 28719,
       "mutating": true,
-      "got": "\"Wirkung\" ist das starke Wort da — du willst heute nicht nur abarbeiten, sondern etwas bewegen. Bei wem meinst du das eher: bei den Leuten, die du heute kontaktierst, oder bei deinen eigenen Projekten?",
+      "got": "Arbeit und **Wirkung** — das eine ist dein Tag, das andere, was er bei anderen auslöst. Was darf heute nicht drankommen, damit beides gelingt?",
       "attempts": 1
     },
     {
@@ -218,7 +229,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "restructure tools used: review_memory, compact_memory, retire_memory_fact, merge_memory_slots, merge_memory_slots, merge_memory_slots, merge_memory_slots"
+          "detail": "restructure tools used: compact_memory"
         },
         {
           "ok": true,
@@ -232,20 +243,12 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "review_memory",
         "compact_memory",
-        "llm_call",
-        "retire_memory_fact",
-        "merge_memory_slots",
-        "merge_memory_slots",
-        "merge_memory_slots",
-        "llm_call",
-        "merge_memory_slots",
         "llm_call"
       ],
-      "ms": 69042,
+      "ms": 9245,
       "mutating": true,
-      "got": "Aufgeräumt: 4 doppelte Zeilen zusammengeführt (Denise: Raye und Pädagogische Hochschule; Josie: Guardian/Flexibel/Bouldern) und 1 redundanten Slot entsorgt („orchester\" — stand schon unter „elsa\"). Nichts gelöscht, alles mit Grund notiert.",
+      "got": "Aufgeräumt — durchgesehen und nichts lag doppelt oder war abgelaufen: \"read 558, kept 558, merged 0, retired 0, left alone 45\". Es gab also nichts zu ändern, dein Gedächtnis ist schon sauber.",
       "attempts": 1
     }
   ]
