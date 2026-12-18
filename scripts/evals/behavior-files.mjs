@@ -18,6 +18,7 @@ export const BEHAVIOR_FILES = [
   "src/app/api/chat/route.ts", // how much history the model sees, and what the model is called with
   "src/lib/claude-tools.ts", // every tool result the model reads
   "src/lib/coach.ts", // the live context it reasons over
+  "src/lib/memory.ts", // the retrieved block that context carries (lanes, budget, floor — 2026-12-18)
   "src/lib/day.ts", // how a plan is written and read back
   "src/lib/habits.ts", // what a streak number means
   "src/lib/registers.ts", // the register it edits in code
