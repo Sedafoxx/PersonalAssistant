@@ -123,6 +123,16 @@ const CLAIM_RULES: ClaimRule[] = [
       "save_reflection",
       "save_intention",
     ],
+    // "EINGETRAGEN" IN A REGISTER IS NOT A CREATE (2026-12-17, found on gpt-6-luna): she wrote "Mangold ist im
+    // Vorratsschrank eingetragen." after `update_register` had returned ok — the sentence was true, the call was
+    // the write, and the ⚠️ fired because "eingetragen" lives in the CREATE rule whose tools are all create_*.
+    // A sentence that names a register (fridge, pantry, freezer) gets the register's tool instead.
+    instead: [
+      {
+        re: /\b(vorratsschrank|vorrat|kühlschrank|kuehlschrank|tiefkühl\w*|tiefkuehl\w*|gefrier\w*|register)\b/i,
+        satisfiedBy: ["update_register"],
+      },
+    ],
   },
   // 3. Changing or removing an existing item.
   //

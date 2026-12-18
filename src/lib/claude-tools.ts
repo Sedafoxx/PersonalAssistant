@@ -105,6 +105,7 @@ import {
   closeCommitment,
   getCommitment,
   findOpenCommitments,
+  namesPromise,
   updateCommitment,
   deleteCommitment,
   type Commitment,
@@ -3215,6 +3216,22 @@ async function runTool(
         });
       }
 
+      // AN EMPTY INTENTION IS NOT A SAVE (2026-12-17, seen on gpt-6-luna in the morning replay): it called
+      // save_intention BEFORE asking its first question — with nothing but a day ("tomorrow"). The handler would
+      // have written an empty row for the next day and generated an affirmation for it, and the ritual would look
+      // done before it started. No content, no write: tell it what to do instead.
+      const filled = [input.impact, input.focus, input.gratitude, input.not_today]
+        .flatMap((v) => (Array.isArray(v) ? v : [v]))
+        .map((v) => (typeof v === "string" ? v.trim() : ""))
+        .filter((v) => v.length > 0);
+      if (filled.length === 0) {
+        return JSON.stringify({
+          success: false,
+          error:
+            "Nothing was saved: this call carried no focus, impact, gratitude or not_today. Ask your ONE question first, then call save_intention with what he actually said — never an empty row.",
+        });
+      }
+
       const before = await getIntention(day);
 
       const saved = await upsertIntention({
@@ -3755,6 +3772,15 @@ async function runTool(
         if (matches.length > 1) {
           return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
         }
+        // A VAGUE PHRASE DOES NOT CLOSE A PROMISE (2026-12-18, from the Luna replay): "machen" matched
+        // "Sport im Keller machen" by substring and one shared word satisfied the loose `samePromise`. If the
+        // words do not NAME this promise, nothing is changed and he is asked instead.
+        if (!namesPromise(text, matches[0].text)) {
+          return (
+            `"${text}" does not clearly name the promise "${matches[0].text}" — nothing was changed. ` +
+            `Ask him which one he means (ask_choice with the open promises) or use its full words.`
+          );
+        }
         row = matches[0];
       } else {
         return "Which promise? The words he used are enough — or an id.";
@@ -3784,6 +3810,13 @@ async function runTool(
         if (!matches.length) return `No open promise matches "${text}".`;
         if (matches.length > 1) {
           return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
+        }
+        // same rule as close_commitment: editing by resemblance could move the WRONG promise's due date
+        if (!namesPromise(text, matches[0].text)) {
+          return (
+            `"${text}" does not clearly name the promise "${matches[0].text}" — nothing was changed. ` +
+            `Ask him which one he means (ask_choice with the open promises) or use its full words.`
+          );
         }
         target = matches[0];
       }

@@ -76,9 +76,18 @@ async function main(): Promise<void> {
     ].join(" / ")
   );
 
-  // AN INTENTION FOR A DAY THAT IS OVER IS REFUSED (2026-12-18, the Luna replay): the model called save_intention
-  // with day:"yesterday" carrying today's whole intention, and would have written it onto the 16th.
+  // AN EMPTY SAVE IS NOT A SAVE (2026-12-17, seen on gpt-6-luna): the model called save_intention before its
+  // first question, with nothing but a day. The tool refuses instead of writing an empty row for tomorrow.
   const { executeTool } = await import("../src/lib/claude-tools");
+  const empty = await executeTool("save_intention", { day: "tomorrow", completed: false });
+  check(
+    "1e. save_intention with no content is refused, with the next step in the error",
+    /"success":false/.test(empty) && /Ask your ONE question first/.test(empty),
+    empty.slice(0, 140)
+  );
+
+  // AN INTENTION FOR A DAY THAT IS OVER IS REFUSED (2026-12-18, the Luna replay): the model called it with
+  // day:"yesterday" carrying today's whole intention, and would have written it onto the 16th.
   const past = await executeTool("save_intention", {
     day: "yesterday",
     impact: "Ich will heute stolz sein auf meine Arbeit und meine Wirkung.",
@@ -88,7 +97,7 @@ async function main(): Promise<void> {
     impact: "Ein Tag, der längst vorbei ist.",
   });
   check(
-    "1e. an intention for a day that is over is refused (yesterday, or any past date)",
+    "1f. an intention for a day that is over is refused (yesterday, or any past date)",
     /"success":false/.test(past) && /already over/.test(past) && /"success":false/.test(ancient) && /already over/.test(ancient),
     `${past.slice(0, 100)} | ${ancient.slice(0, 100)}`
   );

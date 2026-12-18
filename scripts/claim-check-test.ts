@@ -142,6 +142,23 @@ function main(): void {
       "(nothing — the pantry reading must not be widened by this fix)"
   );
 
+  // --- 3o–3p. "EINGETRAGEN" IN A REGISTER (2026-12-17, seen on gpt-6-luna) -------------
+  // "Mangold ist im Vorratsschrank eingetragen." — `update_register` returned ok; the ⚠️ fired because
+  // "eingetragen" lives in the CREATE rule, whose tools are all create_*. The subject (a register) now picks
+  // the register's own write.
+  check(
+    "3o. 'im Vorratsschrank eingetragen' is backed by update_register",
+    kinds("Mangold ist im Vorratsschrank eingetragen.", [ok("update_register")]).length === 0,
+    kinds("Mangold ist im Vorratsschrank eingetragen.", [ok("update_register")]).join(", ") ||
+      "no claims — the register write is the write"
+  );
+  check(
+    "3p. but a plain 'angelegt' with no register named still needs a create tool",
+    kinds("Ich habe das To-do angelegt.", [ok("update_register")]).includes("item_create"),
+    kinds("Ich habe das To-do angelegt.", [ok("update_register")]).join(", ") ||
+      "(nothing — a register write must not cover a created task)"
+  );
+
   // --- 3e–3j. THE TWO SENTENCES OF 2026-12-09, which were TRUE and got the ⚠️ anyway ----
   //
   // 14:32 he asked her to cancel table tennis; `delete_calendar_event` returned ok and her reply

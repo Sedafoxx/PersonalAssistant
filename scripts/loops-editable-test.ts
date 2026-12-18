@@ -18,6 +18,7 @@
 
 import { createServiceClient } from "../src/lib/supabase";
 import { executeTool } from "../src/lib/claude-tools";
+import { namesPromise } from "../src/lib/commitments";
 import { namesThread } from "../src/lib/loops";
 
 const MARK = `ZZEDIT-${Date.now()}`;
@@ -152,6 +153,31 @@ async function main(): Promise<void> {
     "6. update_loop closes a thread by words (state done), so it stops going stale",
     /done/.test(closed) && (loops ?? []).length > 0 && loopDone,
     `reply="${closed.slice(0, 60)}" states=${(loops ?? []).map((l) => l.state).join(",")}`
+  );
+
+  // ---- 7. the NAME, not the resemblance (2026-12-18, from the Luna replay) ------
+  // In the replay Luna closed "Ins Gym gehen" while he was talking about a different thing, and `samePromise`
+  // alone would have let a ONE-WORD query close any title containing that word ("lesen" → "Mehr lesen").
+  check(
+    "7a. namesPromise: the words he used name the title",
+    namesPromise("Kettenkarussell-Report", `${MARK} Kettenkarussell-Report umschreiben`) === true
+  );
+  check(
+    "7b. namesPromise: one shared word does not (§ samePromise would say yes)",
+    namesPromise("lesen", "Mehr lesen") === false && namesPromise("machen", "Sport im Keller machen") === false
+  );
+  check(
+    "7c. namesPromise: two of three words do",
+    namesPromise("gym gehen", "Ins Gym gehen") === true
+  );
+  const vagueTitle = `${MARK} Sport im Keller machen`;
+  await executeTool("log_commitment", { text: vagueTitle });
+  const refused = await executeTool("close_commitment", { text: "machen", status: "done" });
+  rows = await commitmentByText(MARK);
+  check(
+    "7d. close_commitment refuses a vague word and leaves the promise open",
+    !/Marked done/.test(refused) && rows.find((r) => r.text === vagueTitle)?.status === "open",
+    refused.slice(0, 90)
   );
 
   // ---- 8. closing a thread needs the THREAD, not the person (2026-12-18) --------
