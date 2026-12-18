@@ -198,7 +198,8 @@ async function main(): Promise<void> {
   );
   await executeTool("open_loop", {
     subject: `${MARK} Denise`,
-    thread: "Nachfragen, wie ihre Weihnachtsfeier im 22. war",
+    // "Pinguinballett" is the unique handle so findOpenLoops cannot pick HIS reopened Denise thread too.
+    thread: "Pinguinballett: Nachfragen, wie ihre Weihnachtsfeier im 22. war",
     kind: "person",
   });
   const refusedClose = await executeTool("update_loop", { query: `${MARK} Denise`, state: "done" });
@@ -210,7 +211,7 @@ async function main(): Promise<void> {
       stillOpen[0].state !== "done",
     `reply="${refusedClose.slice(0, 70)}" state=${stillOpen.map((l) => l.state).join(",") || "-"}`
   );
-  const closedByThread = await executeTool("update_loop", { query: "Weihnachtsfeier nachfragen", state: "done" });
+  const closedByThread = await executeTool("update_loop", { query: "Pinguinballett", state: "done" });
   const nowDone = await loopByThread("Weihnachtsfeier");
   check(
     "8d. …and the same close works when the words name the thread",
