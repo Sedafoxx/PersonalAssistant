@@ -3203,6 +3203,18 @@ async function runTool(
       // word "tomorrow". A quiet wrong-day write is the worst kind: it looks like it worked.
       // The rule now lives in lib/intention.ts as a pure function, so a test can hold it.
       const day = resolveIntentionDay(input.day as string | undefined, localDay());
+
+      // AN INTENTION IS FOR TODAY OR TOMORROW, NEVER FOR A DAY THAT IS OVER (2026-12-18, the Luna replay).
+      // "morgen intention" was read as tomorrow, and the next call passed day:"yesterday" with the whole content
+      // of today's intention — written onto the 16th, while the same conversation saved today's a turn later.
+      // The evening reflection is where a past day is looked back on; an intention cannot be set after the fact.
+      if (day < localDay()) {
+        return JSON.stringify({
+          success: false,
+          error: `Nothing was saved: ${day} is already over. The morning intention belongs to today — call save_intention without a day (or "tomorrow" when you are setting tomorrow's the night before).`,
+        });
+      }
+
       const before = await getIntention(day);
 
       const saved = await upsertIntention({

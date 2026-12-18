@@ -76,6 +76,23 @@ async function main(): Promise<void> {
     ].join(" / ")
   );
 
+  // AN INTENTION FOR A DAY THAT IS OVER IS REFUSED (2026-12-18, the Luna replay): the model called save_intention
+  // with day:"yesterday" carrying today's whole intention, and would have written it onto the 16th.
+  const { executeTool } = await import("../src/lib/claude-tools");
+  const past = await executeTool("save_intention", {
+    day: "yesterday",
+    impact: "Ich will heute stolz sein auf meine Arbeit und meine Wirkung.",
+  });
+  const ancient = await executeTool("save_intention", {
+    day: "1990-01-01",
+    impact: "Ein Tag, der längst vorbei ist.",
+  });
+  check(
+    "1e. an intention for a day that is over is refused (yesterday, or any past date)",
+    /"success":false/.test(past) && /already over/.test(past) && /"success":false/.test(ancient) && /already over/.test(ancient),
+    `${past.slice(0, 100)} | ${ancient.slice(0, 100)}`
+  );
+
   // ---- 2. the live round trip ---------------------------------------------------
   const db = createServiceClient();
   try {

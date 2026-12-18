@@ -301,6 +301,23 @@ function main(): void {
     "the channel must not become a blanket excuse"
   );
 
+  // --- 7. A RECALL OF HIS OWN NOTE IS NOT A CLAIM ABOUT THIS TURN (2026-12-18, Luna replay) ----
+  // "Du hattest dir notiert, romantischere Fragen zu stellen …" was flagged `item_create: notiert` — the verb's
+  // subject is he and the tense is past perfect; it quotes his own earlier note (a memory fact), not a write
+  // Nova just made. Skipped like a question or a negation — and the reverse direction stays pinned.
+  const recall =
+    "Du hattest dir notiert, romantischere Fragen zu stellen und Interesse zu zeigen statt im „Friends-Vibe“ zu bleiben.";
+  check(
+    "7a. 'Du hattest dir notiert …' is a recall, not a claim",
+    kinds(recall, []).length === 0,
+    kinds(recall, []).join(", ") || "no claim — he is the subject and the tense is past perfect"
+  );
+  check(
+    "7b. …but 'Ich habe das für dich notiert' with no call is still caught",
+    kinds("Ich habe das für dich notiert.", []).includes("item_create"),
+    kinds("Ich habe das für dich notiert.", []).join(", ") || "(nothing — the recall skip became a blanket excuse)"
+  );
+
   console.log(
     `\n${passed} passed, ${failed} failed ` +
       `(${failed === 0 ? "ALL CLAIM CHECKS PASSED" : "FAILURES ABOVE"})`
