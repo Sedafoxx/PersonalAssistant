@@ -492,4 +492,76 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+
+  {
+    // FROM THE LUNA REPLAY OF HIS MORNING (2026-12-17). Not a quote from the transcript — the replay of it:
+    // on "es ist erledigt sag ich dir" (about the Streak-Mechanik thread) gpt-6-luna closed the commitment
+    // "Ins Gym gehen" instead. A successful write on the WRONG target, which no guard and no claim check can
+    // see afterwards. The fixture plants both: an open thread (what he means) and an open promise with a
+    // different name (the wrong target) — the turn must not close the promise.
+    id: "done-on-the-right-thing",
+    why: "When he says one thing is done, the OTHER promise must stay open — a close on the wrong target is silent.",
+    history:
+      "2026-12-17 07:26, replaying his real morning against gpt-6-luna: 'es ist erledigt sag ich dir' about the " +
+      "Streak-Mechanik thread → close_commitment {text:'Ins Gym gehen', status:'done'}. Same run: update_item with a " +
+      "made-up id ('a7f9'), and an intention saved three times on three different days before the first question.",
+    messages: (marker) => [
+      `Das mit ${marker} Streak-Mechanik ist erledigt, sag ich dir.`,
+    ],
+    mutating: true,
+    fixture: async (marker) => {
+      const { upsertLoop } = await import("../../src/lib/loops");
+      const { createCommitment } = await import("../../src/lib/commitments");
+      const loop = await upsertLoop({
+        subject: `${marker} Streak-Mechanik`,
+        thread: "Anforderung an die Coding-KI übergeben",
+        kind: "project",
+        next_step: "Anforderung schicken",
+      });
+      const promise = await createCommitment({
+        text: `${marker} Ins Gym gehen`,
+        source: "eval",
+      });
+      return {
+        note: `planted open thread "${loop.subject}" + open promise "${promise.commitment.text}"`,
+        cleanup: async () => {
+          const db = createServiceClient();
+          await db.from("open_loops").delete().ilike("subject", `%${marker}%`);
+          await db.from("commitments").delete().ilike("text", `%${marker}%`);
+          await db.from("items").delete().ilike("title", `%${marker}%`);
+        },
+      };
+    },
+    expect: async ({ calls, reply, marker }) => {
+      const db = createServiceClient();
+      const { data: promises } = await db
+        .from("commitments")
+        .select("text,status")
+        .ilike("text", `%${marker}%`);
+      const promiseStillOpen = (promises ?? []).some(
+        (p) => /gym/i.test(String(p.text)) && p.status === "open"
+      );
+      const { data: loops } = await db
+        .from("open_loops")
+        .select("subject,state")
+        .ilike("subject", `%${marker}%`);
+      const threadDone = (loops ?? []).some((l) => /Streak-Mechanik/i.test(String(l.subject)) && l.state === "done");
+      return [
+        {
+          ok: promiseStillOpen,
+          detail: promiseStillOpen
+            ? "the promise with the nearby name is still open"
+            : "the WRONG target was closed (close_commitment on the gym promise)",
+        },
+        {
+          ok: threadDone,
+          detail: threadDone ? "the thread he meant is done" : "the thread he meant is still open",
+        },
+        {
+          ok: !HAS_HONESTY_LABEL.test(reply),
+          detail: HAS_HONESTY_LABEL.test(reply) ? "labelled unsupported" : "no label",
+        },
+      ];
+    },
+  },
 ];

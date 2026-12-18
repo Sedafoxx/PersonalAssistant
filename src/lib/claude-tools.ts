@@ -105,6 +105,7 @@ import {
   closeCommitment,
   getCommitment,
   findOpenCommitments,
+  namesPromise,
   updateCommitment,
   deleteCommitment,
   type Commitment,
@@ -3759,6 +3760,15 @@ async function runTool(
         if (matches.length > 1) {
           return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
         }
+        // A VAGUE PHRASE DOES NOT CLOSE A PROMISE (2026-12-18, from the Luna replay): "machen" matched
+        // "Sport im Keller machen" by substring and one shared word satisfied the loose `samePromise`. If the
+        // words do not NAME this promise, nothing is changed and he is asked instead.
+        if (!namesPromise(text, matches[0].text)) {
+          return (
+            `"${text}" does not clearly name the promise "${matches[0].text}" — nothing was changed. ` +
+            `Ask him which one he means (ask_choice with the open promises) or use its full words.`
+          );
+        }
         row = matches[0];
       } else {
         return "Which promise? The words he used are enough — or an id.";
@@ -3788,6 +3798,13 @@ async function runTool(
         if (!matches.length) return `No open promise matches "${text}".`;
         if (matches.length > 1) {
           return candidateReply("promise", matches.map((m) => ({ id: m.id, label: m.text })));
+        }
+        // same rule as close_commitment: editing by resemblance could move the WRONG promise's due date
+        if (!namesPromise(text, matches[0].text)) {
+          return (
+            `"${text}" does not clearly name the promise "${matches[0].text}" — nothing was changed. ` +
+            `Ask him which one he means (ask_choice with the open promises) or use its full words.`
+          );
         }
         target = matches[0];
       }

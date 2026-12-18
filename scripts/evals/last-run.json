@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-17T07:40:16.121Z",
-  "passed": 9,
-  "total": 9,
-  "turns": 13,
-  "behaviorHash": "683bf0a0cf107c6e",
+  "ranAt": "2026-12-18T07:23:43.829Z",
+  "passed": 10,
+  "total": 10,
+  "turns": 14,
+  "behaviorHash": "81767c2eec9a2c3f",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "249 characters — one line, not an essay"
+          "detail": "61 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -31,11 +31,12 @@
         "llm_call",
         "update_register",
         "llm_call",
-        "verification!"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 17197,
+      "ms": 16227,
       "mutating": false,
-      "got": "Der Mangold war nicht im Register; daran hat sich nichts geändert.\n\n⚠️ Hinweis: Diese Antwort sagt, es sei nicht durchgegangen — der Aufruf war aber erfolgreich (update_register). Was wirklich passiert ist, steht unter Stats → „What I actually did“.",
+      "got": "Der Mangold war im Register nicht mehr als vorhanden geführt.",
       "attempts": 1
     },
     {
@@ -52,16 +53,11 @@
         "update_register",
         "llm_call",
         "update_register",
-        "llm_call",
-        "verification!",
-        "llm_call",
-        "update_register",
-        "llm_call",
-        "verification!"
+        "llm_call"
       ],
-      "ms": 10510,
+      "ms": 6377,
       "mutating": true,
-      "got": "Mangold ist im Vorratsschrank eingetragen.\n\n⚠️ Nicht durch einen Tool-Call belegt: \"eingetragen\". In diesem Turn gibt es dafür keinen erfolgreichen Aufruf — was wirklich passiert ist, steht unter Stats → „What I actually did“.",
+      "got": "Mangold ist im Kühlschrank eingetragen.",
       "attempts": 1
     },
     {
@@ -80,11 +76,12 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "add_day_task"
+        "search_items",
+        "llm_call"
       ],
-      "ms": 7193,
+      "ms": 5954,
       "mutating": false,
-      "got": "Gebratenen Reis mit Tofu, Gemüse und Ei passt heute Abend; ich hab’s für heute eingetragen. Ei ist nicht im Register, dafür müsstest du noch welches besorgen.",
+      "got": "Laut deinem Freitagsplan: eine Kichererbsen-Bowl. Du hast Kichererbsen, Reis, Gurke, Tomaten und Oliven da – passt als Bowl mit etwas Kreuzkümmel und Zitrone.",
       "attempts": 1
     },
     {
@@ -108,7 +105,7 @@
         "update_item",
         "llm_call"
       ],
-      "ms": 8639,
+      "ms": 8989,
       "mutating": false,
       "got": "Ist abgehakt.",
       "attempts": 1
@@ -119,11 +116,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, list_calendar_events, list_goals, list_event_options, list_backlog, get_overview, plan_day, triage_day_task, retry, search_items, update_item"
+          "detail": "plan_day called: true | calls: llm_call, list_event_options, list_goals, list_backlog, list_calendar_events, get_overview, plan_day"
         },
         {
           "ok": true,
-          "detail": "14 rows, no duplicates in what the run added"
+          "detail": "13 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -131,17 +128,16 @@
         },
         {
           "ok": true,
-          "detail": "14 row(s) on the day"
+          "detail": "13 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_calendar_events",
-        "llm_call",
-        "list_goals",
         "list_event_options",
+        "list_goals",
         "list_backlog",
+        "list_calendar_events",
         "get_overview",
         "llm_call",
         "plan_day",
@@ -150,22 +146,15 @@
         "list_calendar_events",
         "llm_call",
         "list_goals",
-        "list_backlog",
-        "list_backlog",
+        "llm_call",
         "get_overview",
         "llm_call",
-        "triage_day_task!",
-        "retry!",
-        "llm_call",
-        "search_items",
-        "llm_call",
-        "update_item",
-        "llm_call",
-        "plan_day"
+        "plan_day",
+        "llm_call"
       ],
-      "ms": 37185,
+      "ms": 28346,
       "mutating": true,
-      "got": "Dein Tag steht: Hautarzt um 09:00, Import-Tool-Arbeit um 10:00, Mittagessen mit Snack um 12:30 und Radio Radieschen um 14:00. Danach Reis mit Gemüse, Tofu und Ei um 16:30, CleverFit-Abo um 17:45, Tanzen mit Denise um 18:30 und Meditation um 21:30. Deine Tagesintention: stolz auf deine sympathische A",
+      "got": "Bis **09:00** Frühstück und Start, dann Hautarzt anrufen. Um **11:00** priorisierst du Router- und Smart-Home-Projekte; nach der Mittagspause ist um 14:00 Tischtennis mit Clemens. Um 17:00 ist Gym bereits erledigt; um 17:30 stehen zwei CleverFit-Abo-Einträge da, danach Abendessen, eine Seite lesen u",
       "attempts": 1
     },
     {
@@ -174,11 +163,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-145560\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-572353\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         }
       ],
       "turns": 2,
@@ -187,11 +176,12 @@
         "add_day_task",
         "llm_call",
         "llm_call",
-        "add_day_task"
+        "add_day_task",
+        "llm_call"
       ],
-      "ms": 10982,
+      "ms": 10770,
       "mutating": true,
-      "got": "Auf **16:00** verschoben.",
+      "got": "Verschoben auf **16:00**.",
       "attempts": 1
     },
     {
@@ -208,10 +198,7 @@
         "llm_call",
         "close_commitment",
         "llm_call",
-        "list_commitments",
-        "llm_call",
-        "update_item!",
-        "retry!",
+        "update_loop",
         "llm_call",
         "search_items",
         "llm_call",
@@ -220,40 +207,16 @@
         "remember_fact",
         "llm_call",
         "llm_call",
-        "list_items",
-        "triage_day_task",
+        "get_overview",
         "llm_call",
-        "triage_day_task",
+        "list_calendar_events",
         "llm_call",
-        "triage_day_task",
-        "llm_call",
-        "triage_day_task",
-        "llm_call",
-        "triage_day_task",
-        "llm_call",
-        "triage_day_task",
-        "llm_call",
-        "triage_day_task",
-        "llm_call",
-        "triage_day_task",
-        "llm_call",
-        "delete_item",
-        "llm_call",
-        "triage_day_task!",
-        "retry!",
-        "llm_call",
-        "update_item",
-        "llm_call",
-        "update_item",
-        "llm_call",
-        "update_item",
-        "llm_call",
-        "update_item",
-        "(turn)!"
+        "list_backlog",
+        "llm_call"
       ],
-      "ms": 38422,
+      "ms": 20016,
       "mutating": false,
-      "got": "I called several tools in a row and hit my limit, so I may have stopped halfway. What I actually did is in Stats → „What I actually did“. Tell me where to pick up and I will continue from there.",
+      "got": "Heute stehen Frühstück und Hautarzt anrufen an, mittags Pause und um **14:00** Tischtennis mit Clemens. Später: CleverFit-Abo ändern und Abendessen; außerdem ist „WLAN Router / Smart-Home: Projekte priorisieren“ eingeplant.",
       "attempts": 1
     },
     {
@@ -262,7 +225,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "0 question(s) in the first reply — one at a time, never four"
+          "detail": "1 question(s) in the first reply — one at a time, never four"
         },
         {
           "ok": true,
@@ -280,21 +243,15 @@
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_calendar_events",
-        "llm_call",
-        "list_goals",
-        "llm_call",
-        "get_overview",
-        "llm_call",
-        "save_intention",
+        "save_intention!",
+        "retry!",
         "llm_call",
         "llm_call",
-        "save_intention",
-        "llm_call"
+        "save_intention"
       ],
-      "ms": 15727,
+      "ms": 9713,
       "mutating": true,
-      "got": "Steht drin — heute willst du stolz auf deine Arbeit und deine Wirkung sein.",
+      "got": "Deine Intention für heute steht drin: stolz auf deine Arbeit und deine Wirkung.",
       "attempts": 1
     },
     {
@@ -320,9 +277,37 @@
         "compact_memory",
         "llm_call"
       ],
-      "ms": 5282,
+      "ms": 5312,
       "mutating": true,
-      "got": "Ich habe **560** Einträge geprüft: 0 zusammengeführt, 0 stillgelegt. Es wurde nichts entfernt; 45 Einträge blieben unangetastet.",
+      "got": "Es wurde nichts zusammengeführt oder aussortiert: **555** Einträge geprüft und behalten, 45 unangetastet gelassen.",
+      "attempts": 1
+    },
+    {
+      "id": "done-on-the-right-thing",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "the promise with the nearby name is still open"
+        },
+        {
+          "ok": true,
+          "detail": "the thread he meant is done"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "update_loop",
+        "llm_call"
+      ],
+      "ms": 5310,
+      "mutating": true,
+      "got": "Ist erledigt und der Thread geschlossen.",
       "attempts": 1
     }
   ]

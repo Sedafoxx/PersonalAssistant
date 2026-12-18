@@ -432,6 +432,32 @@ export function samePromise(a: string, b: string): boolean {
   return shared >= 1 && shared / smaller >= 0.5;
 }
 
+/**
+ * IS THE PROMISE ACTUALLY BEING NAMED? (2026-12-18, from the Luna replay of his morning)
+ *
+ * `samePromise` is deliberately loose — it exists so the morning capture check recognises its own sentences —
+ * and "half of the SMALLER word set" means one shared word is enough: `samePromise("lesen", "Mehr lesen")` is
+ * true, so a one-word query could close any promise containing that word. In the replay Luna closed
+ * "Ins Gym gehen" while he was talking about something else entirely, and nothing in the tool would have
+ * stopped a close by resemblance either. CLOSING needs the promise to be NAMED: the query is part of the title
+ * (or the title part of the query), or the query carries at least two of the title's words.
+ */
+export function namesPromise(query: string, title: string): boolean {
+  const q = String(query ?? "").trim().toLowerCase();
+  const t = String(title ?? "").trim().toLowerCase();
+  if (!q || !t) return false;
+  if (q === t) return true;
+  const wordsQ = promiseWords(q);
+  const wordsT = promiseWords(t);
+  if (wordsT.size === 0) return false;
+  // Substring only counts when the query is a real PHRASE (≥ 2 words, or one long word): "lesen" is a substring
+  // of "Mehr lesen" and would otherwise still close it, which is the exact case this function exists to refuse.
+  if ((wordsQ.size >= 2 || q.length >= 10) && (t.includes(q) || q.includes(t))) return true;
+  let shared = 0;
+  for (const w of wordsT) if (wordsQ.has(w)) shared++;
+  return shared >= 2 && shared / wordsT.size >= 0.6;
+}
+
 // The morning check: read the previous logical day's chat turns and ask the
 // model which of them are commitments. Anything with NO matching open
 // commitment (and no matching open item) was said and never captured — that is
