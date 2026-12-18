@@ -96,6 +96,59 @@ export async function findOpenLoops(query: string): Promise<OpenLoop[]> {
   });
 }
 
+// Words that say nothing about WHICH thread it is. Same shape as the promise list: an article or a filler
+// verb must not be what decides that something is closed.
+const THREAD_STOPWORDS = new Set([
+  "ich", "du", "der", "die", "das", "und", "mal", "noch", "morgen", "heute",
+  "dann", "auch", "mit", "fuer", "für", "ein", "eine", "einen", "mich", "mir",
+  "the", "and", "for", "will", "werde", "muss", "soll", "habe", "hat",
+  "wie", "was", "wer", "war", "ist", "sind", "sich", "auf", "aus", "bei",
+  "ihre", "seine", "sein", "nicht",
+]);
+
+function threadWords(text: string): Set<string> {
+  return new Set(
+    String(text ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß]+/g, " ")
+      .split(" ")
+      .filter((w) => w.length >= 3 && !THREAD_STOPWORDS.has(w))
+  );
+}
+
+/**
+ * DOES THE QUERY NAME THE THREAD — or only the person? (2026-12-18, from his Denise briefing)
+ *
+ * `findOpenLoops` matches the SUBJECT as readily as the thread, and that is right for finding: one person
+ * carries several threads. It is not right for CLOSING. On 2026-12-13 he wrote "denise schreiben ist
+ * erledigt", `update_loop {query:"Denise", state:"done"}` found the single open Denise loop and shut
+ * "Nachfragen, wie ihre Nachhilfe-Weihnachtsfeier im 22. war" — the question he had said he wanted to ask.
+ * Four days later the briefing for her had no question left in it, and he noticed.
+ *
+ * So a close has to touch the THREAD itself: the query is the thread's text (or a phrase / long word out of
+ * it), or it carries at least one of the thread's own content words. A subject-only match is a question
+ * ("which Denise thread?"), never a close.
+ */
+export function namesThread(query: string, thread: string): boolean {
+  const norm = (s: string) =>
+    String(s ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß]+/g, " ")
+      .trim();
+  const q = norm(query);
+  const t = norm(thread);
+  if (!q || !t) return false;
+  if (q === t) return true;
+  const raw = q.split(" ").filter(Boolean);
+  // A phrase, or one long word, that appears in the thread's own text.
+  if ((raw.length >= 2 || q.length >= 10) && t.includes(q)) return true;
+  const wordsQ = threadWords(q);
+  if (wordsQ.size === 0) return false;
+  for (const w of threadWords(t)) if (wordsQ.has(w)) return true;
+  return false;
+}
+
 // Create or update the thread identified by (subject, thread). The unique
 // partial index on the normalized pair is what makes this an upsert rather than
 // a way to pile up duplicate threads: writing the same subject+thread again
