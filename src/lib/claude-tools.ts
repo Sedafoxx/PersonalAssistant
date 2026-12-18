@@ -114,6 +114,7 @@ import {
   upsertLoop,
   getLoop,
   findOpenLoops,
+  namesThread,
   type LoopState,
   type WaitingOn,
   type LoopKind,
@@ -3861,6 +3862,7 @@ async function runTool(
       if (id && !loop) {
         return "No loop with that id. Give me words from the thread instead, or call list_loops.";
       }
+      const byId = Boolean(loop);
       if (!loop && query) {
         const matches = await findOpenLoops(query);
         if (!matches.length) {
@@ -3875,6 +3877,18 @@ async function runTool(
         loop = matches[0];
       }
       if (!loop) return "Which thread? Words from it are enough — or an id.";
+
+      // CLOSING NEEDS THE THREAD, NOT THE PERSON (2026-12-18, his Denise briefing): "denise schreiben ist
+      // erledigt" closed "Nachfragen, wie ihre Nachhilfe-Weihnachtsfeier im 22. war" through a subject-only
+      // match, and the question he wanted to ask her was gone from the next briefing. A query that never
+      // touches the thread leaves it open and says why; the thread's own words, its id, or ask_choice.
+      if (state === "done" && !byId && !namesThread(query ?? "", loop.thread)) {
+        return (
+          `"${query}" does not name the thread — nothing was closed. It stays open: ` +
+          `${loop.subject} / ${loop.thread}. Use words from the thread, pass its id, ` +
+          `or ask him which thread he means before closing it.`
+        );
+      }
 
       const nextState = state ?? loop.state;
       // The full upsert, not only setLoopState: it also touches last_touched_at, so a thread that moves

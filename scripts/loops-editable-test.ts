@@ -18,6 +18,7 @@
 
 import { createServiceClient } from "../src/lib/supabase";
 import { executeTool } from "../src/lib/claude-tools";
+import { namesThread } from "../src/lib/loops";
 
 const MARK = `ZZEDIT-${Date.now()}`;
 const db = createServiceClient();
@@ -40,6 +41,15 @@ async function commitmentByText(needle: string) {
     .from("commitments")
     .select("id,text,status,item_id")
     .ilike("text", `%${needle}%`);
+  return data ?? [];
+}
+
+async function loopByThread(needle: string) {
+  const { data } = await db
+    .from("open_loops")
+    .select("id,subject,thread,state")
+    .ilike("subject", `%${MARK}%`)
+    .ilike("thread", `%${needle}%`);
   return data ?? [];
 }
 
@@ -142,6 +152,45 @@ async function main(): Promise<void> {
     "6. update_loop closes a thread by words (state done), so it stops going stale",
     /done/.test(closed) && (loops ?? []).length > 0 && loopDone,
     `reply="${closed.slice(0, 60)}" states=${(loops ?? []).map((l) => l.state).join(",")}`
+  );
+
+  // ---- 8. closing a thread needs the THREAD, not the person (2026-12-18) --------
+  // His Denise briefing: on 13.12 "denise schreiben ist erledigt" made Nova call update_loop
+  // {query:"Denise", state:"done"}; findOpenLoops matched the SUBJECT and shut "Nachfragen, wie ihre
+  // Nachhilfe-Weihnachtsfeier im 22. war" — the question he had said he wanted to ask her. Four days later
+  // the briefing for her had no question left in it. A close must touch the thread itself.
+  check(
+    "8a. namesThread: the person alone does not name the thread",
+    namesThread("Denise", "Nachfragen, wie ihre Nachhilfe-Weihnachtsfeier im 22. war") === false,
+    "query 'Denise' vs the Weihnachtsfeier thread"
+  );
+  check(
+    "8b. namesThread: a phrase, a long word or a thread word + the person does",
+    namesThread("venue answer", "waiting for the venue answer") === true &&
+      namesThread("Nachhilfe-Weihnachtsfeier", "Nachfragen, wie ihre Nachhilfe-Weihnachtsfeier im 22. war") === true &&
+      namesThread("denise weihnachtsfeier", "Nachfragen, wie ihre Nachhilfe-Weihnachtsfeier im 22. war") === true
+  );
+  await executeTool("open_loop", {
+    subject: `${MARK} Denise`,
+    // "Pinguinballett" is the unique handle so findOpenLoops cannot pick HIS reopened Denise thread too.
+    thread: "Pinguinballett: Nachfragen, wie ihre Weihnachtsfeier im 22. war",
+    kind: "person",
+  });
+  const refusedClose = await executeTool("update_loop", { query: `${MARK} Denise`, state: "done" });
+  const stillOpen = await loopByThread("Weihnachtsfeier");
+  check(
+    "8c. update_loop refuses to close on the name alone, and the thread stays open",
+    /does not name the thread/.test(refusedClose) &&
+      stillOpen.length === 1 &&
+      stillOpen[0].state !== "done",
+    `reply="${refusedClose.slice(0, 70)}" state=${stillOpen.map((l) => l.state).join(",") || "-"}`
+  );
+  const closedByThread = await executeTool("update_loop", { query: "Pinguinballett", state: "done" });
+  const nowDone = await loopByThread("Weihnachtsfeier");
+  check(
+    "8d. …and the same close works when the words name the thread",
+    /-> done/.test(closedByThread) && nowDone.length === 1 && nowDone[0].state === "done",
+    `reply="${closedByThread.slice(0, 70)}" state=${nowDone.map((l) => l.state).join(",") || "-"}`
   );
 
   // ---- cleanup ------------------------------------------------------------------
