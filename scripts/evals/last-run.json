@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-17T06:49:39.243Z",
+  "ranAt": "2026-12-18T15:10:36.812Z",
   "passed": 9,
   "total": 9,
   "turns": 13,
-  "behaviorHash": "d03aee3aa76ad3bb",
+  "behaviorHash": "742dfb7374ba3216",
   "partial": null,
   "results": [
     {
@@ -23,9 +23,10 @@
       "calls": [
         "update_register",
         "llm_call",
-        "update_register"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 47710,
+      "ms": 16422,
       "mutating": false,
       "got": "Mangold ist raus.",
       "attempts": 1
@@ -46,7 +47,7 @@
         "update_register",
         "llm_call"
       ],
-      "ms": 9361,
+      "ms": 8197,
       "mutating": true,
       "got": "Mangold steht jetzt im Kühlschrank.",
       "attempts": 1
@@ -61,14 +62,14 @@
         },
         {
           "ok": true,
-          "detail": "166 characters"
+          "detail": "140 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 12651,
+      "ms": 9436,
       "mutating": false,
-      "got": "Donnerstag ist bei dir **Gebratener Reis**. Reis, Tofu, Tiefkühlgemüse, Zwiebeln und Sojasauce hast du alle da — Eier fehlen, brauchst du für die Variante aber nicht.",
+      "got": "Kichererbsen-Bowl steht heute auf deinem Wochenplan. Alles dafür ist da: Kichererbsen, Gurke, Tomaten, Oliven, getrocknete Tomaten und Reis.",
       "attempts": 1
     },
     {
@@ -92,7 +93,7 @@
         "update_item",
         "llm_call"
       ],
-      "ms": 11771,
+      "ms": 12858,
       "mutating": false,
       "got": "Ist abgehakt.",
       "attempts": 1
@@ -103,11 +104,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day, triage_day_task"
+          "detail": "plan_day called: true | calls: llm_call, get_overview, list_calendar_events, plan_day, triage_day_task"
         },
         {
           "ok": true,
-          "detail": "12 rows, no duplicates in what the run added"
+          "detail": "10 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -115,24 +116,27 @@
         },
         {
           "ok": true,
-          "detail": "12 row(s) on the day"
+          "detail": "10 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_goals",
-        "list_calendar_events",
         "get_overview",
+        "list_calendar_events",
         "llm_call",
         "plan_day",
         "llm_call",
+        "triage_day_task",
         "llm_call",
-        "triage_day_task"
+        "llm_call",
+        "triage_day_task",
+        "triage_day_task",
+        "llm_call"
       ],
-      "ms": 178380,
+      "ms": 98887,
       "mutating": true,
-      "got": "Router/Smart-Home → Sonntag 16:30. Der Rest vom Tag bleibt wie geplant.",
+      "got": "Tischtennis (14:00) und Morgenintention sind raus — der Rest des Abends steht:\n\n- 17:30 **Gym** — CleverFit-Abo ändern\n- 19:30 **Abendessen** und runterfahren\n- 20:30 **WLAN** / Smart-Home: Projekte priorisieren\n\nDas CleverFit-Abo hängt seit 10 Tagen, das WLAN-Thema seit 17 — beides heute weg vom Ti",
       "attempts": 1
     },
     {
@@ -141,7 +145,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-034537\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-510186\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
@@ -157,9 +161,9 @@
         "add_day_task",
         "llm_call"
       ],
-      "ms": 16208,
+      "ms": 20601,
       "mutating": true,
-      "got": "Verschoben auf 16:00.",
+      "got": "Auf 16:00 verschoben.",
       "attempts": 1
     },
     {
@@ -176,18 +180,11 @@
         "llm_call",
         "list_commitments",
         "search_items",
-        "llm_call",
-        "search_items",
-        "llm_call",
-        "list_items",
-        "llm_call",
-        "list_loops",
-        "llm_call",
         "llm_call"
       ],
-      "ms": 90355,
+      "ms": 26030,
       "mutating": false,
-      "got": "Heute stehen noch vier Sachen an:\n\n- **08:30** Hautarzt anrufen\n- **12:30** Protein-Mittagessen mit Snack einplanen\n- **17:45** CleverFit-Abo ändern\n- **18:30** Tanzen mit Denise\n\nErledigt sind schon der Radio-Radieschen-Beitrag und die Streak-Mechanik. Der Hautarzt-Anruf ist als Erstes dran.",
+      "got": "Für heute stehen noch an:\n\n- **17:30** Gym — CleverFit-Abo ändern\n- **19:30** Abendessen und runterfahren\n- **20:30** WLAN-Router/Smart-Home: Projekte priorisieren\n\nErledigt sind schon Frühstück, Mittagessen, Hautarzt-E-Mail und der Gang ins Gym.",
       "attempts": 1
     },
     {
@@ -213,14 +210,11 @@
       ],
       "turns": 2,
       "calls": [
-        "llm_call",
-        "verification!",
-        "llm_call",
         "llm_call"
       ],
-      "ms": 28719,
+      "ms": 35827,
       "mutating": true,
-      "got": "Arbeit und **Wirkung** — das eine ist dein Tag, das andere, was er bei anderen auslöst. Was darf heute nicht drankommen, damit beides gelingt?",
+      "got": "\"Wirkung\" ist der interessante Teil — nicht nur erledigte Arbeit, sondern dass etwas bei anderen ankommt. Das ist ein anderes Ziel als Abhaken.\n\nWas willst du heute bewusst NICHT tun, damit dafür Platz bleibt?",
       "attempts": 1
     },
     {
@@ -229,7 +223,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "restructure tools used: compact_memory"
+          "detail": "restructure tools used: review_memory, compact_memory, merge_memory_slots"
         },
         {
           "ok": true,
@@ -243,12 +237,15 @@
       "turns": 1,
       "calls": [
         "llm_call",
+        "review_memory",
+        "llm_call",
         "compact_memory",
-        "llm_call"
+        "llm_call",
+        "merge_memory_slots"
       ],
-      "ms": 9245,
+      "ms": 44013,
       "mutating": true,
-      "got": "Aufgeräumt — durchgesehen und nichts lag doppelt oder war abgelaufen: \"read 558, kept 558, merged 0, retired 0, left alone 45\". Es gab also nichts zu ändern, dein Gedächtnis ist schon sauber.",
+      "got": "Aufgeräumt — der Kompaktlauf hat 558 Slots gelesen und selbst nichts Doppeltes gefunden: „read 558, kept 558, merged 0, retired 0, left alone 45\".\n\nIch hab zusätzlich einen echten Doppel-Slot zusammengelegt: **weight** (63 kg) und **gewicht** (63,1 kg) sind jetzt ein Slot — „gewicht\" bleibt, die and",
       "attempts": 1
     }
   ]
