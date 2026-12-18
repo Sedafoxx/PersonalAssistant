@@ -958,6 +958,14 @@ export const MEMORY_BUDGET_CHARS = 2600;
  */
 export const FACT_VALUE_CHARS = 160;
 
+/**
+ * How much of a topic's summary the retrieved block carries. The summary is a paragraph for review_memory;
+ * in the 2,600-character block it is a headline. Measured (2026-12-18): three summaries of 400-650
+ * characters took ~1,100 of the block, which is how the topic the search ranked 0.60 lost to the one ranked
+ * 0.62. The full text is still there for review_memory.
+ */
+const SUMMARY_CHARS = 220;
+
 /** One line, at most `max` characters. The block is a list of SLOTS, not a document. */
 function clip(text: string, max: number): string {
   const one = text.replace(/\s+/g, " ").trim();
@@ -987,6 +995,14 @@ const MAX_PER_TOPIC = 3;
 
 /** Cosine floor for a match. Permissive on purpose: the budget culls, not this. */
 const MATCH_THRESHOLD = 0.15;
+
+/**
+ * From here up a hit is "what he is asking about" rather than "related" — the ASK lane of the block
+ * (2026-12-18). Measured on his own messages: "okay ich seh gleich denise wieder. brief mich" had 15 hits
+ * at ≥0.45 (top: treffen_denise 0.60, nachhilfe_feier 0.58), while "hey" peaked at 0.32 and a question
+ * about Estonian tax law at 0.23. Below it the block falls back on the floor (fresh, pinned).
+ */
+const STRONG_MATCH = 0.45;
 
 export interface RetrievedMemory {
   block: string;
@@ -1099,9 +1115,17 @@ export async function retrieveMemory(
       topics.map((t) => [t.id, t.summary_updated_at])
     );
 
+    // THE NEWEST, not "the first ten rows" (2026-12-18). `recent` arrives sorted pinned-first (getActiveFacts),
+    // so `slice(0, FLOOR_RECENT)` was ten PINNED facts — the floor never held a fact written a second ago at
+    // all, which is exactly what memory-retrieval-test check 3 has been saying: a brand-new fact had no path
+    // into the prompt unless something matched it.
+    const newest = [...recent]
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
+      .slice(0, FLOOR_RECENT);
+
     const floor: RankedFact[] = recent
       .filter((f) => f.pinned)
-      .concat(recent.slice(0, FLOOR_RECENT))
+      .concat(newest)
       .map((f) => ({
         id: f.id,
         topic_id: f.topic_id,
@@ -1130,6 +1154,25 @@ export async function retrieveMemory(
     // Dedupe by id, keeping the strongest similarity of the two copies: a floored
     // fact that the search ALSO ranked highly must keep its real score, or the
     // floor's 0.4 would demote it below weaker matches.
+    // WHAT THE SEARCH ACTUALLY SAID (2026-12-18, the Denise briefing).
+    //
+    // `byId` is the union of two pools: the FLOOR (pinned + the newest ten, similarity 0.4 by construction)
+    // and the RPC's hits. Sorting all of it "pinned first" was written when pinned meant eight rules; the
+    // store has 39 pinned facts now, and they took BOTH the 30-fact working list and the whole block: for
+    // "okay ich seh gleich denise wieder. brief mich" the block was 2,366 characters of three rule topics,
+    // while the search had ranked `treffen_denise` at 0.60 and the Denise topic at 0.58 — none of it reached
+    // the prompt. The same starvation is why memory-retrieval-test has been red.
+    //
+    // So the block is now built in four lanes, each with a ceiling of the budget, spent in this order:
+    //   1. ASK    — a hit at ≥ STRONG_MATCH: what he is talking about, strongest first;
+    //   2. FRESH  — said or changed in the last two days ("what I just told you");
+    //   3. PINNED — the standing rules;
+    //   4. rest   — recency/similarity filler with what is left.
+    // A lane may not take more than its share, so a verbose match cannot starve the rules and 39 pinned
+    // facts cannot starve the thing he asked about.
+    const trueSim = new Map<string, number>();
+    for (const f of matched) trueSim.set(f.id, f.similarity);
+
     const byId = new Map<string, RankedFact>();
     for (const f of floor) byId.set(f.id, { ...f });
     for (const f of matched) {
@@ -1137,38 +1180,32 @@ export async function retrieveMemory(
       if (prev) prev.similarity = Math.max(prev.similarity, f.similarity);
       else byId.set(f.id, f);
     }
-    const ranked = [...byId.values()].sort(
-      (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.similarity - a.similarity
-    );
 
-    // PRIORITY, not "pinned first, then similarity" (2026-09-30).
-    //
-    // WHAT WAS WRONG: with 688 active facts the block filled with the floor (pinned + whatever the
-    // fetch returned first) and the budget below then dropped whole topics, so a fact written a minute
-    // ago — or the one fact that actually matched the question — could never reach the prompt while the
-    // store's oldest filler did. Measured, not guessed: a fresh fact planted for the retrieval test
-    // came back in none of the three checks that expect it, and the block was full at 2,499 of 2,600
-    // characters with unrelated facts.
-    //
-    // The order is now: a rule (pinned) always first; then anything he said or that changed in the last
-    // two days, because "what I just told you" is the highest-value unretrievable thing; then facts
-    // that actually matched this intent; then recency filler. Within a rank, relevance still decides.
-    const matchedIds = new Set(matched.map((f) => f.id));
     const recentCut = Date.now() - 2 * 864e5;
-    const priorityOf = (f: RankedFact): number =>
-      f.pinned
-        ? 3
-        : f.updated_at && Date.parse(f.updated_at) >= recentCut
-          ? 2
-          : matchedIds.has(f.id)
-            ? 1
-            : 0;
-    ranked.sort(
-      (a, b) =>
-        priorityOf(b) - priorityOf(a) ||
+    type Lane = "ask" | "fresh" | "pinned" | "rest";
+    const LANE_ORDER: Record<Lane, number> = { ask: 0, fresh: 1, pinned: 2, rest: 3 };
+    /** How much of the block the ASK lane may take before the lanes behind it get their turn. */
+    const ASK_SHARE = 0.65;
+    const laneOf = (f: RankedFact): Lane => {
+      const sim = trueSim.get(f.id);
+      if (sim !== undefined && sim >= STRONG_MATCH) return "ask";
+      if (f.updated_at && Date.parse(f.updated_at) >= recentCut) return "fresh";
+      if (f.pinned) return "pinned";
+      return "rest";
+    };
+
+    const ranked = [...byId.values()].sort((a, b) => {
+      const la = LANE_ORDER[laneOf(a)];
+      const lb = LANE_ORDER[laneOf(b)];
+      if (la !== lb) return la - lb;
+      // Inside ASK: the strongest match first. Elsewhere: pinned, then similarity, then newest — the old order.
+      if (la === 0) return (trueSim.get(b.id) ?? 0) - (trueSim.get(a.id) ?? 0);
+      return (
+        (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) ||
         b.similarity - a.similarity ||
         (b.updated_at ?? "").localeCompare(a.updated_at ?? "")
-    );
+      );
+    });
 
     const perTopic = new Map<string, number>();
     const kept: RankedFact[] = [];
@@ -1188,38 +1225,73 @@ export async function retrieveMemory(
       byTopic.set(f.topic_id, list);
     }
 
-    const chunks: string[] = [];
-    let chars = 0;
+    // Build every chunk first — it is just text — then choose, so the cap is measured against what the
+    // budget has actually spent rather than guessed.
+    const chunkOf = new Map<string, string>();
     for (const [topicId, list] of byTopic) {
       const title = titleOf.get(topicId) ?? "Other";
-      const summary = summaryOf.get(topicId);
+      const rawSummary = summaryOf.get(topicId) ?? "";
+      const summary =
+        rawSummary.length > SUMMARY_CHARS
+          ? `${rawSummary.slice(0, SUMMARY_CHARS).replace(/\s+\S*$/, "")}…`
+          : rawSummary;
       // A summary is a paragraph, so it carries no date of its own unless we
       // give it one — and a stale summary reads like current truth ("planning a
       // Linsen-Dal as their next dish" five days after the Dal was cooked).
       const summaryAge = ageLabel(summaryWrittenOf.get(topicId) ?? null);
-      const chunk = [
-        summary
-          ? `### ${title}${summaryAge ? ` (summary written ${summaryAge})` : ""} — ${summary}`
-          : `### ${title}`,
-        ...list.map((f) => {
-          // LABEL, never hide. Two markers, and the difference matters: [stale]
-          // means past its verify date, so ask rather than assert; (5d) means it
-          // was last confirmed five days ago, so a pantry/stock note is a
-          // snapshot. Both are SHORT because this is the tightest text in the
-          // system — the long wording ("last confirmed 5 days ago") pushed the
-          // block over budget and cost the oldest topic its slot. The legend is in
-          // the system prompt, paid for once instead of per fact.
-          const age = ageDays(f.updated_at);
-          const marks =
-            (f.pinned ? " [pinned]" : "") +
-            (isStale(f) ? " [stale]" : age ? ` (${age})` : "");
-          return `- ${f.key}: ${clip(f.value, FACT_VALUE_CHARS)}${marks}`;
-        }),
-      ].join("\n");
+      chunkOf.set(
+        topicId,
+        [
+          summary
+            ? `### ${title}${summaryAge ? ` (summary written ${summaryAge})` : ""} — ${summary}`
+            : `### ${title}`,
+          ...list.map((f) => {
+            // LABEL, never hide. Two markers, and the difference matters: [stale]
+            // means past its verify date, so ask rather than assert; (5d) means it
+            // was last confirmed five days ago, so a pantry/stock note is a
+            // snapshot. Both are SHORT because this is the tightest text in the
+            // system — the long wording ("last confirmed 5 days ago") pushed the
+            // block over budget and cost the oldest topic its slot. The legend is in
+            // the system prompt, paid for once instead of per fact.
+            const age = ageDays(f.updated_at);
+            const marks =
+              (f.pinned ? " [pinned]" : "") +
+              (isStale(f) ? " [stale]" : age ? ` (${age})` : "");
+            return `- ${f.key}: ${clip(f.value, FACT_VALUE_CHARS)}${marks}`;
+          }),
+        ].join("\n")
+      );
+    }
+
+    const chunks: string[] = [];
+    const chosen = new Set<string>();
+    const deferred: string[] = [];
+    const askCap = Math.floor(budget * ASK_SHARE);
+    let chars = 0;
+    let askChars = 0;
+    for (const [topicId] of byTopic) {
+      const chunk = chunkOf.get(topicId) ?? "";
+      const ask = laneOf(byTopic.get(topicId)![0]) === "ask";
+      // The ASK lane may not take the whole block: the rules and what just happened keep a seat.
+      if (ask && chunks.length && askChars + chunk.length > askCap) {
+        deferred.push(topicId);
+        continue;
+      }
       // Always keep at least one topic, even if it alone exceeds the budget: an
       // empty memory block is worse than a long one.
       if (chars + chunk.length > budget && chunks.length) break;
       chunks.push(chunk);
+      chosen.add(topicId);
+      chars += chunk.length;
+      if (ask) askChars += chunk.length;
+    }
+    // What the cap deferred is not discarded — it is re-offered before the block closes, in the same order.
+    for (const topicId of deferred) {
+      if (chosen.has(topicId)) continue;
+      const chunk = chunkOf.get(topicId) ?? "";
+      if (chars + chunk.length > budget) continue;
+      chunks.push(chunk);
+      chosen.add(topicId);
       chars += chunk.length;
     }
     if (!chunks.length) return { block: "", facts: 0, chars: 0, usedFallback: false };

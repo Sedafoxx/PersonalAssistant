@@ -31,7 +31,9 @@ import { execSync } from "node:child_process";
 // memory-hygiene-test.ts CAME OFF THIS LIST ON 2026-12-05: its two allowlisted duplicate pairs were resolved (all seven
 // rows are superseded), the allowlist is now empty, and the file passes. That makes it a HARD gate: a new duplicate
 // fact — the mechanism behind the `hammer_curl` written twice — now blocks a deploy instead of being tolerated.
-const KNOWN_REDS = ["search-rank-test.ts", "memory-retrieval-test.ts", "rewards-test.ts"];
+// memory-retrieval-test.ts CAME OFF THIS LIST ON 2026-12-18: the lanes/floor fix in retrieveMemory made it
+// pass 8/8, so a regression in what the model is shown about its memory now blocks a deploy like any other.
+const KNOWN_REDS = ["search-rank-test.ts", "rewards-test.ts"];
 
 const argv = process.argv.slice(2);
 const deploy = argv.includes("--deploy");
