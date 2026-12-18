@@ -251,6 +251,23 @@ async function main(): Promise<void> {
     `time ${afterAlias ?? "(none)"} (a refusal here is what left the eval case red for months)`
   );
 
+  // A MADE-UP ID IS REFUSED BEFORE THE DATABASE (2026-12-18, the Luna replay sent update_item {id:"a7f9"}).
+  // The guard has existed since 2026-10-01 — a non-UUID `id` is tried as a TITLE first, then refused with the
+  // way out — but nothing pinned it, so the replay read like an unguarded write.
+  const madeUp = await executeTool("update_item", { id: "a7f9", status: "done" });
+  check(
+    "10b. a made-up id is refused before the database, and the message says where ids come from",
+    /"success":false/.test(madeUp) && /only come from a/.test(madeUp) && /search_items/.test(madeUp),
+    madeUp.slice(0, 110)
+  );
+  const byTitle = await executeTool("update_item", { id: correction, planned_time: "19:00" });
+  const afterTitle = await timeOf();
+  check(
+    "10c. …while a TITLE in the id field resolves when exactly one row carries it",
+    /"success":true/.test(byTitle) && afterTitle === "19:00",
+    `time ${afterTitle ?? "(none)"} — ${byTitle.slice(0, 60)}`
+  );
+
   // --- 11. a plan block that names a STREAK ---------------------------------
   //
   // Until 2026-11-20 writePlan honoured such blocks and the matching existed to stop them doubling

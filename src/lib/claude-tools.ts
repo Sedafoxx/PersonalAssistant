@@ -3205,6 +3205,17 @@ async function runTool(
       // The rule now lives in lib/intention.ts as a pure function, so a test can hold it.
       const day = resolveIntentionDay(input.day as string | undefined, localDay());
 
+      // AN INTENTION IS FOR TODAY OR TOMORROW, NEVER FOR A DAY THAT IS OVER (2026-12-18, the Luna replay).
+      // "morgen intention" was read as tomorrow, and the next call passed day:"yesterday" with the whole content
+      // of today's intention — written onto the 16th, while the same conversation saved today's a turn later.
+      // The evening reflection is where a past day is looked back on; an intention cannot be set after the fact.
+      if (day < localDay()) {
+        return JSON.stringify({
+          success: false,
+          error: `Nothing was saved: ${day} is already over. The morning intention belongs to today — call save_intention without a day (or "tomorrow" when you are setting tomorrow's the night before).`,
+        });
+      }
+
       // AN EMPTY INTENTION IS NOT A SAVE (2026-12-17, seen on gpt-6-luna in the morning replay): it called
       // save_intention BEFORE asking its first question — with nothing but a day ("tomorrow"). The handler would
       // have written an empty row for the next day and generated an affirmation for it, and the ritual would look

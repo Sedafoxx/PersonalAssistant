@@ -77,6 +77,16 @@ interface ClaimRule {
 const NEGATION =
   /\b(nicht|nichts|niemand|niemals|nie|ohne|kein|keine|keinen|keiner|keinerlei|keines|leider|sorry|vergeblich|fehlgeschlagen|failed|konnte nicht|hat nicht|noch nicht|klappt nicht)\b/i;
 
+// WHAT HE WROTE EARLIER IS NOT A CLAIM THAT NOVA WROTE (2026-12-18, seen in the Luna replay).
+//
+// "Du hattest dir notiert, romantischere Fragen zu stellen …" was labelled `item_create: notiert` and cost a
+// repair round on a sentence that was true: it recalls HIS own note (a memory fact). The verb's subject is
+// "du" and the tense is past perfect — that is a recall, like a question or a negated sentence, not an
+// assertion about what happened in this turn. A sentence where SHE says she wrote something ("Ich habe das
+// für dich notiert") is still checked.
+const RECALL =
+  /\b(du (hattest|hast|hatten|habt) (dir|ihm|ihr|ihnen|sich)? ?(selbst )?(mal )?(notiert|aufgeschrieben|eingetragen|vermerkt|festgehalten)|you (had|have) (noted|recorded|written (it )?down|mentioned))\b/i;
+
 const CLAIM_RULES: ClaimRule[] = [
   // 1. A list WRITE. The exact failure of 26.09. ("Beide drauf", nothing on the list).
   {
@@ -326,6 +336,8 @@ export function findClaims(reply: string): Claim[] {
   const out: Claim[] = [];
   for (const sentence of sentences(reply)) {
     if (NEGATION.test(sentence)) continue;
+    // A recall of his own earlier note is not a claim about this turn (see RECALL).
+    if (RECALL.test(sentence)) continue;
     // A QUESTION IS NOT A CLAIM. "Soll ich die Liste aktualisieren?" contains a write verb and used to be
     // read as an assertion that it happened; the assistant was then told to correct a sentence that never
     // claimed anything.
