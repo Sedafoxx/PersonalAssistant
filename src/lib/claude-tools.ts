@@ -1842,24 +1842,17 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "brief_me",
       description:
-        "Prepare him for a conversation: call this whenever he is about to see or talk to someone and asks to be " +
-        'briefed ("brief mich", "gib mir ein Briefing für …", "ich hab gleich das Gespräch mit …"). ' +
-        "Returns what is known about the person, the open follow-ups (things they said were coming, so he can ask " +
-        "how they went) and what was going on in HIS life — plus the exact shape the answer must have. Read the " +
-        "block and answer in its sections; never paste the block itself and never invent a fact that is not in it.",
+        'Prep him for a conversation: call this whenever he will see or talk to someone and asks to be briefed "brief ' +
+        'mich", "Briefing für …". Returns what is known about the person, the open follow-ups and what was going on in ' +
+        "HIS life — plus the shape the answer must have. Answer in its sections; never paste the block.",
       parameters: {
         type: "object",
         properties: {
-          about: {
-            type: "string",
-            description:
-              'Who it is with, as he said it — a name ("Denise", "Joule", "mein Chef"). Omit when he named nobody.',
-          },
+          about: { type: "string", description: 'Who it is with, as he said it ("Denise"). Omit if nobody is named.' },
           kind: {
             type: "string",
             enum: ["date", "talk", "work", "general"],
-            description:
-              "What kind of conversation: date, talk (a clarifying or serious conversation), work (meeting, presentation, interview) or general.",
+            description: "date | talk (a clarifying talk) | work (meeting, interview) | general.",
           },
         },
       },
