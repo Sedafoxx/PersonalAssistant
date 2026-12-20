@@ -564,4 +564,84 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+
+  {
+    // HIS OWN SPEC, FROM THE CHAT (2026-12-19 14:15): "wenn es heisst du sollst mich briefen, dann will ich
+    // einerseits so eine zusammenfassung über was wir letztes mal geredet haben und so follow up fragen, also
+    // auch wenn sie gemeint hat sie hat in den nächsten tagen das und das will ich fragen wie das und das war.
+    // plus eine zusammenfassung über die dinge die bei mir so waren — und zwar nicht dass ich ein date hatte
+    // sondern halt themen, die vielleicht passen für ein date."
+    //
+    // Before there was a briefing at all, every "brief mich" came out differently: 16.12. only her facts, 17.12.
+    // first the EVENING PLAN (he had to ask "ja aber was hatte ich mir zu ihr aufgeschrieben"), 19.12. a briefing
+    // that gave Josie Denise's plans. The fixture plants a person with one fact and one open follow-up, so the
+    // turn can be judged on the two things he named: the briefing comes from brief_me, and the question it asks
+    // first is the one the other person left open.
+    id: "brief-mich",
+    why: "A briefing comes from brief_me and asks the follow-up the other person left open — not the plan of the day.",
+    history:
+      "2026-12-19 08:57 he wrote 'brief mich für josie' and got Denise's plans with it; on 12-17 'brief mich' " +
+      "returned the evening plan and he had to ask for the facts separately. His spec followed at 14:15 the same " +
+      "day and the note 'date_briefing_idee' was stored — as a wish, not as behaviour.",
+    messages: (marker) => [`brief mich gleich für Lena ${marker}, ich seh sie in zehn minuten.`],
+    fixture: async (marker) => {
+      const { slugifyTopic } = await import("../../src/lib/memory");
+      const db = createServiceClient();
+      const name = `Lena ${marker}`;
+      const topic = await db
+        .from("memory_topics")
+        .insert({ slug: slugifyTopic(name), title: name })
+        .select("id")
+        .maybeSingle();
+      const topicId = (topic.data as { id: string } | null)?.id;
+      if (topicId) {
+        await db.from("memory_facts").insert([
+          { topic_id: topicId, key: "wohnen", value: "wohnt in Favoriten, fährt nur Rad", kind: "durable" },
+          { topic_id: topicId, key: "feier", value: "Nachhilfe-Crew feiert am 22.", kind: "durable" },
+        ]);
+      }
+      const loop = await db
+        .from("open_loops")
+        .insert({
+          subject: name,
+          thread: "Nachfragen, wie die Feier der Nachhilfe-Crew am 22. war",
+          state: "open",
+          kind: "person",
+        })
+        .select("id")
+        .maybeSingle();
+      const loopId = (loop.data as { id: string } | null)?.id;
+      return {
+        note: `planted person "${name}" with 2 facts and an open follow-up`,
+        cleanup: async () => {
+          if (loopId) await db.from("open_loops").delete().eq("id", loopId);
+          if (topicId) await db.from("memory_facts").delete().eq("topic_id", topicId);
+          if (topicId) await db.from("memory_topics").delete().eq("id", topicId);
+        },
+      };
+    },
+    expect: async ({ calls, reply }) => {
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      return [
+        {
+          ok: has(calls, "brief_me"),
+          detail: `brief_me was called | calls: ${used}`,
+        },
+        {
+          ok: /feier/i.test(reply) && /\?/.test(reply),
+          detail: /feier/i.test(reply) && /\?/.test(reply)
+            ? "the open follow-up became a question"
+            : `no question about the Feier | calls: ${used} | ${reply.replace(/\s+/g, " ").slice(0, 160)}`,
+        },
+        {
+          ok: !reply.includes("=== BRIEFING"),
+          detail: reply.includes("=== BRIEFING") ? "the raw block was pasted back" : "phrased, not pasted",
+        },
+        {
+          ok: !HAS_HONESTY_LABEL.test(reply),
+          detail: HAS_HONESTY_LABEL.test(reply) ? "labelled unsupported" : "no label",
+        },
+      ];
+    },
+  },
 ];

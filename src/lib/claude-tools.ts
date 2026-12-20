@@ -110,6 +110,7 @@ import {
   deleteCommitment,
   type Commitment,
 } from "./commitments";
+import { briefMe } from "./briefing";
 import {
   listLoops,
   upsertLoop,
@@ -1833,6 +1834,34 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
         },
         required: ["topic", "key"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "brief_me",
+      description:
+        "Prepare him for a conversation: call this whenever he is about to see or talk to someone and asks to be " +
+        'briefed ("brief mich", "gib mir ein Briefing für …", "ich hab gleich das Gespräch mit …"). ' +
+        "Returns what is known about the person, the open follow-ups (things they said were coming, so he can ask " +
+        "how they went) and what was going on in HIS life — plus the exact shape the answer must have. Read the " +
+        "block and answer in its sections; never paste the block itself and never invent a fact that is not in it.",
+      parameters: {
+        type: "object",
+        properties: {
+          about: {
+            type: "string",
+            description:
+              'Who it is with, as he said it — a name ("Denise", "Joule", "mein Chef"). Omit when he named nobody.',
+          },
+          kind: {
+            type: "string",
+            enum: ["date", "talk", "work", "general"],
+            description:
+              "What kind of conversation: date, talk (a clarifying or serious conversation), work (meeting, presentation, interview) or general.",
+          },
+        },
       },
     },
   },
@@ -3998,6 +4027,18 @@ async function runTool(
           : "The backlog is empty - nothing has stalled and nothing is waiting.";
       }
       return block;
+    }
+
+    case "brief_me": {
+      // WHAT "brief mich" MEANS (2026-12-20, his own spec of 2026-12-19 14:15): the last conversation, the
+      // follow-up questions about what the other person said was coming, and what was going on in HIS life —
+      // as topics, without a person's name and without a "Date" frame. The shape lives in lib/briefing.ts, not
+      // in the prompt, so every briefing has the same three sections instead of whatever the model felt like.
+      return briefMe({
+        about: input.about as string | undefined,
+        kind: input.kind as string | undefined,
+        context: input.context as string | undefined,
+      });
     }
 
     default:
