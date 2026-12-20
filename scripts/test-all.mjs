@@ -35,6 +35,7 @@ const TESTS = [
   { file: "block-policy-test.ts", tier: "cheap", what: "the apps-until-done decision, and that its endpoint is gated" },
   { file: "usage-test.ts", tier: "cheap", what: "what the phone reports: idempotent uploads, honest summaries" },
   { file: "intention-test.ts", tier: "cheap", what: "the morning intention: partial saves never erase, gratitude stays a list" },
+  { file: "briefing-test.ts", tier: "cheap", what: "the conversation briefing (his spec of 2026-12-19): her facts, the open follow-up as a question, his own days without a name — and a talk is a different shape than a date" },
   { file: "feed-medium-test.ts", tier: "cheap", what: "the medium chooser: threads is short, articles include HN/arXiv, a typo means ALL" },
   { file: "bluesky-accounts-test.ts", tier: "cheap", what: "bluesky by named account: only the account's own posts, real permalinks, capped picks" },
   { file: "brief-day-test.ts", tier: "cheap", what: "the daily brief after the New-chat button: once per day, never twice, still shows" },
