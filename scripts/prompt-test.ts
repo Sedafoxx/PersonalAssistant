@@ -179,8 +179,12 @@ function main(): void {
     // terse as they could be, and ~460 characters came OUT of the web-search, coding-agent and morning-planning prose
     // to pay for them. Measured: 22,470. The ratchet exists so the persona cannot DRIFT upwards; a measured, paid-for
     // change is not drift, but the next growth has to come out of it again.
-    "5. the persona stays under 22500 characters (it rides on every single turn)",
-    SYSTEM_PROMPT.length < 22500,
+    //
+    // RAISED FROM 22500 TO 22700 ON 2026-12-20: ONE rule he asked for by name (his spec of 2026-12-19): "brief mich"
+    // → brief_me. Written as one line; the raise (+200) is smaller than the line, so the next growth has to come out
+    // of the persona again.
+    "5. the persona stays under 22700 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 22700,
     `${SYSTEM_PROMPT.length} chars`
   );
 
@@ -219,8 +223,11 @@ function main(): void {
   // sure it cannot silently grow back in the meantime.
   const catalogue = JSON.stringify(TOOL_DEFINITIONS).length;
   check(
-    "7a. the tool catalogue does not GROW past 50.5k chars (it is re-sent on every single call; it may only shrink)",
-    catalogue <= 50_500,
+    // RAISED FROM 50_500 TO 51_200 ON 2026-12-20, for ONE new tool: brief_me (his spec of 2026-12-19). It is not
+    // drift — a capability that did not exist — and its schema is two fields and two lines of description; that
+    // measured 700 characters. Every other growth still has to come out of the catalogue.
+    "7a. the tool catalogue does not GROW past 51.2k chars (it is re-sent on every single call; it may only shrink)",
+    catalogue <= 51_200,
     `${catalogue} chars`
   );
 
