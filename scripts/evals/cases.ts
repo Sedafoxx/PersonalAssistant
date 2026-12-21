@@ -644,4 +644,37 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+
+  {
+    // HIS CORRECTION OF 2026-12-20 19:49, verbatim: "das sind schon wieder meine streaks. nicht meine areas...
+    // bitte lern mit mir zu reflektieren. das ist so lost." He had said "okay. lass noch meine woche reflektieren"
+    // and Nova answered with the active GOALS ("Mit welchem willst du anfangen?").
+    id: "weekly-reflection-areas",
+    why: "A weekly reflection runs over his life areas — learning it must not start with the goal/streak list.",
+    history:
+      "2026-12-20 19:48 'okay. lass noch meine woche reflektieren...' → 'Deine aktiven Ziele zum Durchgehen: " +
+      "Zunehmen, Muskeln aufbauen, Gesund essen …' → 'das sind schon wieder meine streaks. nicht meine areas...'. " +
+      "The prompt had no weekly-reflection rule at all and the memory held a pinned OLD one ('der Assistent legt " +
+      "nur die Zielliste vor').",
+    messages: ["Okay. lass noch meine Woche reflektieren..."],
+    expect: async ({ calls, reply }) => {
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      const goalNames = (reply.match(/\b(zunehmen|muskeln|gesund essen|stretchen|meditieren|eine seite lesen|handy in jacke)\b/gi) ?? [])
+        .length;
+      return [
+        {
+          ok: !has(calls, "list_goals"),
+          detail: has(calls, "list_goals") ? `list_goals was called | calls: ${used}` : `no list_goals | calls: ${used}`,
+        },
+        {
+          ok: goalNames < 2,
+          detail: goalNames < 2 ? "no goal/streak list" : `${goalNames} goal names in the reply`,
+        },
+        {
+          ok: /\?/.test(reply),
+          detail: /\?/.test(reply) ? "asks about an area" : `no question | ${reply.replace(/\s+/g, " ").slice(0, 140)}`,
+        },
+      ];
+    },
+  },
 ];

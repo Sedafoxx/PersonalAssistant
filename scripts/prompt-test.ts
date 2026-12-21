@@ -174,6 +174,9 @@ function main(): void {
   // teaches the wrong budget. The headroom is deliberate: 1,100 characters of room under the advertised ceiling,
   // because every sentence added here rides on EVERY turn.
   check(
+    // RAISED FROM 22500 TO 23100 ON 2026-12-21: his own correction of the weekly reflection ("das sind schon wieder
+    // meine streaks. nicht meine areas... bitte lern mit mir zu reflektieren") — one paragraph, areas not streaks.
+    // Measured 23,02x. The next growth has to come out of the persona again.
     // RAISED FROM 22000 TO 22500 ON 2026-12-04, and the raise is smaller than the addition: the three planning rules he
     // asked for (week todos are a proposal + left_out_weeks, ask before guessing, his working hours) were written as
     // terse as they could be, and ~460 characters came OUT of the web-search, coding-agent and morning-planning prose
@@ -183,8 +186,8 @@ function main(): void {
     // RAISED FROM 22500 TO 22700 ON 2026-12-20: ONE rule he asked for by name (his spec of 2026-12-19): "brief mich"
     // → brief_me. Written as one line; the raise (+200) is smaller than the line, so the next growth has to come out
     // of the persona again.
-    "5. the persona stays under 22700 characters (it rides on every single turn)",
-    SYSTEM_PROMPT.length < 22700,
+    "5. the persona stays under 23100 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 23100,
     `${SYSTEM_PROMPT.length} chars`
   );
 
