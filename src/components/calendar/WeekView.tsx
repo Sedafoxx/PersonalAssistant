@@ -465,16 +465,21 @@ export function WeekView({
     });
   }
 
-  // ---- SWIPE THE WEEK LIKE A PAGE (2026-12-21) ----
+  // ---- SWIPE THE WEEK — THE PAGE FOLLOWS THE FINGER (2026-12-21) ----
   //
-  // His ask: "ich würd gern wie auf google cal so swipen können und die cal einträge sind alle ready … auch im
-  // browser?" The weeks are in memory (see the cache above), so a swipe has nothing to wait for.
-  //   · TOUCH: a horizontal drag across the grid goes to the neighbouring week (finger left → next); in the day
-  //     view it steps one day. A vertical drag is the browser's scroll and is left alone, and a finger that held
-  //     an appointment long enough to arm a move (dragRef) never swipes the week by accident.
-  //   · TRACKPAD: a horizontal two-finger swipe (wheel deltaX) does the same, throttled so one gesture = one week.
+  // His asks: "ich würd gern wie auf google cal so swipen können und die cal einträge sind alle ready … auch im
+  // browser?" and then "can the animation be more smooth? like as if i was holding the cal page?". The weeks are in
+  // memory (see the cache above), so nothing waits; the swipe is what makes it feel like a sheet of paper:
+  //   · touchmove: the grid translates with the finger, pixel for pixel, with no animation while dragging;
+  //   · release past SWIPE_MIN: the page slides out to the side it was pushed to, the week swaps behind the
+  //     animation, and the new page slides in from the other edge — one movement instead of a jump;
+  //   · release before it: the page springs back (the same 180 ms transition);
+  //   · a vertical drag is the browser's scroll and never touches the page; a finger that held an appointment long
+  //     enough to arm a move (dragRef) never swipes the week;
+  //   · TRACKPAD: a horizontal two-finger swipe (wheel deltaX) plays the same slide, throttled to one week;
   //   · The ‹ › buttons stay: navigating must never depend on discovering a gesture.
   const SWIPE_MIN = 56;
+  const SLIDE_MS = 180;
   const swipeRef = useRef<(dir: 1 | -1) => void>(() => {});
   swipeRef.current = (dir) => {
     if (dragRef.current || dialog) return;
@@ -482,49 +487,99 @@ export function WeekView({
     else moveWeek(dir);
   };
 
+  /** The page's live offset in px (0 = at rest) and whether a change of it is animated. */
+  const [pan, setPan] = useState(0);
+  const [panAnim, setPanAnim] = useState(false);
+  /** The same number, readable inside the gesture without waiting for a render — a finger moves between frames. */
+  const panRef = useRef(0);
+
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
+    const width = (): number => rootRef.current?.clientWidth ?? window.innerWidth;
     let start: { x: number; y: number; t: number } | null = null;
+    let axis: "none" | "x" | "y" = "none";
     let wheelLock = 0;
+    let pending: number | null = null;
+
+    const panTo = (x: number, anim: boolean): void => {
+      panRef.current = x;
+      setPanAnim(anim);
+      setPan(x);
+    };
+
+    const commit = (dir: 1 | -1): void => {
+      const w = width();
+      panTo(-dir * w, true); // the old page is pushed out to its edge
+      pending = window.setTimeout(() => {
+        pending = null;
+        swipeRef.current(dir); // the week swaps behind the animation
+        panTo(dir * w, false); // the new page waits just outside the other edge…
+        requestAnimationFrame(() => requestAnimationFrame(() => panTo(0, true))); // …and slides in
+      }, SLIDE_MS);
+    };
+
     const onTouchStart = (e: TouchEvent): void => {
-      if (e.touches.length !== 1) {
-        start = null; // a pinch belongs to the browser
+      if (e.touches.length !== 1 || pending !== null) {
+        start = null; // a pinch belongs to the browser, and a slide in flight is not interrupted
+        axis = "none";
         return;
       }
       const t = e.touches[0];
       start = { x: t.clientX, y: t.clientY, t: Date.now() };
+      axis = "none";
+    };
+    const onTouchMove = (e: TouchEvent): void => {
+      if (!start) return;
+      const t = e.touches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (axis === "none") {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; // still a tap
+        axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      }
+      if (axis !== "x" || dragRef.current) return; // vertical: the scroll, not ours
+      panTo(dx, false);
     };
     const onTouchEnd = (e: TouchEvent): void => {
       const s = start;
+      const horizontal = axis === "x";
       start = null;
-      if (!s) return;
-      const t = e.changedTouches[0];
-      const dx = t.clientX - s.x;
-      const dy = t.clientY - s.y;
-      if (Date.now() - s.t > 700) return; // a slow drag is not a swipe
-      if (Math.abs(dx) < SWIPE_MIN || Math.abs(dy) > 60) return; // vertical: the scroll, not ours
-      swipeRef.current(dx < 0 ? 1 : -1);
+      axis = "none";
+      if (!s || !horizontal) return;
+      const dy = e.changedTouches[0].clientY - s.y;
+      const dx = panRef.current;
+      if (Math.abs(dy) > 80) {
+        panTo(0, true);
+        return;
+      }
+      if (Math.abs(dx) >= SWIPE_MIN) commit(dx < 0 ? 1 : -1);
+      else panTo(0, true);
     };
     const onTouchCancel = (): void => {
       start = null;
+      axis = "none";
+      panTo(0, true);
     };
     const onWheel = (e: WheelEvent): void => {
       if (Math.abs(e.deltaX) < 24 || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
       const now = Date.now();
-      if (now < wheelLock) return;
+      if (now < wheelLock || pending !== null) return;
       wheelLock = now + 500;
-      swipeRef.current(e.deltaX > 0 ? 1 : -1);
+      commit(e.deltaX > 0 ? 1 : -1);
     };
     el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
     el.addEventListener("touchend", onTouchEnd, { passive: true });
     el.addEventListener("touchcancel", onTouchCancel);
     el.addEventListener("wheel", onWheel, { passive: true });
     return () => {
       el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", onTouchEnd);
       el.removeEventListener("touchcancel", onTouchCancel);
       el.removeEventListener("wheel", onWheel);
+      if (pending !== null) window.clearTimeout(pending);
     };
   }, []);
 
@@ -816,7 +871,9 @@ export function WeekView({
   }
 
   return (
-    <div ref={rootRef} className="relative flex h-full flex-col overflow-hidden">
+    // touchAction "pan-y": the browser keeps the vertical scroll, horizontal movement reaches our swipe as a drag
+    // instead of being eaten by a browser gesture (2026-12-21).
+    <div ref={rootRef} className="relative flex h-full flex-col overflow-hidden" style={{ touchAction: "pan-y" }}>
       {/* ---- the header: navigation, today, week/day, month ---- */}
       <div className="flex items-center gap-1 border-b-[3px] border-black px-2 py-2">
         <button
@@ -873,7 +930,16 @@ export function WeekView({
         </div>
       )}
 
-      <div className="flex-1 overflow-auto">
+      {/* THE PAGE ITSELF — this is what the finger moves. `pan` is 0 at rest; while dragging it is the finger's
+          dx; on release it animates out, the week swaps, and the new page animates in from the other side. */}
+      <div
+        className="flex-1 overflow-auto"
+        style={{
+          transform: pan ? `translate3d(${pan}px, 0, 0)` : undefined,
+          transition: panAnim ? `transform ${SLIDE_MS}ms cubic-bezier(0.22, 0.61, 0.36, 1)` : "none",
+          willChange: "transform",
+        }}
+      >
         {/* ---- the day header: seven narrow columns — or the ONE wide column of the day view ---- */}
         <div
           className="sticky top-0 z-20 grid border-b border-dg-ink bg-black/95"
