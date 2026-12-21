@@ -182,6 +182,8 @@ export function WeekView({
   // WHAT CAN BE DRAGGED: anything with a clock — a Termin, Todo, Erinnerung or Option. An all-day block has no
   // time to move, so its dialog owns its day (and its own rule about what an all-day block means).
   const gridRef = useRef<HTMLDivElement | null>(null);
+  /** The whole view — the swipe of the week is listened for here, not on the grid (2026-12-21). */
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const movedRef = useRef(false);
   const suppressClickRef = useRef(false);
   const dragRef = useRef<DragState | null>(null);
@@ -245,26 +247,73 @@ export function WeekView({
   //
   // The sequence number makes the newest request the only one allowed to write anything.
   const loadSeq = useRef(0);
+
+  // THE WEEK IS IN MEMORY ONCE IT HAS BEEN SEEN (2026-12-21, his report: "der calendar tab ist zach, weil die
+  // events irgendwie erst geladen werden müssen von nächster woche. ich würd gern wie auf google cal so swipen
+  // können und die cal einträge sind alle ready").
+  //
+  // Swiping is only pleasant when the next week is ALREADY there, so the load is no longer "one fetch per visit":
+  //   · a week that was loaded once lives in a Map (keyed by the server's monday) and is painted IMMEDIATELY on
+  //     the next visit — no "lädt…" flash between two weeks;
+  //   · after every load the two neighbouring weeks are fetched in the background, so the first swipe or tap
+  //     already has them;
+  //   · a cached week is still revalidated silently (an appointment can have moved in Google meanwhile); only a
+  //     week that is NOT cached shows the loading line, and an error is only reported when nothing is on screen.
+  type WeekPayload = WeekWindow & { days?: string[]; monday?: string; error?: string };
+  const cacheRef = useRef<Map<string, WeekPayload>>(new Map());
+
+  const paint = useCallback((data: WeekPayload) => {
+    setWeek(data);
+    setDays(data.days ?? []);
+    // The server owns "which Monday", so the first load learns it from the answer (the client never recomputes
+    // week arithmetic in a second place).
+    if (data.monday) setMonday(data.monday);
+  }, []);
+
+  const fetchWeek = useCallback(async (mondayKey: string): Promise<WeekPayload> => {
+    const res = await fetch(`/api/week${mondayKey ? `?monday=${mondayKey}` : ""}`);
+    const data = (await res.json()) as WeekPayload;
+    if (data.error) throw new Error(data.error);
+    if (data.monday) cacheRef.current.set(data.monday, data);
+    return data;
+  }, []);
+
+  /** The weeks beside the one on screen, so a swipe does not have to wait. Never reports and never throws. */
+  const prefetch = useCallback(
+    async (mondayKey: string, deltaDays: number): Promise<void> => {
+      if (!mondayKey) return;
+      const d = new Date(`${mondayKey}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + deltaDays);
+      const key = d.toISOString().slice(0, 10);
+      if (cacheRef.current.has(key)) return;
+      try {
+        await fetchWeek(key);
+      } catch {
+        /* a prefetch that fails is simply a week that will be loaded when it is asked for */
+      }
+    },
+    [fetchWeek]
+  );
+
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
-    setLoading(true);
+    const cached = monday ? cacheRef.current.get(monday) : undefined;
+    if (cached) paint(cached); // there already — no spinner
+    else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/week${monday ? `?monday=${monday}` : ""}`);
-      const data = (await res.json()) as WeekWindow & { days?: string[]; monday?: string; error?: string };
-      if (data.error) throw new Error(data.error);
+      const data = await fetchWeek(monday);
       if (seq !== loadSeq.current) return; // a newer week was asked for — this answer is history
-      setWeek(data);
-      setDays(data.days ?? []);
-      // The server owns "which Monday", so the first load learns it from the answer (the client never
-      // recomputes week arithmetic in a second place).
-      if (data.monday) setMonday(data.monday);
+      paint(data);
+      const here = data.monday ?? monday;
+      void prefetch(here, -7);
+      void prefetch(here, 7);
     } catch (err) {
-      if (seq === loadSeq.current) setError(err instanceof Error ? err.message : String(err));
+      if (seq === loadSeq.current && !cached) setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [monday]);
+  }, [monday, fetchWeek, paint, prefetch]);
 
   useEffect(() => {
     void load();
@@ -415,6 +464,69 @@ export function WeekView({
       return d.toISOString().slice(0, 10);
     });
   }
+
+  // ---- SWIPE THE WEEK LIKE A PAGE (2026-12-21) ----
+  //
+  // His ask: "ich würd gern wie auf google cal so swipen können und die cal einträge sind alle ready … auch im
+  // browser?" The weeks are in memory (see the cache above), so a swipe has nothing to wait for.
+  //   · TOUCH: a horizontal drag across the grid goes to the neighbouring week (finger left → next); in the day
+  //     view it steps one day. A vertical drag is the browser's scroll and is left alone, and a finger that held
+  //     an appointment long enough to arm a move (dragRef) never swipes the week by accident.
+  //   · TRACKPAD: a horizontal two-finger swipe (wheel deltaX) does the same, throttled so one gesture = one week.
+  //   · The ‹ › buttons stay: navigating must never depend on discovering a gesture.
+  const SWIPE_MIN = 56;
+  const swipeRef = useRef<(dir: 1 | -1) => void>(() => {});
+  swipeRef.current = (dir) => {
+    if (dragRef.current || dialog) return;
+    if (view === "day") setDay((d) => shiftIsoDay(d, dir));
+    else moveWeek(dir);
+  };
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    let start: { x: number; y: number; t: number } | null = null;
+    let wheelLock = 0;
+    const onTouchStart = (e: TouchEvent): void => {
+      if (e.touches.length !== 1) {
+        start = null; // a pinch belongs to the browser
+        return;
+      }
+      const t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY, t: Date.now() };
+    };
+    const onTouchEnd = (e: TouchEvent): void => {
+      const s = start;
+      start = null;
+      if (!s) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - s.x;
+      const dy = t.clientY - s.y;
+      if (Date.now() - s.t > 700) return; // a slow drag is not a swipe
+      if (Math.abs(dx) < SWIPE_MIN || Math.abs(dy) > 60) return; // vertical: the scroll, not ours
+      swipeRef.current(dx < 0 ? 1 : -1);
+    };
+    const onTouchCancel = (): void => {
+      start = null;
+    };
+    const onWheel = (e: WheelEvent): void => {
+      if (Math.abs(e.deltaX) < 24 || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      const now = Date.now();
+      if (now < wheelLock) return;
+      wheelLock = now + 500;
+      swipeRef.current(e.deltaX > 0 ? 1 : -1);
+    };
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchCancel);
+    el.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, []);
 
   function openNew(day: string, startMinutes: number) {
     setDialog({
@@ -704,7 +816,7 @@ export function WeekView({
   }
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
+    <div ref={rootRef} className="relative flex h-full flex-col overflow-hidden">
       {/* ---- the header: navigation, today, week/day, month ---- */}
       <div className="flex items-center gap-1 border-b-[3px] border-black px-2 py-2">
         <button

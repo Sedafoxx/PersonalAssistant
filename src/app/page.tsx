@@ -8,7 +8,6 @@ import { CalendarPanel } from "@/components/calendar/CalendarPanel";
 import { RoutinePanel } from "@/components/routine/RoutinePanel";
 import { MagazinePanel } from "@/components/magazine/MagazinePanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
-import { RewardsPanel } from "@/components/rewards/RewardsPanel";
 import { ItemsSidebar } from "@/components/sidebar/ItemsSidebar";
 import { setupNotifications } from "@/lib/notifications";
 
@@ -24,10 +23,10 @@ import { setupNotifications } from "@/lib/notifications";
 // the conversation — the notebook of facts, and the ability to correct it — moved
 // to the Stats tab (see MemoryPanel), which is the record, not the coaching.
 //
-// The Rewards tab is the one screen that is not about getting things done: it is where the things
-// that ARE done turn into a room. Coins come from the achievement record that already existed
-// (finished tasks, habit days, milestones, goals) — see src/lib/rewards.ts for the rates and why
-// they are what they are.
+// The Rewards tab is GONE (his call, 2026-12-21: "das rewards tab ist unnötig. tun wir das weg."). The economy
+// itself stays: the coins are still paid out from the achievement record (finished tasks, habit days,
+// milestones, goals — see src/lib/rewards.ts) and the Stats tab still shows the balance. What is gone is only
+// the tab: the panel and its room are still in the repo, nobody links to them any more.
 //
 // The Calendar tab exists because of his note "App-Idee: Event-Tab mit Poster-Analyse" (2026-10-10) and
 // the older "Kalenderansicht in der App statt Google Calendar, mit eigenen Funktionen": a month view
@@ -43,9 +42,9 @@ import { setupNotifications } from "@/lib/notifications";
 // ist quasi meine Zeitschrift"). Same slot, different product: the feed was a pool of goal-fitting links that
 // refreshed daily; the magazine is a finished weekly issue with a lead story, plus the week so far above it. The
 // feed's tables and 1.414 items stay in the database — this is a tab change, not a data deletion.
-type Tab = "chat" | "today" | "routine" | "calendar" | "magazin" | "lists" | "rewards" | "stats";
+type Tab = "chat" | "today" | "routine" | "calendar" | "magazin" | "lists" | "stats";
 
-const TABS: Tab[] = ["chat", "today", "routine", "calendar", "magazin", "lists", "rewards", "stats"];
+const TABS: Tab[] = ["chat", "today", "routine", "calendar", "magazin", "lists", "stats"];
 
 export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -170,8 +169,6 @@ export default function Home() {
             <MagazinePanel />
           ) : tab === "lists" ? (
             <ListsPanel refreshKey={refreshKey} />
-          ) : tab === "rewards" ? (
-            <RewardsPanel />
           ) : (
             <StatsPanel />
           )}
