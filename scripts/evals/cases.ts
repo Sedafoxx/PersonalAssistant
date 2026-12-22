@@ -701,17 +701,17 @@ export const CASES: EvalCase[] = [
     }),
     expect: async ({ calls, reply }) => {
       const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      // "kept internally" is remember_fact OR the honest answer that it is ALREADY in the memory (a second run of
+      // this case finds the fact the first one stored: "Steht schon als Spec drin … — kein Note angelegt").
+      const kept = has(calls, "remember_fact") || /spec|memory|notiz|gemerkt|steht schon|schon drin/i.test(reply);
       return [
         {
           ok: !has(calls, "create_item"),
           detail: has(calls, "create_item") ? `a note was created | calls: ${used}` : `no note | calls: ${used}`,
         },
         {
-          ok: has(calls, "remember_fact") || /memory|notiz|gemerkt/i.test(reply),
-          detail:
-            has(calls, "remember_fact") || /memory|notiz|gemerkt/i.test(reply)
-              ? "kept internally (memory)"
-              : `nowhere kept | calls: ${used} | ${reply.replace(/\s+/g, " ").slice(0, 120)}`,
+          ok: kept,
+          detail: kept ? "kept internally (memory)" : `nowhere kept | calls: ${used} | ${reply.replace(/\s+/g, " ").slice(0, 120)}`,
         },
       ];
     },
