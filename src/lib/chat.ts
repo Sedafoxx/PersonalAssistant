@@ -359,7 +359,13 @@ async function runTurn(
   // (six turns) and drops the rest: what the conversation is ABOUT still arrives every turn — registers, today's
   // plan, goals, the brief — through liveContextBlock. The screen keeps its 40 turns; only the prompt is trimmed.
   const HISTORY_FOR_MODEL = 12;
-  const recent = messages.length > HISTORY_FOR_MODEL ? messages.slice(-HISTORY_FOR_MODEL) : messages;
+  // TRIM IN BLOCKS, NOT ONE MESSAGE AT A TIME (2026-12-22, from the cache measurement: 28.06M prompt tokens in ten
+  // days, 82.6 % served from DeepSeek's prefix cache, and the first call of every turn was where the misses sat).
+  // This line was part of it: dropping ONE message on every new turn moves the front of the history, and a prefix
+  // cache only matches from the first differing token — so the whole history behind it was re-billed every turn.
+  // Now the window may grow to 16 messages and is only cut back to 12 when it overflows: the history is the same
+  // bytes for four turns in a row, and the price of the cut is paid once instead of four times.
+  const recent = messages.length > 16 ? messages.slice(-HISTORY_FOR_MODEL) : messages;
   const apiMessages: OpenAI.ChatCompletionMessageParam[] = [
     { role: "system", content: assistantSystemPrompt() },
     ...recent,
