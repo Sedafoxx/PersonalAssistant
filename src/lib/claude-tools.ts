@@ -3650,15 +3650,23 @@ async function runTool(
         key,
         value,
         ...(pinned ? { pinned: true } : {}),
+        // HE JUST TOLD HER THE NEW NUMBER (2026-12-22). A pinned fact is frozen against the BACKGROUND
+        // writers, not against the person it belongs to: his gym weights were pinned, so every weight he
+        // reported was refused and the old one ("3×12 @ 30 kg") survived a whole push day of 50 kg.
+        supersedePinned: true,
       });
       if (!result.fact) {
         return "I could not save that fact - please give a topic, key and value.";
       }
       if (!result.changed) {
-        if (result.fact.pinned && oldValue !== null && oldValue !== value) {
-          return "Already remembered as " + key + ": " + oldValue + ". It is pinned, so I left it as-is.";
-        }
-        return "Already had " + key + ": " + result.fact.value + " - nothing changed.";
+        // SAY THAT NOTHING WAS WRITTEN, IN THE FIRST SENTENCE. She read "ok" and answered "Aktualisiert"
+        // four times in one evening while this branch had said the value was left alone — a tool result
+        // that can be skimmed into agreement is the honesty bug of 2026-12-22. The word NOT CHANGED comes
+        // first and the stored value is named, so a reply that reports an update contradicts it plainly.
+        return (
+          "NOT CHANGED - " + key + " is already " + result.fact.value +
+          " (the value you gave is the same one that is stored). Nothing was written."
+        );
       }
       const pinNote = result.fact.pinned
         ? " It is pinned, so it stays in front of me."

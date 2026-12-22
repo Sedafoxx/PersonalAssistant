@@ -548,6 +548,20 @@ export interface UpsertFactInput {
   verify_after?: string | null;
   pinned?: boolean;
   /**
+   * MAY THIS WRITE REPLACE THE VALUE OF A PINNED FACT? (2026-12-22, his gym session.)
+   *
+   * Default no: the freeze at the pinned branch below exists so a BACKGROUND writer (the extractor
+   * after every turn, a consolidation) can never quietly overwrite something that was pinned on
+   * purpose. Only an explicit act on the user's own words — `remember_fact` — passes this, because
+   * what he just told her is the newer truth by definition.
+   *
+   * The failure that made this necessary: chest_press, shoulder_press, cable_tower_triceps_pull and
+   * reverse_fly were all pinned (so the weights would always be in context), and every new weight he
+   * reported was therefore REFUSED — "3×12 @ 30 kg" survived four turns in which he said 50 kg. He
+   * finished a whole push day and every number he gave was dropped while she answered "Aktualisiert".
+   */
+  supersedePinned?: boolean;
+  /**
    * Pre-computed embedding. Callers that write several facts at once (a chat
    * turn can write six) embed them in ONE batched request and pass the vectors
    * in; a caller that passes nothing gets a single best-effort embed here.
@@ -646,11 +660,14 @@ export async function upsertFact(
   // 6. A pinned live fact is never overwritten — in VALUE. Its derived labels are not a value: they
   // are what the current rule says about it, so they follow the rule.
   //
-  // ONE EXCEPTION, and it is the whole reason standing instructions are pinned: a rule is pinned
-  // against FORGETTING, not against being updated by the person it belongs to. If he restates the
-  // rule differently, the newer words are the truth — so a `regel_…` fact falls through to the
-  // normal supersede path instead of being frozen. (Everything else pinned, a diet for instance,
-  // stays exactly as strict as before.)
+  // TWO EXCEPTIONS, and both are the same sentence: PINNED IS AGAINST BEING FORGOTTEN, NOT AGAINST
+  // BEING UPDATED BY THE PERSON IT BELONGS TO.
+  //   · a standing instruction (`regel_…`): if he restates the rule differently, the newer words are
+  //     the truth — it falls through to the normal supersede path instead of being frozen.
+  //   · an EXPLICIT write (`supersedePinned`, only `remember_fact`): he says "9 reps 50 kg chest
+  //     press" and the fact that holds his chest press is pinned — 2026-12-22 the freeze swallowed
+  //     that whole push day, four weights, while she answered "Aktualisiert". Everything else pinned
+  //     (a diet, a constraint) stays as strict as before for every implicit writer.
   // A REGISTER IS NOT OVERWRITABLE BY A PLAIN WRITE (2026-10-01, found in his morning).
   //
   // In the live store `kuehlschrank` and `vorratsschrank` were ACTIVE as ordinary facts while the
@@ -669,7 +686,7 @@ export async function upsertFact(
     return { fact: live as MemoryFact, supersededId: null, changed: false };
   }
 
-  if (live && live.pinned && !isStandingInstruction(key)) {
+  if (live && live.pinned && !isStandingInstruction(key) && input.supersedePinned !== true) {
     const corrected = await relabel(live as MemoryFact, kind);
     return { fact: live as MemoryFact, supersededId: null, changed: corrected };
   }
@@ -745,7 +762,10 @@ export async function upsertFact(
       value,
       status: "active",
       kind,
-      pinned: isRule ? true : (input.pinned ?? false),
+      // A PIN SURVIVES THE UPDATE (2026-12-22). The row being replaced was pinned because the fact
+      // must stay in front of her; superseding it with a new number must not quietly drop that. The
+      // caller decides only when it says so explicitly.
+      pinned: isRule ? true : (input.pinned ?? live?.pinned ?? false),
       source: input.source ?? null,
       source_ref: input.source_ref ?? null,
       confidence: input.confidence ?? 0.7,
