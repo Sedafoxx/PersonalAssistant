@@ -163,12 +163,15 @@ export async function POST(req: NextRequest) {
           // ones relevant to what they just asked, instead of every fact Nova happens to hold.
           buildAssistantContext({ intent: userText }).catch(() => undefined),
         ]);
-        const context: { role: "user" | "assistant"; content: string }[] = [
+        const context: { role: "user" | "assistant"; content: string; at?: string }[] = [
           // A photo sent yesterday is still a photo he refers to: the stored reading is put back in front of
           // his words, so the history the model reads is the SAME as before this change.
+          // `at` rides along since 2026-12-22: it is the cursor the short-term memory (conversation-summary.ts)
+          // uses to know which messages have fallen out of the model's window and still need to be folded in.
           ...history.map((m) => ({
             role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
             content: contentForModel(m.content, m.media),
+            at: m.created_at,
           })),
           { role: "user", content: turnForModel || " " },
         ];

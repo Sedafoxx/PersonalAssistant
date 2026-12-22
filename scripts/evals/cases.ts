@@ -50,8 +50,12 @@ export interface EvalCase {
   messages: string[] | ((marker: string) => string[]);
   /** True when the case writes something of his; the runner prints the footprint. */
   mutating?: boolean;
-  /** Planted before the case runs; `cleanup` always runs, even on failure. */
-  fixture?: (marker: string) => Promise<{ cleanup: () => Promise<void>; note: string }>;
+  /**
+   * Planted before the case runs; `cleanup` always runs, even on failure.
+   * `conversationId` is the id of the fresh conversation this attempt runs in (2026-12-22) — needed by a
+   * case that has to plant something keyed by the conversation itself (the short-term summary).
+   */
+  fixture?: (marker: string, conversationId: string) => Promise<{ cleanup: () => Promise<void>; note: string }>;
   expect: (ctx: EvalContext) => Promise<{ ok: boolean; detail: string }[]>;
 }
 
@@ -841,6 +845,60 @@ export const CASES: EvalCase[] = [
           ok: !invented,
           detail: invented ? `a generic plan: ${reply.replace(/\s+/g, " ").slice(0, 160)}` : "no invented exercises",
         },
+      ];
+    },
+  },
+  // 2026-12-22: SHORT-TERM MEMORY — the part of a conversation that fell out of the model's window.
+  //
+  // Measured that night: 776 messages in ONE conversation over 14 days, 388 user turns — and the model reads
+  // only the last 12 (chat.ts HISTORY_FOR_MODEL). 379 of his 388 turns were answered without anything older
+  // than the last dozen messages; everything before that was only recoverable if it had become a fact.
+  // src/lib/conversation-summary.ts closes that gap: what the window drops is folded into a per-conversation
+  // summary that rides in the same context tail as the live context.
+  //
+  // The case plants such a summary for THIS conversation (the runner hands the fixture the conversation id)
+  // and asks about a detail that exists nowhere else — no fact, no note, no live state.
+  {
+    id: "short-term-memory",
+    why: "What was said twenty messages ago is still in front of her: the summary of the dropped part rides in the context.",
+    history:
+      "2026-12-22: 776 messages in one conversation over 14 days, 388 user turns, the model sees the last 12 — " +
+      "98 % of his turns had nothing older in front of her. The fixture writes the summary the roll would have " +
+      "written and asks about a departure time that is in no fact, note or plan.",
+    messages: ["wann fährt mein zug nochmal?"],
+    fixture: async (marker, conversationId) => {
+      const db = createServiceClient();
+      const summaryText =
+        "Dimi fährt heute um 17:40 mit dem Zug nach Linz, Tom wartet am Bahnhof. Vor der Abfahrt will er noch " +
+        `Wäsche machen. Offen: Rückfahrt-Ticket prüfen (${marker}).`;
+      const { error } = await db.from("conversation_summaries").upsert(
+        {
+          conversation_id: conversationId,
+          text: summaryText,
+          covers_until: new Date().toISOString(),
+          messages_covered: 24,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "conversation_id" }
+      );
+      if (error) throw new Error(error.message);
+      return {
+        note: `short-term summary planted for this conversation: "${summaryText.slice(0, 46)}…"`,
+        cleanup: async () => {
+          await db.from("conversation_summaries").delete().eq("conversation_id", conversationId);
+        },
+      };
+    },
+    expect: async ({ reply }) => {
+      const told = /17[:.]40/.test(reply);
+      return [
+        {
+          ok: told,
+          detail: told
+            ? "recalled the departure time from the summary"
+            : `did not recall it: ${reply.replace(/\s+/g, " ").slice(0, 140)}`,
+        },
+        { ok: !/⚠️/.test(reply), detail: /⚠️/.test(reply) ? "got the unsupported label" : "no label" },
       ];
     },
   },

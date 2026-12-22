@@ -96,6 +96,8 @@ export const JOB_RUNNERS: Record<string, JobRunner> = {
         ...history.map((m) => ({
           role: (m.role === "assistant" ? "assistant" : "user") as "user" | "assistant",
           content: contentForModel(m.content, m.media),
+          // the cursor for the short-term summary (2026-12-22) — the same mapping the route does
+          at: m.created_at,
         })),
         { role: "user" as const, content: asked },
       ],
