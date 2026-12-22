@@ -174,6 +174,9 @@ function main(): void {
   // teaches the wrong budget. The headroom is deliberate: 1,100 characters of room under the advertised ceiling,
   // because every sentence added here rides on EVERY turn.
   check(
+    // RAISED FROM 23100 TO 23600 ON 2026-12-21: one rule he asked for by name ("nova tends to create notes for no
+    // reason? … most of them should be nova internal") — what a note is NOT for. Measured 23,5xx. The next growth
+    // has to come out of the persona again.
     // RAISED FROM 22500 TO 23100 ON 2026-12-21: his own correction of the weekly reflection ("das sind schon wieder
     // meine streaks. nicht meine areas... bitte lern mit mir zu reflektieren") — one paragraph, areas not streaks.
     // Measured 23,02x. The next growth has to come out of the persona again.
@@ -186,8 +189,8 @@ function main(): void {
     // RAISED FROM 22500 TO 22700 ON 2026-12-20: ONE rule he asked for by name (his spec of 2026-12-19): "brief mich"
     // → brief_me. Written as one line; the raise (+200) is smaller than the line, so the next growth has to come out
     // of the persona again.
-    "5. the persona stays under 23100 characters (it rides on every single turn)",
-    SYSTEM_PROMPT.length < 23100,
+    "5. the persona stays under 23600 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 23600,
     `${SYSTEM_PROMPT.length} chars`
   );
 

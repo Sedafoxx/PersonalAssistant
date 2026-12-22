@@ -677,4 +677,43 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+
+  {
+    // HIS REPORT OF 2026-12-21: "nova tends to create notes for no reason? look at my nova notes... most of them
+    // should be nova internal". 73 active notes, of which ~29 were Nova's own working material (specs for the
+    // coding AI, how-tos for herself, dossiers, training logs) or a duplicate.
+    id: "spec-is-not-a-note",
+    why: "A spec for the coding AI is Nova's internal memory — it must not land in his notes.",
+    history:
+      "2026-12-21 he opened his notes: 'Date-Briefing: Aufbau (Spec für Coding KI)', 'Spec für Coding-KI: plan_day …', " +
+      "'An Coding KI: Token-Verbrauch …' — his own notebook full of Nova's working notes. The persona said 'for " +
+      "everything else he wants to keep … create a note' and never said what a note is NOT for.",
+    messages: (marker) => [`hey für die coding ki: die wochen im kalender sollen schon geladen sein bevor man wischt (${marker})`],
+    // A note that DOES get created by mistake carries the marker, so the cleanup takes it back.
+    fixture: async (marker) => ({
+      note: `cleanup hook for a stray note carrying "${marker}"`,
+      cleanup: async () => {
+        const db = createServiceClient();
+        await db.from("items").delete().ilike("title", `%${marker}%`);
+        await db.from("items").delete().ilike("content", `%${marker}%`);
+        await db.from("memory_facts").delete().ilike("value", `%${marker}%`);
+      },
+    }),
+    expect: async ({ calls, reply }) => {
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      return [
+        {
+          ok: !has(calls, "create_item"),
+          detail: has(calls, "create_item") ? `a note was created | calls: ${used}` : `no note | calls: ${used}`,
+        },
+        {
+          ok: has(calls, "remember_fact") || /memory|notiz|gemerkt/i.test(reply),
+          detail:
+            has(calls, "remember_fact") || /memory|notiz|gemerkt/i.test(reply)
+              ? "kept internally (memory)"
+              : `nowhere kept | calls: ${used} | ${reply.replace(/\s+/g, " ").slice(0, 120)}`,
+        },
+      ];
+    },
+  },
 ];
