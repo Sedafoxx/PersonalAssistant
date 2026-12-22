@@ -17,7 +17,7 @@
 //
 // Run: npm run memory:hygiene:test
 import { createServiceClient } from "../src/lib/supabase";
-import { defaultVerifyAfter, inferKind, looksTransient } from "../src/lib/memory";
+import { defaultVerifyAfter, inferKind, isStandingInstruction, looksTransient } from "../src/lib/memory";
 
 let pass = 0;
 let fail = 0;
@@ -208,10 +208,51 @@ async function testOneSlotPerTruth(): Promise<void> {
   check(`the allowlist is ${ALLOWED.length} entr(y/ies), all of them real`, ALLOWED.length === 0);
 }
 
+// 3. THE PINNED SET IS SMALL, AND IT IS NOT A BOOKMARK (2026-12-22, "please get it under control").
+//
+// Pinning is not storage: a pinned fact rides in EVERY turn (lane 3 of retrieveMemory). Measured that night:
+// 39 pinned facts, 3,417 characters of the block in every request — nine of them gym weights, several of them
+// the same rule twice, and a few feature descriptions that decided nothing any more. The weights were the part
+// that went stale, and because a pinned fact's value is frozen against background writes, every weight he
+// reported was refused (see scripts/memory-pinned-test.ts).
+//
+// Two invariants keep it from creeping back:
+//   · a state fact is never pinned — a measurement is the one thing a pin must not freeze. `upsertFact`
+//     enforces it (and unpins a fact re-derived as state); a standing instruction (`regel_…`) keeps its pin,
+//     because a rule is pinned against being forgotten, not against being true today.
+//   · the pinned set as a whole has a ceiling, so "pin it so I don't lose it" cannot become the default again.
+const PINNED_CEILING = 20;
+
+async function testPinnedSet(): Promise<void> {
+  console.log("\n3. the pinned set is small and is not a bookmark");
+  const db = createServiceClient();
+  const { data, error } = await db
+    .from("memory_facts")
+    .select("key,value,kind,pinned")
+    .eq("status", "active")
+    .eq("pinned", true);
+  if (error) throw new Error(error.message);
+  const pinned = (data ?? []) as { key: string; value: string; kind: string }[];
+
+  // `isStandingInstruction` is the one definition of "this key is a rule" — imported, not copied.
+  const statePinned = pinned.filter((f) => f.kind === "state" && !isStandingInstruction(f.key));
+  check(
+    `3a. no pinned fact is a measurement (state) — ${pinned.length} pinned, ${statePinned.length} of them state`,
+    statePinned.length === 0,
+    statePinned.map((f) => `${f.key} = ${f.value.slice(0, 30)}`).join(" | ")
+  );
+  check(
+    `3b. the pinned set stays at or under ${PINNED_CEILING} facts (39 on 2026-12-22, ridden in every turn)`,
+    pinned.length <= PINNED_CEILING,
+    `${pinned.length} pinned, ${pinned.reduce((s, f) => s + f.value.length, 0)} chars`
+  );
+}
+
 async function main(): Promise<void> {
   console.log("memory hygiene\n");
   testKindFloor();
   await testOneSlotPerTruth();
+  await testPinnedSet();
   console.log(`\n${pass} pass / ${fail} fail`);
   if (fail) process.exitCode = 1;
 }

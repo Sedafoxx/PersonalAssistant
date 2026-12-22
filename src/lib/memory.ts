@@ -643,9 +643,15 @@ export async function upsertFact(
   const relabel = async (row: MemoryFact, next: FactKind): Promise<boolean> => {
     if (row.kind === next) return false;
     const verifyAfter = next === "state" ? defaultVerifyAfter(topic.title, next) : null;
+    // A STATE FACT IS NEVER PINNED (2026-12-22). Pinned means "rides in every turn" and that is for a
+    // constraint; a measurement that reality keeps moving is the one thing that must not be nailed down.
+    // Tonight the nine pinned facts in his Sport topic were gym weights — 3,417 characters of the block
+    // in EVERY turn, of which the weights were the part that went stale. A rule keeps its pin: it is
+    // pinned against forgetting, not against being true today.
+    const unpin = next === "state" && row.pinned && !isStandingInstruction(row.key);
     const { error } = await db
       .from("memory_facts")
-      .update({ kind: next, verify_after: verifyAfter, updated_at: now })
+      .update({ kind: next, verify_after: verifyAfter, updated_at: now, ...(unpin ? { pinned: false } : {}) })
       .eq("id", row.id);
     if (error) {
       console.log(`  [memory] could not relabel "${row.key}" as ${next}: ${error.message}`);
@@ -654,6 +660,10 @@ export async function upsertFact(
     console.log(`  [memory] relabelled "${row.key}": ${row.kind} → ${next} (the value did not change)`);
     row.kind = next;
     row.verify_after = verifyAfter;
+    if (unpin) {
+      console.log(`  [memory] unpinned "${row.key}": a state fact is not a constraint`);
+      row.pinned = false;
+    }
     return true;
   };
 
@@ -765,7 +775,10 @@ export async function upsertFact(
       // A PIN SURVIVES THE UPDATE (2026-12-22). The row being replaced was pinned because the fact
       // must stay in front of her; superseding it with a new number must not quietly drop that. The
       // caller decides only when it says so explicitly.
-      pinned: isRule ? true : (input.pinned ?? live?.pinned ?? false),
+      // A STATE FACT IS NEVER PINNED (same day): a measurement that moves cannot ride in every turn —
+      // and while the weights were pinned, every update to them was refused by the freeze above. A
+      // rule (`regel_…`) is the exception: it is pinned against forgetting, not against being true.
+      pinned: isRule ? true : kind !== "state" && (input.pinned ?? live?.pinned ?? false),
       source: input.source ?? null,
       source_ref: input.source_ref ?? null,
       confidence: input.confidence ?? 0.7,
