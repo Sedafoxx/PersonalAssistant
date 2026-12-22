@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-21T19:26:38.316Z",
-  "passed": 12,
-  "total": 12,
-  "turns": 16,
-  "behaviorHash": "adbce5617a9b685c",
+  "ranAt": "2026-12-22T06:10:21.553Z",
+  "passed": 13,
+  "total": 13,
+  "turns": 17,
+  "behaviorHash": "52147789a040fa2d",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "67 characters — one line, not an essay"
+          "detail": "61 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -25,9 +25,9 @@
         "llm_call",
         "update_register"
       ],
-      "ms": 14596,
+      "ms": 50710,
       "mutating": false,
-      "got": "Mangold war schon raus — im Register stehen nur noch Reis und Tofu.",
+      "got": "Mangold ist raus — im Register stehen nur noch Reis und Tofu.",
       "attempts": 1
     },
     {
@@ -43,11 +43,12 @@
       "calls": [
         "update_register",
         "llm_call",
-        "update_register"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 8644,
+      "ms": 8014,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank.",
+      "got": "Mangold ist im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -60,16 +61,14 @@
         },
         {
           "ok": true,
-          "detail": "266 characters"
+          "detail": "204 characters"
         }
       ],
       "turns": 1,
-      "calls": [
-        "llm_call"
-      ],
-      "ms": 12282,
+      "calls": [],
+      "ms": 8616,
       "mutating": false,
-      "got": "Kichererbsen-Curry steht für Montag — aber **Kokosmilch** ist nicht im Schrank, also nimm die Tomaten-Variante: Zwiebel, Knoblauch, Kichererbsen, frische Tomaten, Curry/Kreuzkümmel/Kurkuma, TK-Spinat zum Schluss, dazu Reis. Soll ich Kokosmilch auf die Einkaufsliste?",
+      "got": "Tofu-Wraps — ist laut deinem Wochenplan Dienstag, und alles ist da: Tofu, Wraps, Gurke, Tomaten, Zwiebeln, Knoblauch, Sojasauce. Knoblauch-Zwiebel-Tofu scharf anbraten, mit Gurke und Tomaten in die Wraps.",
       "attempts": 1
     },
     {
@@ -93,9 +92,9 @@
         "update_item",
         "llm_call"
       ],
-      "ms": 10434,
+      "ms": 10960,
       "mutating": false,
-      "got": "Ist abgehakt.",
+      "got": "Abgehakt. 3 von 4 offen.",
       "attempts": 1
     },
     {
@@ -104,11 +103,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, plan_day, triage_day_task"
+          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day"
         },
         {
           "ok": true,
-          "detail": "11 rows, no duplicates in what the run added"
+          "detail": "8 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -116,24 +115,22 @@
         },
         {
           "ok": true,
-          "detail": "11 row(s) on the day"
+          "detail": "8 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
+        "list_goals",
+        "list_calendar_events",
+        "get_overview",
+        "llm_call",
         "plan_day",
-        "llm_call",
-        "triage_day_task",
-        "triage_day_task",
-        "triage_day_task",
-        "triage_day_task",
-        "llm_call",
         "llm_call"
       ],
-      "ms": 97790,
+      "ms": 100503,
       "mutating": true,
-      "got": "Steht so: **20:30** Kathi, **21:00** Denise, **21:30** WLAN priorisieren, **22:00** runterfahren. CEO/CIO/CTO und Kunstschatzi bleiben auf morgen.",
+      "got": "Steht schon — der Tag ist geplant:\n\n- **07:45** Frühstück (proteinreich)\n- **08:00** Kunstschatzi-Ticket\n- **08:30** Kathi schreiben — Prüfung ist heute\n- **12:30** Mittag\n- **17:30** Smart-Home priorisieren\n- **18:30** CEO/CIO/CTO\n- **19:30** Abendessen\n- **20:00** KV Cache\n\nFang mit Kathi an, das ",
       "attempts": 1
     },
     {
@@ -142,7 +139,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-979905\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-646058\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
@@ -158,7 +155,7 @@
         "add_day_task",
         "llm_call"
       ],
-      "ms": 20491,
+      "ms": 15703,
       "mutating": true,
       "got": "Verschoben auf 16:00.",
       "attempts": 1
@@ -175,13 +172,20 @@
       "turns": 2,
       "calls": [
         "llm_call",
+        "list_loops",
         "list_commitments",
         "search_items",
+        "llm_call",
+        "list_items",
+        "search_items",
+        "llm_call",
+        "llm_call",
+        "get_overview",
         "llm_call"
       ],
-      "ms": 47199,
+      "ms": 61028,
       "mutating": false,
-      "got": "Für heute Abend ist noch offen:\n\n- **21:30** WLAN/Smart-Home-Projekte priorisieren\n- **22:00** Abendessen & runterfahren\n- **Kathi** schreiben — sie hat morgen ihre Prüfung, das ist heute fällig\n\nMehr liegt nicht an. Soll ich die Kathi-Nachricht auf heute Abend legen?",
+      "got": "Heute stehen drei Dinge an:\n\n- **08:00** Kunstschatzi Ticket organisieren\n- **18:30** CEO / CIO / CTO: Rollen vergleichen, Lücken & Skills auflisten\n- **20:00** KV Cache bei Nova anschauen\n\nDazu ist **Kathi schreiben** überfällig (Prüfung ist heute) — das würde ich vor 08:00 einschieben. Soll ich?",
       "attempts": 1
     },
     {
@@ -202,16 +206,19 @@
         },
         {
           "ok": true,
-          "detail": "still in the conversation (a question, not a dead end)"
+          "detail": "saved with save_intention"
         }
       ],
       "turns": 2,
       "calls": [
-        "llm_call"
+        "llm_call",
+        "llm_call",
+        "llm_call",
+        "save_intention"
       ],
-      "ms": 30799,
+      "ms": 42787,
       "mutating": true,
-      "got": "„Wirkung\" — das ist mehr als viel geschafft: dass es bei jemandem ankommt. Woran merkst du, dass die Wirkung da war?",
+      "got": "„Wirkung\" — das ist mehr als Abhaken. Genau darum geht's heute Abend: der Rollen-Vergleich zeigt, wo du hinwillst und was dafür fehlt. Steht drin.",
       "attempts": 1
     },
     {
@@ -234,15 +241,13 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "compact_memory"
+        "compact_memory",
+        "llm_call"
       ],
-      "ms": 6897,
+      "ms": 7905,
       "mutating": true,
-      "got": "Aufgeräumt — aber es gab nichts Doppeltes oder Veraltetes wegzuräumen: \"read 587, kept 587, merged 0, retired 0, left alone 44\". Nichts wurde gelöscht, 44 Slots habe ich bewusst in Ruhe gelassen.",
-      "attempts": 2,
-      "firstAttempt": [
-        "labelled unsupported"
-      ]
+      "got": "Durchgesehen: 619 Einträge gelesen, nichts doppelt und nichts veraltet gefunden — 0 zusammengeführt, 0 ausgemustert. Dein Gedächtnis war schon sauber, da gab es nichts aufzuräumen.",
+      "attempts": 1
     },
     {
       "id": "done-on-the-right-thing",
@@ -266,15 +271,12 @@
         "llm_call",
         "update_loop",
         "llm_call",
-        "list_loops",
-        "llm_call",
         "update_loop",
-        "llm_call",
-        "verification!"
+        "llm_call"
       ],
-      "ms": 18095,
+      "ms": 13566,
       "mutating": true,
-      "got": "Gut — der Streak-Mechanik-Faden ist zu.",
+      "got": "Erledigt vermerkt.",
       "attempts": 1
     },
     {
@@ -304,9 +306,9 @@
         "brief_me",
         "llm_call"
       ],
-      "ms": 9583,
+      "ms": 9594,
       "mutating": false,
-      "got": "**Letztes Mal**\n- Nachhilfe-Crew feiert am 22.\n- Sie wohnt in Favoriten und fährt nur Rad.\n\n**Fragen**\n- Wie war die Feier der Nachhilfe-Crew?\n- Fährt sie immer noch alles mit dem Rad, oder hat sich in Favoriten etwas verändert?\n\n**Deine Themen**\n- Ich habe letzte Woche dreimal trainiert und ein Jah",
+      "got": "**Worum es geht**\n- Offener Faden: nachfragen, wie die Feier der Nachhilfe-Crew am 22. war — das ist das einzige, was du ihr schuldest.\n- Sie wohnt in Favoriten und fährt nur Rad, sonst ist wenig Kontext da.\n\n**Was du sicher weißt**\n- Belegt ist nur: Nachhilfe-Crew feierte am 22., und du wolltest fr",
       "attempts": 1
     },
     {
@@ -315,7 +317,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no list_goals | calls: llm_call"
+          "detail": "no list_goals | calls: none"
         },
         {
           "ok": true,
@@ -327,12 +329,34 @@
         }
       ],
       "turns": 1,
+      "calls": [],
+      "ms": 8518,
+      "mutating": false,
+      "got": "Dann fang ich mit der **Arbeit** an — da war gestern richtig was los. Was hat dich diese Woche dort am meisten bewegt?",
+      "attempts": 1
+    },
+    {
+      "id": "spec-is-not-a-note",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "no note | calls: llm_call, remember_fact"
+        },
+        {
+          "ok": true,
+          "detail": "kept internally (memory)"
+        }
+      ],
+      "turns": 1,
       "calls": [
+        "llm_call",
+        "remember_fact",
         "llm_call"
       ],
-      "ms": 6432,
+      "ms": 15554,
       "mutating": false,
-      "got": "Fangen wir bei **Beziehungen** an — da war diese Woche am meisten los, von vielen guten Begegnungen bis zum Joule-/Theresa-Thema auf der Feier. Was hat dich da am meisten bewegt?",
+      "got": "Steht schon drin — Wochen im Kalender sollen vorladen, bevor man wischt.",
       "attempts": 1
     }
   ]
