@@ -1,4 +1,4 @@
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, LIGHT_REASONING } from "./llm";
 import { createServiceClient } from "./supabase";
 import { embed, embedMany } from "./embeddings";
 
@@ -866,6 +866,7 @@ export async function curateTopic(topicId: string): Promise<string | null> {
 
     const res = await llm().chat.completions.create({
       model: MODEL,
+      ...LIGHT_REASONING,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: CURATE_SYSTEM },

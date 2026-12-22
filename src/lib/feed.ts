@@ -13,7 +13,7 @@
 //   - the model never deletes and never touches a row it did not write. Only
 //     rows with source='derived' are its to update.
 
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, LIGHT_REASONING } from "./llm";
 import { createServiceClient } from "./supabase";
 import { getGoals } from "./goals";
 import { getMilestones } from "./milestones";
@@ -679,6 +679,7 @@ export async function deriveInterests(): Promise<InterestDerivation> {
   try {
     const res = await llm().chat.completions.create({
       model: MODEL,
+      ...LIGHT_REASONING,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: DERIVE_SYSTEM },
@@ -1936,6 +1937,7 @@ export async function scoreCandidates(
     try {
       const res = await llm().chat.completions.create({
         model: MODEL,
+        ...LIGHT_REASONING,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: system },

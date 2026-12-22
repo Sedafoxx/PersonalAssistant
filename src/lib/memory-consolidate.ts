@@ -1,4 +1,4 @@
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, LIGHT_REASONING } from "./llm";
 import { createServiceClient } from "./supabase";
 import { upsertFact, getTopics, type FactKind } from "./memory";
 
@@ -222,6 +222,7 @@ export async function consolidateMemories(
 
     const res = await llm().chat.completions.create({
       model: MODEL,
+      ...LIGHT_REASONING,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: CONSOLIDATE_SYSTEM },

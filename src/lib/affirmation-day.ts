@@ -16,7 +16,7 @@
 //   · Two or three lines for the week, not a plan: no checkbox, no target number. A week goal with a tick box is one
 //     more thing to fail at, which is what the daily block already avoids on purpose.
 
-import { llmClient, LLM_MODEL, outputLimit, sampling } from "./llm";
+import { llmClient, LLM_MODEL, outputLimit, sampling, LIGHT_REASONING } from "./llm";
 import { logicalDay } from "./dates";
 import { createServiceClient } from "./supabase";
 import { getAffirmations } from "./affirmations";
@@ -177,6 +177,7 @@ export async function generateDayAffirmation(day = logicalDay()): Promise<DayAff
   for (const budget of [3000, 6000]) {
     const res = await llmClient().chat.completions.create({
       model: LLM_MODEL,
+      ...LIGHT_REASONING,
       ...sampling(0.6),
       ...outputLimit(budget),
       messages: [
@@ -277,6 +278,7 @@ export async function generateWeekGoals(
   for (const budget of [3000, 6000]) {
     const res = await llmClient().chat.completions.create({
       model: LLM_MODEL,
+      ...LIGHT_REASONING,
       ...sampling(0.5),
       ...outputLimit(budget),
       messages: [

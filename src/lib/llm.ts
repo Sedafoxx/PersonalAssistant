@@ -110,6 +110,13 @@ function describe(args: unknown[]): {
   maxTokens?: number;
   reasoningEffort?: string;
   stream: boolean;
+  /**
+   * WHO CALLED (2026-12-22): the first characters of the first system message. The ledger could say how much a call
+   * cost but not WHICH job spent it — 643 calls without any reasoning effort burned 63 % of all reasoning tokens and
+   * there was no way to name the caller. Every prompt in this app opens with its own identifying sentence
+   * ("Du schreibst den Wochenrückblick …", "You maintain the LONG-TERM MEMORY …"), so 48 characters of it are enough.
+   */
+  systemHead?: string;
 } {
   const request = (args[0] ?? {}) as {
     model?: string;
@@ -129,7 +136,8 @@ function describe(args: unknown[]): {
     else if (Array.isArray(content)) promptChars += JSON.stringify(content).length;
   }
   const head = messages[0];
-  const systemChars = head && head.role === "system" && typeof head.content === "string" ? head.content.length : 0;
+  const systemText = head && head.role === "system" && typeof head.content === "string" ? head.content : "";
+  const systemChars = systemText.length;
   const toolsChars = Array.isArray(request.tools) ? JSON.stringify(request.tools).length : 0;
   return {
     model: request.model,
@@ -140,6 +148,7 @@ function describe(args: unknown[]): {
     maxTokens: request.max_tokens ?? request.max_completion_tokens,
     reasoningEffort: request.reasoning_effort,
     stream: request.stream === true,
+    systemHead: systemText ? systemText.replace(/\s+/g, " ").trim().slice(0, 48) : undefined,
   };
 }
 
