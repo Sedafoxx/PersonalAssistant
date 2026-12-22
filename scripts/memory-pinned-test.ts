@@ -133,6 +133,21 @@ async function main(): Promise<void> {
     `value=${afterOther?.value} pinned=${afterOther?.pinned}`
   );
 
+  // --- 5. a STATE fact can never be pinned (the pin is what froze the value in the first place)
+  const stateRow = await upsertFact({
+    topic: TOPIC,
+    key: `eval_weight_${unique}`,
+    value: "8 Reps @ 40 kg (22.12.)",
+    pinned: true,
+    skipEmbedding: true,
+    source: "test",
+  });
+  check(
+    "5a. a state fact (a dated measurement) is stored UNPINNED even when pinned:true is passed",
+    stateRow.fact?.kind === "state" && stateRow.fact?.pinned === false,
+    `kind=${stateRow.fact?.kind} pinned=${stateRow.fact?.pinned}`
+  );
+
   await cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

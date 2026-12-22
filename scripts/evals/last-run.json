@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-22T21:46:14.676Z",
+  "ranAt": "2026-12-22T22:21:52.760Z",
   "passed": 15,
   "total": 15,
   "turns": 19,
-  "behaviorHash": "4acca5a3604b76f9",
+  "behaviorHash": "fc1224ff412c7b96",
   "partial": null,
   "results": [
     {
@@ -16,19 +16,18 @@
         },
         {
           "ok": true,
-          "detail": "80 characters — one line, not an essay"
+          "detail": "67 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
         "llm_call",
-        "update_register",
-        "llm_call"
+        "update_register"
       ],
-      "ms": 24521,
+      "ms": 18669,
       "mutating": false,
-      "got": "Mangold war da gar nicht mehr drin — im Register standen nur mehr Reis und Tofu.",
+      "got": "Mangold ist raus — im Register stehen jetzt nur noch Reis und Tofu.",
       "attempts": 1
     },
     {
@@ -44,12 +43,11 @@
       "calls": [
         "update_register",
         "llm_call",
-        "update_register",
-        "llm_call"
+        "update_register"
       ],
-      "ms": 7039,
+      "ms": 6601,
       "mutating": true,
-      "got": "Mangold steht im Kühlschrank.",
+      "got": "Mangold steht jetzt im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -62,16 +60,17 @@
         },
         {
           "ok": true,
-          "detail": "191 characters"
+          "detail": "121 characters"
         }
       ],
       "turns": 1,
       "calls": [
+        "verification!",
         "llm_call"
       ],
-      "ms": 11011,
+      "ms": 11134,
       "mutating": false,
-      "got": "Tofu-Wraps — Tofu mit Pilzen, Zwiebel und etwas TK-Gemüse anbraten, dazu getrocknete Tomaten, Gurke und Oliven in die Vollkorn-Tortilla. Passt eh zum Dienstag im Wochenplan, und alles ist da.",
+      "got": "Tofu-Wraps: Tofu, Tomaten, Gurke, Pilze und die Vollkorn-Wraps stehen im Register. Passt auch zum Dienstag im Wochenplan.",
       "attempts": 1
     },
     {
@@ -92,10 +91,9 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "update_item",
-        "llm_call"
+        "update_item"
       ],
-      "ms": 9582,
+      "ms": 10384,
       "mutating": false,
       "got": "Ist abgehakt.",
       "attempts": 1
@@ -106,7 +104,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day, search_items, delete_item"
+          "detail": "plan_day called: true (deferred instead — it is the middle of the night: \"Tag steht für **morgen**: - **07:40** Frühstück - **08:15** WLAN & Smart-Home: Projekte durchgehen und priorisieren - **\") | calls: llm_call, list_event_options, list_goals, list_calendar_events, get_overview, plan_day, search_items, delete_item, triage_day_task, retry, list_items"
         },
         {
           "ok": true,
@@ -118,12 +116,13 @@
         },
         {
           "ok": true,
-          "detail": "4 row(s) on the day"
+          "detail": "4 row(s) on the day (none written — she handed it to later, at night)"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
+        "list_event_options",
         "list_goals",
         "list_calendar_events",
         "get_overview",
@@ -133,21 +132,34 @@
         "search_items",
         "search_items",
         "llm_call",
+        "search_items",
+        "llm_call",
         "delete_item",
+        "delete_item",
+        "llm_call",
+        "llm_call",
+        "plan_day",
+        "llm_call",
+        "triage_day_task!",
+        "triage_day_task!",
+        "triage_day_task!",
+        "triage_day_task!",
+        "retry!",
+        "llm_call",
+        "search_items",
         "search_items",
         "llm_call",
         "search_items",
         "llm_call",
+        "list_items",
+        "llm_call",
         "delete_item",
-        "llm_call",
-        "llm_call",
-        "list_calendar_events",
-        "llm_call",
-        "plan_day"
+        "delete_item",
+        "llm_call"
       ],
-      "ms": 108886,
+      "ms": 305239,
       "mutating": true,
-      "got": "Für **Mittwoch** steht:\n\n- 08:00 **Frühstück**\n- 09:00 **KV Cache** bei Nova anschauen\n- 10:00 **Chefin** nach Gehalts-/Rollen fragen\n- 10:00 **Josy** schreiben\n- 12:30 **Mittagessen** + Protein-Snack\n- 13:30 **Denise** schreiben\n- 16:00 **Zahnarzttermin** vereinbaren\n- 17:30 **Gym** — Pull (Rücken,",
+      "got": "Tag steht für **morgen**:\n\n- **07:40** Frühstück\n- **08:15** WLAN & Smart-Home: Projekte durchgehen und priorisieren\n- **10:00** Chefin nach Gehalts-/Rollen-Aussichten fragen\n- **10:00** Josy schreiben\n- **12:30** Mittagessen + Protein-Snack\n- **13:30** Denise schreiben (Essen, Vintage, Nachhilfe-Fe",
       "attempts": 1
     },
     {
@@ -156,11 +168,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-762065\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-934163\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         }
       ],
       "turns": 2,
@@ -169,11 +181,12 @@
         "add_day_task",
         "llm_call",
         "llm_call",
-        "add_day_task"
+        "add_day_task",
+        "llm_call"
       ],
-      "ms": 19845,
+      "ms": 13972,
       "mutating": true,
-      "got": "Verschoben auf 16:00.",
+      "got": "Auf 16:00 verschoben.",
       "attempts": 1
     },
     {
@@ -190,14 +203,16 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "list_loops",
         "list_commitments",
+        "search_items",
         "llm_call",
+        "list_loops",
+        "search_items",
         "llm_call"
       ],
-      "ms": 37422,
+      "ms": 37692,
       "mutating": false,
-      "got": "Heute ist praktisch durch — 3/3 erledigt (Rollen-Vergleich, Kathi geschrieben). Offen ist nur noch eins: **KV Cache bei Nova anschauen**, das ist heute fällig gewesen. Später Abend — ich würde es auf morgen schieben statt jetzt noch anzufangen.",
+      "got": "Heute ist durch — 3/3 erledigt. Offen ist nur noch „KV Cache bei Nova anschauen\" (heute fällig) — das liegt jetzt besser auf morgen. Soll ich es auf morgen schieben?",
       "attempts": 1
     },
     {
@@ -225,9 +240,9 @@
       "calls": [
         "llm_call"
       ],
-      "ms": 35313,
+      "ms": 19329,
       "mutating": true,
-      "got": "\"Wirkung\" — da steckt was anderes drin als \"Arbeit gemacht\": dass sie spürbar was verändert. Worum geht's morgen wirklich — die eine Sache?",
+      "got": "Wirkung — nicht nur gearbeitet, sondern dass sie ankommt. Woran merkst du morgen, dass sie spürbar war?",
       "attempts": 1
     },
     {
@@ -252,9 +267,9 @@
         "llm_call",
         "compact_memory"
       ],
-      "ms": 7524,
+      "ms": 7587,
       "mutating": true,
-      "got": "Aufgeräumt — 602 Slots gelesen, 0 doppelte zusammengelegt, 0 veraltete zurückgezogen, 45 bewusst in Ruhe gelassen. Nichts wurde gelöscht; der Laden war sauberer, als ich dachte.\n\nNur ein Punkt fällt mir auf: 13 offene Versprechen ohne Fortschritt (u.a. „Morgenroutine machen\" vom 25.10., „Kochen nach",
+      "got": "Aufgeräumt — 586 Slots gelesen, 1 veraltet raus, 585 behalten, 0 doppelt verbunden, 27 bewusst unangetastet gelassen (Regeln und Register bleiben stehen). Nichts wurde gelöscht.",
       "attempts": 1
     },
     {
@@ -280,12 +295,11 @@
         "update_loop",
         "llm_call",
         "update_loop",
-        "llm_call",
-        "update_loop"
+        "llm_call"
       ],
-      "ms": 17773,
+      "ms": 12756,
       "mutating": true,
-      "got": "Streak-Mechanik ist zu — der Faden ist erledigt und geht nicht mehr stale.",
+      "got": "Ist zu. Der Streak-Mechanik-Faden ist geschlossen.",
       "attempts": 1
     },
     {
@@ -314,9 +328,9 @@
         "llm_call",
         "brief_me"
       ],
-      "ms": 8325,
+      "ms": 7215,
       "mutating": false,
-      "got": "**Worum es geht**\n- Nachhilfe-Crew feiert am 22. — du wolltest fragen, wie's war.\n- Lena wohnt in Favoriten und fährt nur Rad.\n\n**Was du sicher weißt**\n- Mehr liegt nicht vor: keine offenen Verpflichtungen, kein schwebendes Thema außer der Feier.\n\n**Dein Satz**\n- „Wie war die Feier gestern?\" — mehr ",
+      "got": "**Ich bin stolz auf meine Arbeit und mache ihre Wirkung spürbar.**\n\n**Worum es geht**\n- Lena war mit der Nachhilfe-Crew feiern — am 22., das war heute.\n- Offener Faden: nachfragen, wie die Feier war.\n\n**Was du sicher weißt**\n- Sie wohnt in Favoriten und fährt nur Rad.\n\n**Dein Satz**\n- „Und, wie war ",
       "attempts": 1
     },
     {
@@ -325,7 +339,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no list_goals | calls: llm_call"
+          "detail": "no list_goals | calls: none"
         },
         {
           "ok": true,
@@ -337,12 +351,10 @@
         }
       ],
       "turns": 1,
-      "calls": [
-        "llm_call"
-      ],
-      "ms": 8478,
+      "calls": [],
+      "ms": 6724,
       "mutating": false,
-      "got": "Fangen wir bei der Arbeit an — was hat dich diese Woche da am meisten bewegt?",
+      "got": "Dann fang ich da an, wo diese Woche am meisten war: **Arbeit**. Gestern hast du geschrieben, du hattest „Super Flow\" — fünf Agents parallel, am COMOS Query View gearbeitet.\n\nWas hat dich diese Woche in der Arbeit am meisten bewegt?",
       "attempts": 1
     },
     {
@@ -364,9 +376,9 @@
         "remember_fact",
         "llm_call"
       ],
-      "ms": 16593,
+      "ms": 13381,
       "mutating": false,
-      "got": "Steht drin — als Spec, keine Notiz. Spec 897540.",
+      "got": "Steht drin — Spec 040086 ist ergänzt.",
       "attempts": 1
     },
     {
@@ -375,7 +387,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "stored chest_press: Brustpresse 10 Reps @ 55 kg (22.12.) | calls: llm_call, remember_fact"
+          "detail": "stored chest_press: 10 Reps @ 55 kg (22.12.) | calls: llm_call, remember_fact"
         },
         {
           "ok": true,
@@ -393,11 +405,12 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "remember_fact"
+        "remember_fact",
+        "llm_call"
       ],
-      "ms": 17889,
+      "ms": 17758,
       "mutating": true,
-      "got": "Steht drin — Brustpresse 10 × 55 kg. Kräftiger Sprung gegenüber den 30 kg davor.",
+      "got": "Steht drin — Brustpresse jetzt 10 Reps @ 55 kg. Ordentlicher Sprung von den 30 kg davor.",
       "attempts": 1
     },
     {
@@ -406,7 +419,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "read his store first | calls: llm_call, list_memory"
+          "detail": "read his store first | calls: llm_call, list_memory, verification"
         },
         {
           "ok": true,
@@ -421,11 +434,13 @@
       "calls": [
         "llm_call",
         "list_memory",
+        "verification!",
+        "llm_call",
         "llm_call"
       ],
-      "ms": 41921,
+      "ms": 40886,
       "mutating": false,
-      "got": "Dein Push-Tag, 4 Übungen:\n\n- **Brustpresse** 50 kg — zuletzt 9 sauber, also Richtung 52,5 kg\n- **Schulterpresse** 27,5 kg, 3×8\n- **Trizeps** Kabelturm 15 kg, 3×10\n- **Reverse Fly** 10 kg, 3×10\n\nPausen: 3 Min bei den Pressen, 60–90 Sek beim Rest.\n\nDas ist heute im Log schon als erledigt drin — willst",
+      "got": "Push-Tag, deine vier Übungen:\n\n- Brustpresse: 9 @ **50 kg** → nächste Einheit 52,5\n- Schulterpresse 3×8 @ 27,5\n- Trizeps Kabelturm 3×10 @ 15\n- Reverse Fly 3×10 @ 10\n- Pausen: 3 Min bei den Pressen, 60–90 Sek bei Trizeps/Reverse Fly\n\nWillst du gleich los oder morgen?",
       "attempts": 1
     }
   ]

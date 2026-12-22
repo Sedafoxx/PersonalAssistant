@@ -3668,9 +3668,15 @@ async function runTool(
           " (the value you gave is the same one that is stored). Nothing was written."
         );
       }
+      // A STATE FACT CANNOT BE PINNED (2026-12-22): say so instead of silently dropping the request. The
+      // model passed pinned:true for every weight it was told about; a measurement is the one thing a pin
+      // must not freeze — pinned facts had their value refused by the freeze, which is how the whole push
+      // day was lost. It stays findable through search and its topic, which is what the GYM rule uses.
       const pinNote = result.fact.pinned
         ? " It is pinned, so it stays in front of me."
-        : "";
+        : pinned
+          ? " It is a state fact, so it is NOT pinned — it stays findable by search and by its topic, not in every turn."
+          : "";
       if (oldValue !== null) {
         return "Updated " + key + ": " + oldValue + " -> " + value + "." + pinNote;
       }
