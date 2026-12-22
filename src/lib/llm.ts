@@ -397,6 +397,15 @@ export function sampling(temperature: number): { temperature?: number } {
  * several calls, so medium stays the default and the dial lives here: `LLM_REASONING_EFFORT=low|medium|high`, empty or
  * "default" leaves the parameter OUT so the model uses its own depth.
  *
+ * "low" MEASURED AGAIN ON DEEPSEEK (2026-12-22) — the output is 92 % reasoning and it is the biggest single line of
+ * the bill (127k output/day), so the question deserved a fresh answer instead of the October one. Two full evals at
+ * `low`: 13/13 both times, and the same work cost 15.8k reasoning / 20.0k output against 46.7k / 52.0k at `medium`
+ * (45 calls each) — 62 % less output for the same result. BUT the samples were not clean: three cases came back
+ * FLAKY across the two runs (a two-question intention reply, and "labelled unsupported" after a repair round),
+ * against none in the medium run. Production has no second sample, and "she says a thing she did not do" is the
+ * complaint this eval exists for. So medium stays the default; the knob is one env var away if he wants the 20 %
+ * of the bill back — the price of it is a higher rate of that label, measured, not guessed.
+ *
  * It lives in THIS file on purpose: llm-test pins "the LLM_* switch is read in exactly one place", and that invariant
  * is what keeps a provider change a one-file change.
  */

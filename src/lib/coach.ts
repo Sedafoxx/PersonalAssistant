@@ -429,9 +429,13 @@ export async function buildAssistantContext(
   }
 
   if (entries.length) {
+    // EIGHT, NOT FOURTEEN (2026-12-22, measured): the live context is the miss on every turn — it is the one block
+    // that changes per call and is therefore always paid at full price — and this block was 2,058 of its 17,352
+    // characters, the third largest. Two weeks of summaries are not what a turn needs; the memory layer retrieves
+    // the older ones by intent when he actually refers to them.
     const moodLine = entries
-      .slice(0, 14)
-      .map((e) => `[${e.mood ?? "?"}] ${(e.summary ?? e.raw_text).slice(0, 140)}`)
+      .slice(0, 8)
+      .map((e) => `[${e.mood ?? "?"}] ${trimProse(e.summary ?? e.raw_text, 130)}`)
       .join("\n");
     parts.push(`## Recent journal (mood + summary, newest first)\n${moodLine}`);
   }
@@ -493,15 +497,18 @@ export async function buildAssistantContext(
       staleLoops(),
       listCommitments({ status: "open", limit: 20 }),
     ]);
-    const live = threads.filter((l) => l.state !== "done");
+    // A THREAD IS LISTED ONCE (2026-12-22). `stale` comes from its own query, so a thread that is stale AND waiting
+    // was printed twice — "MyClubs: Klären, ob 4× Tennis …" sat in "Waiting on the user" and again in "Gone quiet".
+    // The stale ones belong in the group that says what to do about them, and nowhere else.
     const staleIds = new Set(stale.map((s) => s.id));
+    const live = threads.filter((l) => l.state !== "done" && !staleIds.has(l.id));
     const waitingOnUser = live.filter(
       (l) => l.state === "waiting" && l.waiting_on === "you"
     );
     const waitingOnThem = live.filter(
       (l) => l.state === "waiting" && l.waiting_on === "them"
     );
-    const openThreads = live.filter((l) => l.state === "open" && !staleIds.has(l.id));
+    const openThreads = live.filter((l) => l.state === "open");
 
     const group = (
       label: string,
