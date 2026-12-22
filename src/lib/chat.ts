@@ -4,6 +4,12 @@ import { VOICE_RULES } from "./voice";
 import { TOOL_DEFINITIONS, executeTool, resultFailed } from "./claude-tools";
 import { recordToolEvent } from "./tool-events";
 import {
+  getConversationSummary,
+  refreshConversationSummary,
+  summaryBlock,
+  type ConversationSummary,
+} from "./conversation-summary";
+import {
   honestyLine,
   repairInstruction,
   unsupportedClaims,
@@ -183,7 +189,27 @@ function retryInstruction(failed: string[]): string {
   );
 }
 
-export type ChatMessage = { role: "user" | "assistant"; content: string };
+/**
+ * `at` is the message's created_at (2026-12-22) — the cursor the short-term memory uses to know which
+ * dropped messages are already folded into the conversation summary. Optional because a caller that only
+ * has the words (a test, the Alexa skill) must not be forced to invent timestamps: without them the summary
+ * simply never refreshes, which is the old behaviour.
+ */
+export type ChatMessage = { role: "user" | "assistant"; content: string; at?: string };
+
+/** The window the model reads, and the ceiling it may grow to before it is cut back (see runTurn). */
+const WINDOW_HIGH = 16;
+const HISTORY_FOR_MODEL = 12;
+
+/**
+ * WHAT THE WINDOW DROPS (2026-12-22). The exact complement of the trim inside runTurn: with more than
+ * WINDOW_HIGH messages the model sees the last HISTORY_FOR_MODEL, and everything before that is what the
+ * conversation summary has to carry. One place decides it, so the trim and the summary can never disagree.
+ */
+function droppedFromWindow(messages: ChatMessage[]): ChatMessage[] {
+  if (messages.length <= WINDOW_HIGH) return [];
+  return messages.slice(0, messages.length - HISTORY_FOR_MODEL);
+}
 
 // There is no persona parameter here any more, and no "coach" mode. There used
 // to be both: the mode never changed which prompt was used (both doors led to
@@ -283,9 +309,25 @@ export async function runAssistant(
   // findable FROM this message: duration, prompt/reasoning tokens, how many calls it took. Without it the ledger
   // could say what a WEEK cost but never what a MESSAGE cost — which is the unit he actually experiences ("this
   // one was fast, that one took forever"), and the only way to check "short answer for an easy thing".
-  return withTurn({ conversationId: opts.conversationId ?? null, turnId, lane: opts.lane ?? "chat" }, () =>
-    runTurn(messages, opts, turnId)
-  );
+  // SHORT-TERM MEMORY, READ BEFORE AND REFRESHED AFTER (2026-12-22 — src/lib/conversation-summary.ts).
+  // The stored summary is read here (one small row), so this turn already knows what was talked about before
+  // the window slid. The refresh runs AFTER the answer, in the finally: its single LIGHT_REASONING call must
+  // not sit between him pressing send and the first token, and by then the reply has been streamed anyway.
+  const dropped = droppedFromWindow(messages);
+  // READ WHENEVER THERE IS ONE, not only when the window just slid: the summary also covers what sits
+  // BEFORE the history the route loaded (two days, 40 turns), so it is useful on a short thread too.
+  const summary = opts.conversationId
+    ? await getConversationSummary(opts.conversationId).catch(() => null)
+    : null;
+  try {
+    return await withTurn({ conversationId: opts.conversationId ?? null, turnId, lane: opts.lane ?? "chat" }, () =>
+      runTurn(messages, opts, turnId, summary)
+    );
+  } finally {
+    if (opts.conversationId) {
+      await refreshConversationSummary(opts.conversationId, dropped, summary).catch(() => null);
+    }
+  }
 }
 
 async function runTurn(
@@ -296,7 +338,8 @@ async function runTurn(
     onProgress?: (label: string | null) => void;
     onText?: (delta: string) => void;
   },
-  turnId: string
+  turnId: string,
+  summary: ConversationSummary | null
 ): Promise<string> {
   // What this turn has actually done, in order, for the verification pass below.
   const calls: TurnCall[] = [];
@@ -360,21 +403,26 @@ async function runTurn(
   // messages of history. The loop was rarely the cost; the payload was. The lane below keeps the recent exchange
   // (six turns) and drops the rest: what the conversation is ABOUT still arrives every turn — registers, today's
   // plan, goals, the brief — through liveContextBlock. The screen keeps its 40 turns; only the prompt is trimmed.
-  const HISTORY_FOR_MODEL = 12;
+  // (HISTORY_FOR_MODEL and WINDOW_HIGH live at module level since 2026-12-22: droppedFromWindow() needs the
+  // same two numbers to know WHICH messages the model no longer sees — that part goes into the short-term
+  // memory summary instead of vanishing.)
   // TRIM IN BLOCKS, NOT ONE MESSAGE AT A TIME (2026-12-22, from the cache measurement: 28.06M prompt tokens in ten
   // days, 82.6 % served from DeepSeek's prefix cache, and the first call of every turn was where the misses sat).
   // This line was part of it: dropping ONE message on every new turn moves the front of the history, and a prefix
   // cache only matches from the first differing token — so the whole history behind it was re-billed every turn.
   // Now the window may grow to 16 messages and is only cut back to 12 when it overflows: the history is the same
   // bytes for four turns in a row, and the price of the cut is paid once instead of four times.
-  const recent = messages.length > 16 ? messages.slice(-HISTORY_FOR_MODEL) : messages;
+  const recent = messages.length > WINDOW_HIGH ? messages.slice(-HISTORY_FOR_MODEL) : messages;
   const apiMessages: OpenAI.ChatCompletionMessageParam[] = [
     { role: "system", content: assistantSystemPrompt() },
     ...recent,
   ];
-  if (opts.userContext) {
+  const summaryText = summaryBlock(summary);
+  if (opts.userContext || summaryText) {
+    // The short-term summary rides first inside the same live-context tail: same label ("Systemdaten, nicht
+    // von ihm geschrieben"), same place, so the cacheable prefix (system + history) is untouched by it.
     const context =
-      opts.userContext.trim() ||
+      [summaryText, (opts.userContext ?? "").trim()].filter(Boolean).join("\n\n") ||
       "No additional context loaded — use your tools (list_goals) to see their goals.";
     // The LAST user message, not the first: with the block at the very end of the request, everything before it
     // (system + history) is a stable prefix that the provider can discount on the next step and the next turn.

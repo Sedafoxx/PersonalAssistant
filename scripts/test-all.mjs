@@ -99,6 +99,7 @@ const TESTS = [
   // on its own via `npm run eval`), never in the fast loop.
   { file: "eval-run.ts", tier: "eval", what: "behaviour on his own cases: the tool calls made, the state left behind, and how many turns it took" },
   { file: "backup-alarm-test.ts", tier: "cheap", what: "the backup alarm judges staleness right and is scheduled after the backup" },
+  { file: "conversation-summary-test.ts", tier: "llm", what: "the short-term memory: what fell out of the 12-message window is summarized, stored and updated (2026-12-22)" },
   { file: "memory-test.ts", tier: "llm", what: "commitments ledger, loops lifecycle, capture check" },
   { file: "memory-oneshop-test.ts", tier: "llm", what: "one write path (facts only) + consolidation safety" },
   { file: "review-test.ts", tier: "llm", what: "nightly review: one row per run, it reports and changes nothing" },

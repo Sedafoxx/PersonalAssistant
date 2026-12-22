@@ -142,7 +142,9 @@ async function attempt(c: EvalCase): Promise<CaseResult> {
 
   try {
     if (c.fixture) {
-      fixture = await c.fixture(marker);
+      // The conversation id is passed too (2026-12-22): a case that has to prove the SHORT-TERM memory
+      // (conversation_summaries) must be able to write a summary row for THIS conversation before the turn.
+      fixture = await c.fixture(marker, conversationId);
       console.log(`    fixture: ${fixture.note}`);
     }
 
@@ -153,7 +155,9 @@ async function attempt(c: EvalCase): Promise<CaseResult> {
     // with amnesia. That is why `one-row-per-truth` had been red for months — given a bare
     // "nein, doch 16:00." it had nothing to correct, and guessed the same wrong day item in every
     // single run (measured 6/6), while no amount of prompt wording could change it.
-    const thread: { role: "user" | "assistant"; content: string }[] = [];
+    // `at` (2026-12-22): a thread with timestamps is what the app has, and the short-term memory summary
+    // uses them as its cursor — without them that path stays asleep, which is why the case has to carry them.
+    const thread: { role: "user" | "assistant"; content: string; at?: string }[] = [];
 
     for (const m of messages) {
       // THE CONTEXT IS REBUILT FOR EVERY TURN — it used to be built once, before the loop, and passed
@@ -173,12 +177,12 @@ async function attempt(c: EvalCase): Promise<CaseResult> {
         console.log(`    context could not be built: ${(err as Error).message}`);
       }
 
-      thread.push({ role: "user", content: m });
+      thread.push({ role: "user", content: m, at: new Date().toISOString() });
       const reply = await runAssistant(thread, {
         userContext: context,
         conversationId,
       });
-      thread.push({ role: "assistant", content: reply });
+      thread.push({ role: "assistant", content: reply, at: new Date().toISOString() });
       replies.push(reply);
       console.log(`    he: ${m}`);
       console.log(`    she: ${reply.replace(/\s+/g, " ").slice(0, 220)}`);

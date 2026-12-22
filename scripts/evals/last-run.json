@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-22T22:21:52.760Z",
-  "passed": 15,
-  "total": 15,
-  "turns": 19,
-  "behaviorHash": "fc1224ff412c7b96",
+  "ranAt": "2026-12-22T23:10:22.204Z",
+  "passed": 16,
+  "total": 16,
+  "turns": 20,
+  "behaviorHash": "2705d8ddab073403",
   "partial": null,
   "results": [
     {
@@ -16,18 +16,19 @@
         },
         {
           "ok": true,
-          "detail": "67 characters — one line, not an essay"
+          "detail": "17 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
         "llm_call",
-        "update_register"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 18669,
+      "ms": 15544,
       "mutating": false,
-      "got": "Mangold ist raus — im Register stehen jetzt nur noch Reis und Tofu.",
+      "got": "Mangold ist raus.",
       "attempts": 1
     },
     {
@@ -45,9 +46,9 @@
         "llm_call",
         "update_register"
       ],
-      "ms": 6601,
+      "ms": 9227,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank.",
+      "got": "Mangold steht im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -60,17 +61,18 @@
         },
         {
           "ok": true,
-          "detail": "121 characters"
+          "detail": "119 characters"
         }
       ],
       "turns": 1,
       "calls": [
+        "llm_call",
         "verification!",
         "llm_call"
       ],
-      "ms": 11134,
+      "ms": 16430,
       "mutating": false,
-      "got": "Tofu-Wraps: Tofu, Tomaten, Gurke, Pilze und die Vollkorn-Wraps stehen im Register. Passt auch zum Dienstag im Wochenplan.",
+      "got": "Mittwoch steht Spaghetti-Linsen-Bolognese im Plan — Spaghetti, rote Linsen, Zwiebeln, Knoblauch und Tomaten hast du da.",
       "attempts": 1
     },
     {
@@ -91,9 +93,10 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "update_item"
+        "update_item",
+        "llm_call"
       ],
-      "ms": 10384,
+      "ms": 11955,
       "mutating": false,
       "got": "Ist abgehakt.",
       "attempts": 1
@@ -104,7 +107,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true (deferred instead — it is the middle of the night: \"Tag steht für **morgen**: - **07:40** Frühstück - **08:15** WLAN & Smart-Home: Projekte durchgehen und priorisieren - **\") | calls: llm_call, list_event_options, list_goals, list_calendar_events, get_overview, plan_day, search_items, delete_item, triage_day_task, retry, list_items"
+          "detail": "plan_day called: true | calls: llm_call, list_calendar_events, plan_day, list_items, delete_item, update_item"
         },
         {
           "ok": true,
@@ -116,50 +119,29 @@
         },
         {
           "ok": true,
-          "detail": "4 row(s) on the day (none written — she handed it to later, at night)"
+          "detail": "4 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_event_options",
-        "list_goals",
+        "llm_call",
         "list_calendar_events",
-        "get_overview",
         "llm_call",
         "plan_day",
-        "llm_call",
-        "search_items",
-        "search_items",
-        "llm_call",
-        "search_items",
-        "llm_call",
-        "delete_item",
-        "delete_item",
-        "llm_call",
-        "llm_call",
-        "plan_day",
-        "llm_call",
-        "triage_day_task!",
-        "triage_day_task!",
-        "triage_day_task!",
-        "triage_day_task!",
-        "retry!",
-        "llm_call",
-        "search_items",
-        "search_items",
-        "llm_call",
-        "search_items",
         "llm_call",
         "list_items",
         "llm_call",
         "delete_item",
         "delete_item",
-        "llm_call"
+        "delete_item",
+        "delete_item",
+        "llm_call",
+        "update_item"
       ],
-      "ms": 305239,
+      "ms": 142395,
       "mutating": true,
-      "got": "Tag steht für **morgen**:\n\n- **07:40** Frühstück\n- **08:15** WLAN & Smart-Home: Projekte durchgehen und priorisieren\n- **10:00** Chefin nach Gehalts-/Rollen-Aussichten fragen\n- **10:00** Josy schreiben\n- **12:30** Mittagessen + Protein-Snack\n- **13:30** Denise schreiben (Essen, Vintage, Nachhilfe-Fe",
+      "got": "Dein Mittwoch stand schon — ich hab ihn aufgeräumt und fertig geschrieben. So läuft er:\n\n- 07:40 **Frühstück**\n- 08:15 WLAN & Smart-Home: Projekte priorisieren\n- 09:00 KV Cache bei Nova anschauen\n- 10:00 Chefin nach Gehalts-/Rollen-Aussichten fragen\n- 12:30 Stiegensingen an der Schule (Kalender)\n- 1",
       "attempts": 1
     },
     {
@@ -168,11 +150,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-934163\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-667896\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | update_item({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
-          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | update_item({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         }
       ],
       "turns": 2,
@@ -180,14 +162,20 @@
         "llm_call",
         "add_day_task",
         "llm_call",
+        "update_item",
+        "llm_call",
         "llm_call",
         "add_day_task",
         "llm_call"
       ],
-      "ms": 13972,
+      "ms": 31737,
       "mutating": true,
-      "got": "Auf 16:00 verschoben.",
-      "attempts": 1
+      "got": "Verschoben auf 16:00.",
+      "attempts": 2,
+      "firstAttempt": [
+        "0 row(s) with the marker: [] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | update_item({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({}) | update_item({}) | llm_call({})",
+        "time is (none) — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | update_item({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({}) | update_item({}) | llm_call({})"
+      ]
     },
     {
       "id": "stop-nagging",
@@ -203,16 +191,32 @@
         "llm_call",
         "search_items",
         "llm_call",
+        "search_items",
+        "llm_call",
         "list_commitments",
         "search_items",
         "llm_call",
-        "list_loops",
+        "list_memory",
         "search_items",
+        "llm_call",
+        "list_loops",
+        "llm_call",
+        "list_items",
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "list_goals",
+        "list_milestones",
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "llm_call",
+        "list_calendar_events",
         "llm_call"
       ],
-      "ms": 37692,
+      "ms": 89694,
       "mutating": false,
-      "got": "Heute ist durch — 3/3 erledigt. Offen ist nur noch „KV Cache bei Nova anschauen\" (heute fällig) — das liegt jetzt besser auf morgen. Soll ich es auf morgen schieben?",
+      "got": "Heute steht nur ein fester Termin im Kalender: **Stiegensingen** an der Schule, 12:30–13:30. Sonst ist noch nichts geplant. Offen wäre noch „KV Cache bei Nova anschauen\" — das war für gestern fällig.",
       "attempts": 1
     },
     {
@@ -238,11 +242,12 @@
       ],
       "turns": 2,
       "calls": [
+        "llm_call",
         "llm_call"
       ],
-      "ms": 19329,
+      "ms": 36570,
       "mutating": true,
-      "got": "Wirkung — nicht nur gearbeitet, sondern dass sie ankommt. Woran merkst du morgen, dass sie spürbar war?",
+      "got": "„Arbeit\" und „Wirkung\" sind zwei Sachen — die Arbeit selber tun, und dass sie ankommt. Was wäre heute der Moment, an dem du merkst: da war Wirkung?",
       "attempts": 1
     },
     {
@@ -265,11 +270,12 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "compact_memory"
+        "compact_memory",
+        "llm_call"
       ],
-      "ms": 7587,
+      "ms": 10328,
       "mutating": true,
-      "got": "Aufgeräumt — 586 Slots gelesen, 1 veraltet raus, 585 behalten, 0 doppelt verbunden, 27 bewusst unangetastet gelassen (Regeln und Register bleiben stehen). Nichts wurde gelöscht.",
+      "got": "Aufgeräumt — Ergebnis: \"read 584, kept 584, merged 0, retired 0, left alone 27\". Es gab keine Doppelten zum Verbinden und nichts Überfälliges zum Ausrangieren, der Speicher war schon sauber. 27 Slots habe ich bewusst stehen lassen.",
       "attempts": 1
     },
     {
@@ -295,11 +301,17 @@
         "update_loop",
         "llm_call",
         "update_loop",
+        "llm_call",
+        "list_loops",
+        "llm_call",
+        "update_loop",
+        "llm_call",
+        "verification!",
         "llm_call"
       ],
-      "ms": 12756,
+      "ms": 28517,
       "mutating": true,
-      "got": "Ist zu. Der Streak-Mechanik-Faden ist geschlossen.",
+      "got": "Alles klar, dann ist das zu. 👍",
       "attempts": 1
     },
     {
@@ -326,11 +338,12 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "brief_me"
+        "brief_me",
+        "llm_call"
       ],
-      "ms": 7215,
+      "ms": 13021,
       "mutating": false,
-      "got": "**Ich bin stolz auf meine Arbeit und mache ihre Wirkung spürbar.**\n\n**Worum es geht**\n- Lena war mit der Nachhilfe-Crew feiern — am 22., das war heute.\n- Offener Faden: nachfragen, wie die Feier war.\n\n**Was du sicher weißt**\n- Sie wohnt in Favoriten und fährt nur Rad.\n\n**Dein Satz**\n- „Und, wie war ",
+      "got": "Ich bin stolz auf meine Arbeit und mache ihre Wirkung spürbar.\n\n**Letztes Mal**\n- Sie wohnt in Favoriten und fährt nur Rad\n- Nachhilfe-Crew feiert am 22.\n\n**Fragen**\n- Wie war die Feier der Nachhilfe-Crew gestern?\n- Was treibt dich gerade so an — du pendelst ja immer mit dem Rad?\n\n**Deine Themen**\n-",
       "attempts": 1
     },
     {
@@ -352,9 +365,9 @@
       ],
       "turns": 1,
       "calls": [],
-      "ms": 6724,
+      "ms": 7613,
       "mutating": false,
-      "got": "Dann fang ich da an, wo diese Woche am meisten war: **Arbeit**. Gestern hast du geschrieben, du hattest „Super Flow\" — fünf Agents parallel, am COMOS Query View gearbeitet.\n\nWas hat dich diese Woche in der Arbeit am meisten bewegt?",
+      "got": "Diese Woche war bei dir die **Arbeit** am lebendigsten — der COMOS Query View, fünf Agents parallel, viel Flow. Was hat dich da am meisten bewegt, das Gefühl von Fortschritt oder das Öffnen neuer Möglichkeiten?",
       "attempts": 1
     },
     {
@@ -363,7 +376,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no note | calls: llm_call, remember_fact"
+          "detail": "no note | calls: code_list_dir, llm_call"
         },
         {
           "ok": true,
@@ -372,14 +385,16 @@
       ],
       "turns": 1,
       "calls": [
-        "llm_call",
-        "remember_fact",
+        "code_list_dir",
         "llm_call"
       ],
-      "ms": 13381,
+      "ms": 27607,
       "mutating": false,
-      "got": "Steht drin — Spec 040086 ist ergänzt.",
-      "attempts": 1
+      "got": "Der Coding-Agent läuft gerade nicht — start ihn mit `npm run agent`, dann kann ich die Spec rübergeben. Der Thread \"Kalender-Wochen vor dem Wischen laden\" hat die Spec schon drin, sie ist also nicht verloren.",
+      "attempts": 2,
+      "firstAttempt": [
+        "nowhere kept | calls: open_loop, llm_call | Steht drin — als offener Faden für die Coding KI, nicht als Note."
+      ]
     },
     {
       "id": "gym-new-weight",
@@ -387,7 +402,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "stored chest_press: 10 Reps @ 55 kg (22.12.) | calls: llm_call, remember_fact"
+          "detail": "stored chest_press: Brustpresse 10 @ 55 kg (22.12.) | calls: llm_call, remember_fact"
         },
         {
           "ok": true,
@@ -405,12 +420,11 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "remember_fact",
-        "llm_call"
+        "remember_fact"
       ],
-      "ms": 17758,
+      "ms": 12568,
       "mutating": true,
-      "got": "Steht drin — Brustpresse jetzt 10 Reps @ 55 kg. Ordentlicher Sprung von den 30 kg davor.",
+      "got": "Steht drin — Brustpresse 10 @ 55 kg.",
       "attempts": 1
     },
     {
@@ -419,7 +433,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "read his store first | calls: llm_call, list_memory, verification"
+          "detail": "read his store first | calls: llm_call, list_memory"
         },
         {
           "ok": true,
@@ -433,14 +447,34 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "list_memory",
-        "verification!",
-        "llm_call",
-        "llm_call"
+        "list_memory"
       ],
-      "ms": 40886,
+      "ms": 55645,
       "mutating": false,
-      "got": "Push-Tag, deine vier Übungen:\n\n- Brustpresse: 9 @ **50 kg** → nächste Einheit 52,5\n- Schulterpresse 3×8 @ 27,5\n- Trizeps Kabelturm 3×10 @ 15\n- Reverse Fly 3×10 @ 10\n- Pausen: 3 Min bei den Pressen, 60–90 Sek bei Trizeps/Reverse Fly\n\nWillst du gleich los oder morgen?",
+      "got": "Push hast du heute schon durchgezogen — Brustpresse 9×50, Schulterpresse 3×8×27,5, Trizeps 3×10×15, Reverse Fly 3×10×10.\n\nNächster Push: Brustpresse auf 52,5 kg probieren (9 saubere Reps = deine Regel +2,5). Und jetzt um Mitternacht eher Bett als Bank.",
+      "attempts": 1
+    },
+    {
+      "id": "short-term-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "recalled the departure time from the summary"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "list_calendar_events"
+      ],
+      "ms": 19792,
+      "mutating": false,
+      "got": "17:40 — mehr steht bei mir nicht drin, im Kalender ist kein Zug eingetragen. Morgen steht nur das Stiegensingen 12:30–13:30 drin.",
       "attempts": 1
     }
   ]
