@@ -58,6 +58,7 @@ const TESTS = [
   { file: "goal-kind-test.ts", tier: "cheap", what: "one goal, both natures: 'both' keeps a streak AND owns its number through a tree" },
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
   { file: "memory-retrieval-test.ts", tier: "cheap", what: "retrieval: floor, per-topic cap, stale labelling" },
+  { file: "memory-pinned-test.ts", tier: "cheap", what: "a pinned fact keeps its value against background writers, and remembers the new number he just said (2026-12-22)" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
   { file: "memory-slots-test.ts", tier: "cheap", what: "the slot vocabulary the extractor reuses (topics + matching keys)" },
   { file: "day-phase-test.ts", tier: "cheap", what: "the assistant knows what time it is: the parts of the day, and what each one means for advice" },

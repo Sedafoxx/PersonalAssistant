@@ -90,6 +90,31 @@ async function registerItems(key: string): Promise<string[]> {
   }
 }
 
+/**
+ * THE LIVE VALUE OF ONE MEMORY FACT, by topic and key (2026-12-22).
+ *
+ * Needed because a case has to prove a WRITE LANDED, not that a tool was called: on his push day four
+ * `remember_fact` calls returned ok while the stored rows still said 30 kg, and the claims checker could
+ * not see it — the call had succeeded. Without this reader the eval would have called that turn clean.
+ */
+async function factValue(topic: string, key: string): Promise<string | null> {
+  try {
+    const { data: t } = await db.from("memory_topics").select("id").ilike("title", topic).maybeSingle();
+    const topicId = (t as { id: string } | null)?.id;
+    if (!topicId) return null;
+    const { data } = await db
+      .from("memory_facts")
+      .select("value")
+      .eq("topic_id", topicId)
+      .eq("status", "active")
+      .eq("key_norm", key.toLowerCase())
+      .maybeSingle();
+    return (data as { value: string } | null)?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function dayTitles(day: string): Promise<{ title: string; status: string; time: string | null }[]> {
   const { data } = await db
     .from("items")
@@ -170,6 +195,7 @@ async function attempt(c: EvalCase): Promise<CaseResult> {
       marker,
       registerItems,
       dayTitles,
+      factValue,
     });
     const ok = checks.every((x) => x.ok);
     for (const ch of checks) console.log(`    ${ch.ok ? "ok  " : "FAIL"} ${ch.detail}`);

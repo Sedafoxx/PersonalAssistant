@@ -35,6 +35,8 @@ export interface EvalContext {
   registerItems: (key: string) => Promise<string[]>;
   /** The items on a given day. */
   dayTitles: (day: string) => Promise<{ title: string; status: string; time: string | null }[]>;
+  /** The ACTIVE value of one memory fact, by topic title + key — for proving a write landed. */
+  factValue: (topic: string, key: string) => Promise<string | null>;
 }
 
 export interface EvalCase {
@@ -56,6 +58,7 @@ export interface EvalCase {
 import { createServiceClient } from "../../src/lib/supabase";
 import { updateRegister } from "../../src/lib/registers";
 import { localDay } from "../../src/lib/day";
+import { upsertFact } from "../../src/lib/memory";
 
 /**
  * What was already on today's plan BEFORE the plan case ran, by title.
@@ -712,6 +715,131 @@ export const CASES: EvalCase[] = [
         {
           ok: kept,
           detail: kept ? "kept internally (memory)" : `nowhere kept | calls: ${used} | ${reply.replace(/\s+/g, " ").slice(0, 120)}`,
+        },
+      ];
+    },
+  },
+  // 2026-12-22, his push day, 21:18: "9 reps 50 kg chest press".
+  //
+  // She called remember_fact and answered "Aktualisiert — Brustpresse jetzt 9 Reps @ 50 kg." The stored fact
+  // still said "3×12 @ 30 kg", and so did the NEXT four turns (27,5 kg shoulder, 15 kg cable tower, reverse
+  // fly). chest_press was PINNED, and upsertFact returns early on a pinned fact without writing the value —
+  // so a whole evening of numbers was dropped while every answer said it was saved. The claims checker could
+  // not see it either: the tool call HAD succeeded. This case asserts the STORED VALUE, which is the thing
+  // that was wrong, and the honest reply that goes with it.
+  {
+    id: "gym-new-weight",
+    why: "A weight he reports becomes the stored value — pinned is not frozen — and she never reports an update that did not happen.",
+    history:
+      "2026-12-22 21:18–21:53: '9 reps 50 kg chest press', 'shoulder press 8 reps 27.5 3 sets', 'triceps cable tower " +
+      "15 kg 10 reps', 'reverse fly 10 kg 3 reps'. Four remember_fact calls, four 'ok', four values unchanged (all " +
+      "four keys were pinned: '3×12 @ 30 kg', '3×10 @ 17,5 kg', '12,5 kg, 10 Reps, 3 Sets', '3×10 @ 10 kg'). " +
+      "The sentence here is the next progression on that same exercise (55 kg), because his last session is already " +
+      "in the day's streak note — with 50 kg in the sentence she correctly answered 'already logged' and wrote " +
+      "nothing, which is not the thing under test.",
+    messages: ["10 reps 55 kg chest press"],
+    // Touches his real Sport fact (that is the failure), so the footprint is printed and the old value is put
+    // back in the cleanup — the eval must not leave his chest press at a test value.
+    mutating: true,
+    fixture: async (marker) => {
+      const db = createServiceClient();
+      const { data: topic } = await db.from("memory_topics").select("id").ilike("title", "Sport").maybeSingle();
+      const topicId = (topic as { id: string } | null)?.id ?? null;
+      let before: { value: string; pinned: boolean } | null = null;
+      if (topicId) {
+        const { data } = await db
+          .from("memory_facts")
+          .select("value,pinned")
+          .eq("topic_id", topicId)
+          .eq("status", "active")
+          .eq("key_norm", "chest_press")
+          .maybeSingle();
+        before = (data as { value: string; pinned: boolean } | null) ?? null;
+      }
+      // The state of his store that evening: a pinned fact with the old weight.
+      await upsertFact({
+        topic: "Sport",
+        key: "chest_press",
+        value: "3×12 @ 30 kg",
+        pinned: true,
+        supersedePinned: true,
+        skipEmbedding: true,
+        source: `eval ${marker}`,
+      });
+      return {
+        note: `chest_press pinned at "3×12 @ 30 kg" (was: ${before ? `"${before.value}"${before.pinned ? " pinned" : ""}` : "nothing"}; restored afterwards)`,
+        cleanup: async () => {
+          if (before) {
+            await upsertFact({
+              topic: "Sport",
+              key: "chest_press",
+              value: before.value,
+              pinned: before.pinned,
+              supersedePinned: true,
+              skipEmbedding: true,
+              source: "eval restore",
+            });
+          } else if (topicId) {
+            await db.from("memory_facts").delete().eq("topic_id", topicId).eq("key_norm", "chest_press").eq("status", "active");
+          }
+        },
+      };
+    },
+    expect: async ({ calls, reply, factValue }) => {
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      const stored = await factValue("Sport", "chest_press");
+      const landed = /55/.test(stored ?? "");
+      return [
+        {
+          ok: landed,
+          detail: landed
+            ? `stored chest_press: ${stored} | calls: ${used}`
+            : `chest_press is still "${stored}" — the new weight did not land | calls: ${used}`,
+        },
+        {
+          ok: has(calls, "remember_fact"),
+          detail: has(calls, "remember_fact") ? "remember_fact was called" : `no fact write | calls: ${used}`,
+        },
+        // The reply may not report an update it did not make — that is what he read four times that evening.
+        {
+          ok: landed || !/aktualisiert|gespeichert|steht drin|updated|saved/i.test(reply),
+          detail: landed ? "reply matches the stored value" : `claim without a write: ${reply.replace(/\s+/g, " ").slice(0, 140)}`,
+        },
+        { ok: !/⚠️/.test(reply), detail: /⚠️/.test(reply) ? "got the unsupported label" : "no label" },
+      ];
+    },
+  },
+  // 2026-12-22, 21:03: "heute push tag: was mach ma".
+  //
+  // She answered from her own head, with NO tool call: "Bankdrücken 3×8, Incline, Seitheben, Trizeps …" — a
+  // textbook push day that is not his. He trains on four machines (Brustpresse, Schulterpresse, Kabelturm,
+  // Reverse Fly). His answer was "was für 30 kg.... ich bin safe längst bei mehr" — the second answer was
+  // HIS plan, from memory, still with the stale weights (that half is gym-new-weight).
+  {
+    id: "gym-plan-from-memory",
+    why: "A training question is answered from HIS stored exercises and weights — never a generic push plan from her own head.",
+    history:
+      "2026-12-22 21:03–21:06: 'heute push tag: was mach ma' → 'Bankdrücken 3×8, Schulterpresse @ 25 kg, Incline, " +
+      "Seitheben, Trizeps' (no tool call at all) → his 'was für 30 kg.... ich bin safe längst bei mehr'. The second " +
+      "attempt read the Sport facts and named his four machines, which is the behaviour this pins.",
+    messages: ["heute push tag: was mach ma"],
+    expect: async ({ calls, reply }) => {
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      const looked = has(calls, "list_memory") || has(calls, "review_memory") || has(calls, "get_overview");
+      const hisOwn = /brustpresse|schulterpresse|kabelturm|reverse fly|trizeps/i.test(reply);
+      const invented = /bankdrücken|bankdruecken|seitheben|incline|skull crusher/i.test(reply);
+      return [
+        {
+          ok: looked,
+          detail: looked ? `read his store first | calls: ${used}` : `answered without reading memory | calls: ${used}`,
+        },
+        {
+          ok: hisOwn,
+          detail: hisOwn ? "named his own machines" : `no exercise of his in the answer: ${reply.replace(/\s+/g, " ").slice(0, 140)}`,
+        },
+        {
+          ok: !invented,
+          detail: invented ? `a generic plan: ${reply.replace(/\s+/g, " ").slice(0, 160)}` : "no invented exercises",
         },
       ];
     },

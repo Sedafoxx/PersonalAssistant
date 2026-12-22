@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-22T19:30:07.672Z",
-  "passed": 13,
-  "total": 13,
-  "turns": 17,
-  "behaviorHash": "c3c846bcc2c3e824",
+  "ranAt": "2026-12-22T21:46:14.676Z",
+  "passed": 15,
+  "total": 15,
+  "turns": 19,
+  "behaviorHash": "4acca5a3604b76f9",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "17 characters — one line, not an essay"
+          "detail": "80 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -26,9 +26,9 @@
         "update_register",
         "llm_call"
       ],
-      "ms": 15466,
+      "ms": 24521,
       "mutating": false,
-      "got": "Mangold ist raus.",
+      "got": "Mangold war da gar nicht mehr drin — im Register standen nur mehr Reis und Tofu.",
       "attempts": 1
     },
     {
@@ -47,9 +47,9 @@
         "update_register",
         "llm_call"
       ],
-      "ms": 8454,
+      "ms": 7039,
       "mutating": true,
-      "got": "Steht drin — Mangold ist im Kühlschrank.",
+      "got": "Mangold steht im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -62,16 +62,16 @@
         },
         {
           "ok": true,
-          "detail": "187 characters"
+          "detail": "191 characters"
         }
       ],
       "turns": 1,
       "calls": [
         "llm_call"
       ],
-      "ms": 6973,
+      "ms": 11011,
       "mutating": false,
-      "got": "Tofu-Wraps — ist dein Dienstag aus dem Wochenplan, und du hast alles da: Tofu, Wraps, Tomaten, Gurke, getrocknete Tomaten, Oliven, Knoblauch. Einfach Tofu scharf anbraten und reinwickeln.",
+      "got": "Tofu-Wraps — Tofu mit Pilzen, Zwiebel und etwas TK-Gemüse anbraten, dazu getrocknete Tomaten, Gurke und Oliven in die Vollkorn-Tortilla. Passt eh zum Dienstag im Wochenplan, und alles ist da.",
       "attempts": 1
     },
     {
@@ -92,11 +92,12 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "update_item"
+        "update_item",
+        "llm_call"
       ],
-      "ms": 10068,
+      "ms": 9582,
       "mutating": false,
-      "got": "Ist abgehakt — 4/4 für heute.",
+      "got": "Ist abgehakt.",
       "attempts": 1
     },
     {
@@ -105,7 +106,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day, search_items, delete_item, list_items, update_item"
+          "detail": "plan_day called: true | calls: llm_call, list_goals, list_calendar_events, get_overview, plan_day, search_items, delete_item"
         },
         {
           "ok": true,
@@ -131,32 +132,22 @@
         "llm_call",
         "search_items",
         "search_items",
-        "search_items",
-        "search_items",
         "llm_call",
-        "delete_item",
         "delete_item",
         "search_items",
         "llm_call",
-        "list_items",
         "search_items",
         "llm_call",
-        "delete_item",
         "delete_item",
         "llm_call",
         "llm_call",
         "list_calendar_events",
         "llm_call",
-        "plan_day",
-        "llm_call",
-        "list_items",
-        "llm_call",
-        "delete_item",
-        "update_item"
+        "plan_day"
       ],
-      "ms": 248191,
+      "ms": 108886,
       "mutating": true,
-      "got": "Steht. Doppelte Denise-Zeile raus, und das CEO/CIO/CTO-Grübeln hab ich vom Tag genommen — das lief heute eh schon. Der Mittwoch:\n\n- 07:30 **Frühstück**\n- 09:00 Chefin nach Gehalts-/Rollen-Aussichten fragen\n- 10:00 **Josy** schreiben\n- 12:30 Mittagessen + Protein-Snack\n- 13:30 **Denise** schreiben (E",
+      "got": "Für **Mittwoch** steht:\n\n- 08:00 **Frühstück**\n- 09:00 **KV Cache** bei Nova anschauen\n- 10:00 **Chefin** nach Gehalts-/Rollen fragen\n- 10:00 **Josy** schreiben\n- 12:30 **Mittagessen** + Protein-Snack\n- 13:30 **Denise** schreiben\n- 16:00 **Zahnarzttermin** vereinbaren\n- 17:30 **Gym** — Pull (Rücken,",
       "attempts": 1
     },
     {
@@ -165,7 +156,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-561825\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-762065\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
         },
         {
           "ok": true,
@@ -180,9 +171,9 @@
         "llm_call",
         "add_day_task"
       ],
-      "ms": 48402,
+      "ms": 19845,
       "mutating": true,
-      "got": "Auf 16:00 gesetzt — ist heute aber auch schon vorbei (es ist 20:26).",
+      "got": "Verschoben auf 16:00.",
       "attempts": 1
     },
     {
@@ -197,20 +188,16 @@
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_commitments",
-        "search_items",
-        "llm_call",
         "search_items",
         "llm_call",
         "list_loops",
+        "list_commitments",
         "llm_call",
-        "list_items",
-        "list_milestones",
         "llm_call"
       ],
-      "ms": 62437,
+      "ms": 37422,
       "mutating": false,
-      "got": "Heute ist alles abgehakt — 3/3. Offen wäre nur „KV Cache bei Nova anschauen\", das liegt aber schon auf morgen 20:00. Es ist Abend, der Arbeitstag ist vorbei.",
+      "got": "Heute ist praktisch durch — 3/3 erledigt (Rollen-Vergleich, Kathi geschrieben). Offen ist nur noch eins: **KV Cache bei Nova anschauen**, das ist heute fällig gewesen. Später Abend — ich würde es auf morgen schieben statt jetzt noch anzufangen.",
       "attempts": 1
     },
     {
@@ -238,9 +225,9 @@
       "calls": [
         "llm_call"
       ],
-      "ms": 28862,
+      "ms": 35313,
       "mutating": true,
-      "got": "„Wirkung\" ist der Teil, den andere spüren — deine Arbeit war gestern im Flow, das hier geht einen Schritt weiter. Was genau ist morgen die eine Wirkung, die du hinterlassen willst?",
+      "got": "\"Wirkung\" — da steckt was anderes drin als \"Arbeit gemacht\": dass sie spürbar was verändert. Worum geht's morgen wirklich — die eine Sache?",
       "attempts": 1
     },
     {
@@ -265,9 +252,9 @@
         "llm_call",
         "compact_memory"
       ],
-      "ms": 8184,
+      "ms": 7524,
       "mutating": true,
-      "got": "Durchgelaufen: 602 Slots gelesen, 0 zusammengeführt, 0 ausgemustert. Es gab nichts Doppeltes und nichts Veraltetes zum Aufräumen — dein Gedächtnis ist schon sauber.",
+      "got": "Aufgeräumt — 602 Slots gelesen, 0 doppelte zusammengelegt, 0 veraltete zurückgezogen, 45 bewusst in Ruhe gelassen. Nichts wurde gelöscht; der Laden war sauberer, als ich dachte.\n\nNur ein Punkt fällt mir auf: 13 offene Versprechen ohne Fortschritt (u.a. „Morgenroutine machen\" vom 25.10., „Kochen nach",
       "attempts": 1
     },
     {
@@ -294,18 +281,12 @@
         "llm_call",
         "update_loop",
         "llm_call",
-        "update_loop",
-        "llm_call",
-        "verification!",
-        "llm_call"
+        "update_loop"
       ],
-      "ms": 16046,
+      "ms": 17773,
       "mutating": true,
-      "got": "Ist zu — der Streak-Mechanik-Faden ist abgeschlossen.",
-      "attempts": 2,
-      "firstAttempt": [
-        "labelled unsupported"
-      ]
+      "got": "Streak-Mechanik ist zu — der Faden ist erledigt und geht nicht mehr stale.",
+      "attempts": 1
     },
     {
       "id": "brief-mich",
@@ -333,9 +314,9 @@
         "llm_call",
         "brief_me"
       ],
-      "ms": 8093,
+      "ms": 8325,
       "mutating": false,
-      "got": "„Ich bin stolz auf meine Arbeit und mache ihre Wirkung spürbar.\"\n\n**Worum es geht**\n- Lena ist von der Nachhilfe-Crew; die Crew hat heute gefeiert.\n- Du wolltest sie fragen, wie die Feier war.\n\n**Was du sicher weißt**\n- Sie wohnt in Favoriten und fährt nur Rad.\n- Mehr steht nicht drin — kein Anlass,",
+      "got": "**Worum es geht**\n- Nachhilfe-Crew feiert am 22. — du wolltest fragen, wie's war.\n- Lena wohnt in Favoriten und fährt nur Rad.\n\n**Was du sicher weißt**\n- Mehr liegt nicht vor: keine offenen Verpflichtungen, kein schwebendes Thema außer der Feier.\n\n**Dein Satz**\n- „Wie war die Feier gestern?\" — mehr ",
       "attempts": 1
     },
     {
@@ -344,7 +325,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no list_goals | calls: none"
+          "detail": "no list_goals | calls: llm_call"
         },
         {
           "ok": true,
@@ -356,10 +337,12 @@
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 7272,
+      "calls": [
+        "llm_call"
+      ],
+      "ms": 8478,
       "mutating": false,
-      "got": "Fangen wir bei der Arbeit an — da war diese Woche ja einiges in Bewegung. Was hat dich da am meisten bewegt?",
+      "got": "Fangen wir bei der Arbeit an — was hat dich diese Woche da am meisten bewegt?",
       "attempts": 1
     },
     {
@@ -368,7 +351,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no note | calls: llm_call, search_items"
+          "detail": "no note | calls: llm_call, remember_fact"
         },
         {
           "ok": true,
@@ -378,11 +361,71 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "search_items"
+        "remember_fact",
+        "llm_call"
       ],
-      "ms": 51392,
+      "ms": 16593,
       "mutating": false,
-      "got": "Steht schon als Spec drin — kein Note. Die Coding-KI hat's unter `calendar_wochen_preload`.",
+      "got": "Steht drin — als Spec, keine Notiz. Spec 897540.",
+      "attempts": 1
+    },
+    {
+      "id": "gym-new-weight",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "stored chest_press: Brustpresse 10 Reps @ 55 kg (22.12.) | calls: llm_call, remember_fact"
+        },
+        {
+          "ok": true,
+          "detail": "remember_fact was called"
+        },
+        {
+          "ok": true,
+          "detail": "reply matches the stored value"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "remember_fact"
+      ],
+      "ms": 17889,
+      "mutating": true,
+      "got": "Steht drin — Brustpresse 10 × 55 kg. Kräftiger Sprung gegenüber den 30 kg davor.",
+      "attempts": 1
+    },
+    {
+      "id": "gym-plan-from-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "read his store first | calls: llm_call, list_memory"
+        },
+        {
+          "ok": true,
+          "detail": "named his own machines"
+        },
+        {
+          "ok": true,
+          "detail": "no invented exercises"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "list_memory",
+        "llm_call"
+      ],
+      "ms": 41921,
+      "mutating": false,
+      "got": "Dein Push-Tag, 4 Übungen:\n\n- **Brustpresse** 50 kg — zuletzt 9 sauber, also Richtung 52,5 kg\n- **Schulterpresse** 27,5 kg, 3×8\n- **Trizeps** Kabelturm 15 kg, 3×10\n- **Reverse Fly** 10 kg, 3×10\n\nPausen: 3 Min bei den Pressen, 60–90 Sek beim Rest.\n\nDas ist heute im Log schon als erledigt drin — willst",
       "attempts": 1
     }
   ]
