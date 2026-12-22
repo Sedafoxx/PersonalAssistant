@@ -7,7 +7,7 @@
 // second identity: there is ONE assistant, ONE prompt (src/lib/chat.ts) and ONE
 // memory store (src/lib/memory.ts). Read "coach" here as "the morning/evening
 // ritual", never as "the other agent".
-import { llmClient, LLM_MODEL, sampling } from "./llm";
+import { llmClient, LLM_MODEL, sampling, LIGHT_REASONING } from "./llm";
 import { VOICE_RULES } from "./voice";
 import { createServiceClient } from "./supabase";
 import { getGoals, type Goal } from "./goals";
@@ -672,6 +672,7 @@ export async function coachReply(
 
   const res = await llm().chat.completions.create({
     model: MODEL,
+    ...LIGHT_REASONING,
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: COACH_SYSTEM },
@@ -770,6 +771,7 @@ export async function extractMemories(
   const vocabulary = await slotVocabulary(`${userText}\n${assistantText}`).catch(() => "");
   const res = await llm().chat.completions.create({
     model: MODEL,
+    ...LIGHT_REASONING,
     response_format: { type: "json_object" },
     // temperature 0: extraction is parsing, not writing. The same sentence should
     // produce the same fact, or the store churns ("twice a week" one turn, "two

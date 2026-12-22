@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, LIGHT_REASONING } from "./llm";
 import { VOICE_RULES } from "./voice";
 import { createServiceClient } from "./supabase";
 import { embed } from "./embeddings";
@@ -205,6 +205,7 @@ export async function enrich(
 
   const res = await llm().chat.completions.create({
     model: MODEL,
+    ...LIGHT_REASONING,
     response_format: { type: "json_object" },
     messages: [
       {

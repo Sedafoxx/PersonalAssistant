@@ -1,4 +1,4 @@
-import { llmClient, LLM_MODEL, sampling } from "./llm";
+import { llmClient, LLM_MODEL, sampling, LIGHT_REASONING } from "./llm";
 import { createServiceClient } from "./supabase";
 import { createItem, getItems } from "./db";
 import { getThread, getRecentChat } from "./chat-log";
@@ -213,6 +213,7 @@ export async function extractCommitments(
   try {
     const res = await llm().chat.completions.create({
       model: MODEL,
+      ...LIGHT_REASONING,
       response_format: { type: "json_object" },
       // temperature 0: this is PARSING, not writing. The same sentence must yield
       // the same promise every time, or the ledger's own de-duplication (which
@@ -509,6 +510,7 @@ export async function captureCheck(opts?: {
     try {
       const res = await llm().chat.completions.create({
         model: MODEL,
+        ...LIGHT_REASONING,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: COMMITMENT_SYSTEM },

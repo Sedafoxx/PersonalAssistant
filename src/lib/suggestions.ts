@@ -1,4 +1,4 @@
-import { llmClient, LLM_MODEL } from "./llm";
+import { llmClient, LLM_MODEL, LIGHT_REASONING } from "./llm";
 import { createServiceClient } from "./supabase";
 import { getJournalEntries } from "./journal";
 import { getGoals } from "./goals";
@@ -211,6 +211,7 @@ export async function generateSuggestions(): Promise<Suggestion[]> {
 
   const res = await openai().chat.completions.create({
     model: LLM_MODEL,
+    ...LIGHT_REASONING,
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: SYSTEM },
