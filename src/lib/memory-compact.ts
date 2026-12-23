@@ -1,5 +1,5 @@
 import { createServiceClient } from "./supabase";
-import { getActiveFacts, isStandingInstruction, type FactKind, type MemoryFact } from "./memory";
+import { activeFactsIncludingExpired, isStandingInstruction, type FactKind, type MemoryFact } from "./memory";
 
 // ── COMPACTION ───────────────────────────────────────────────────────────────
 //
@@ -149,6 +149,19 @@ export function planCompaction(facts: MemoryFact[], opts: PlanOptions = {}): Com
       skipped.push({ id: f.id, key: f.key, why });
       continue;
     }
+    // A SHORT-LIVED FACT GOES THE MOMENT IT EXPIRED — no grace (2026-12-23). The 21 days below exist for a
+    // snapshot that may still be true; a fact written with "only until …" said when it ends itself.
+    if (f.expires_at && Date.parse(f.expires_at) <= now) {
+      retire.push({
+        id: f.id,
+        key: f.key,
+        value: f.value,
+        kind: f.kind,
+        reason: `a short-lived fact, expired ${f.expires_at.slice(0, 16).replace("T", " ")}`,
+      });
+      retired.add(f.id);
+      continue;
+    }
     if (f.kind !== "state" || !f.verify_after) continue;
     const due = Date.parse(f.verify_after);
     if (!Number.isFinite(due) || due > now - graceMs) continue;
@@ -271,7 +284,9 @@ export interface CompactionSummary {
  * own ledger row instead of looking like a night with nothing to do.
  */
 export async function compactMemory(scope = "nightly"): Promise<CompactionSummary> {
-  const facts = await getActiveFacts();
+  // WITH the expired ones (2026-12-23): getActiveFacts() already hides an expired short-lived fact from
+  // every reader, so a planner fed from it could never see the row it is supposed to bury.
+  const facts = await activeFactsIncludingExpired();
   const plan = planCompaction(facts);
   const runId = await applyCompaction(plan, scope);
   return {

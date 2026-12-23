@@ -59,6 +59,7 @@ const TESTS = [
   { file: "search-rank-test.ts", tier: "cheap", what: "search ranking + bilingual query normalisation (position, not presence)" },
   { file: "memory-retrieval-test.ts", tier: "cheap", what: "retrieval: floor, per-topic cap, stale labelling" },
   { file: "memory-pinned-test.ts", tier: "cheap", what: "a pinned fact keeps its value against background writers, and remembers the new number he just said (2026-12-22)" },
+  { file: "memory-shortlived-test.ts", tier: "cheap", what: "the short-lived tier: a fact with an expiry is shown now, gone after, retired by the sweep (2026-12-23)" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
   { file: "memory-slots-test.ts", tier: "cheap", what: "the slot vocabulary the extractor reuses (topics + matching keys)" },
   { file: "day-phase-test.ts", tier: "cheap", what: "the assistant knows what time it is: the parts of the day, and what each one means for advice" },

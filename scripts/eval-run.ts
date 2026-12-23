@@ -35,6 +35,7 @@ import { runAssistant } from "../src/lib/chat";
 import { createServiceClient } from "../src/lib/supabase";
 import { getRegister } from "../src/lib/registers";
 import { localDay } from "../src/lib/day";
+import { ephemeralFacts } from "../src/lib/memory";
 
 const EVAL_DIR = join("scripts", "evals");
 const RESULT_FILE = join(EVAL_DIR, "last-run.json");
@@ -112,6 +113,23 @@ async function factValue(topic: string, key: string): Promise<string | null> {
     return (data as { value: string } | null)?.value ?? null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The SHORT-LIVED facts that are alive right now (2026-12-23) — what the extractor or remember_fact wrote
+ * with an expiry. A case that asserts "this belongs to today, not forever" needs exactly this list: the
+ * fact is absent from `factValue`-style lookups once it expires, and the point is that it was BORN with an end.
+ */
+async function shortLived(): Promise<{ key: string; value: string; expiresAt: string }[]> {
+  try {
+    return (await ephemeralFacts()).map((f) => ({
+      key: f.key,
+      value: f.value,
+      expiresAt: f.expires_at ?? "",
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -200,6 +218,7 @@ async function attempt(c: EvalCase): Promise<CaseResult> {
       registerItems,
       dayTitles,
       factValue,
+      shortLived,
     });
     const ok = checks.every((x) => x.ok);
     for (const ch of checks) console.log(`    ${ch.ok ? "ok  " : "FAIL"} ${ch.detail}`);
