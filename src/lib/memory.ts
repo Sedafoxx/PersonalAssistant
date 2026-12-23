@@ -1,6 +1,7 @@
 import { llmClient, LLM_MODEL, LIGHT_REASONING } from "./llm";
 import { createServiceClient } from "./supabase";
 import { embed, embedMany } from "./embeddings";
+import { logicalDay } from "./dates";
 
 // --- living memory ----------------------------------------------------------
 //
@@ -11,7 +12,7 @@ import { embed, embedMany } from "./embeddings";
 
 const TOPIC_COLS = "id,slug,title,summary,summary_updated_at,updated_at";
 const FACT_COLS =
-  "id,topic_id,key,value,status,kind,pinned,source,source_ref,confidence,verify_after,verified_at,superseded_by,created_at,updated_at";
+  "id,topic_id,key,value,status,kind,pinned,source,source_ref,confidence,verify_after,verified_at,superseded_by,created_at,updated_at,expires_at";
 
 export type FactStatus = "active" | "superseded" | "pending_removal";
 
@@ -201,6 +202,33 @@ export function isStandingInstruction(key: string): boolean {
  * to a vegan) with full confidence. The age is SHOWN, not interpreted — the
  * prompt decides whether to use it or to ask.
  */
+// --- short-term facts (2026-12-23) -------------------------------------------
+//
+// A fact that is true only for a while: today's workout, what is in the oven, which machine is free.
+// Measured before this existed: the extractor wrote those as ordinary `state` facts and they stayed —
+// "workout_heute", "nächstes_gerät", "geraeteverfuegbarkeit" in the Sport topic — one of the reasons the
+// store reached 584 active facts and had to be cleaned by hand. See migration 0061.
+export type FactTtl = "today" | "24h" | "week";
+
+/**
+ * WHEN A SHORT-LIVED FACT ENDS. `today` follows the app day (04:00 boundary, same as logicalDay), the
+ * others are plain offsets — the wall clock, not his patience.
+ */
+export function expiresFor(ttl: FactTtl, now = new Date()): string {
+  if (ttl === "today") {
+    const [y, m, d] = logicalDay(now).split("-").map(Number);
+    return new Date(y, m - 1, d + 1, 4, 0, 0).toISOString();
+  }
+  return new Date(now.getTime() + (ttl === "week" ? 7 : 1) * 864e5).toISOString();
+}
+
+/** Has this short-lived fact run out? A long-term fact (no expires_at) never does. */
+export function isExpired(fact: { expires_at?: string | null }, now = Date.now()): boolean {
+  if (!fact.expires_at) return false;
+  const t = Date.parse(fact.expires_at);
+  return Number.isFinite(t) && t <= now;
+}
+
 export function ageLabel(iso?: string | null, now = Date.now()): string {
   if (!iso) return "";
   const t = Date.parse(iso);
@@ -254,6 +282,8 @@ export interface MemoryFact {
   superseded_by: string | null;
   created_at: string;
   updated_at: string;
+  /** SHORT-TERM (2026-12-23): shown until this instant, gone afterwards. NULL = long-term. */
+  expires_at?: string | null;
 }
 
 // --- pure helpers -----------------------------------------------------------
@@ -374,27 +404,55 @@ const PAGE = 1000;
 //
 // The ordering has an `id` tiebreak on purpose: `pinned, updated_at` is not unique, and paging over a non-unique sort
 // order can repeat one row and skip another — which would be a new, subtler version of the same bug.
+async function readActiveFacts(topicId?: string): Promise<MemoryFact[]> {
+  const db = createServiceClient();
+  const out: MemoryFact[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let q = db.from("memory_facts").select(FACT_COLS).eq("status", "active");
+    if (topicId) q = q.eq("topic_id", topicId);
+    const { data, error } = await q
+      .order("pinned", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as MemoryFact[];
+    out.push(...page);
+    if (page.length < PAGE) break;
+  }
+  return out;
+}
+
 export async function getActiveFacts(topicId?: string): Promise<MemoryFact[]> {
   try {
-    const db = createServiceClient();
-    const out: MemoryFact[] = [];
-    for (let from = 0; ; from += PAGE) {
-      let q = db.from("memory_facts").select(FACT_COLS).eq("status", "active");
-      if (topicId) q = q.eq("topic_id", topicId);
-      const { data, error } = await q
-        .order("pinned", { ascending: false })
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: true })
-        .range(from, from + PAGE - 1);
-      if (error) throw new Error(error.message);
-      const page = (data ?? []) as MemoryFact[];
-      out.push(...page);
-      if (page.length < PAGE) break;
-    }
-    return out;
+    // SHORT-LIVED FACTS STOP BEING "ACTIVE" THE MOMENT THEY EXPIRE (2026-12-23). The row is still there
+    // (status unchanged until the nightly compaction buries it), but every reader of this function —
+    // retrieval, the vocabulary, the extractor — must stop seeing it.
+    const now = Date.now();
+    return (await readActiveFacts(topicId)).filter((f) => !isExpired(f, now));
   } catch {
     return [];
   }
+}
+
+/**
+ * EVERY active row INCLUDING the short-lived ones past their expiry — what the nightly sweep has to see
+ * (memory-compact.ts): a row that getActiveFacts() already hides still has to be buried, or the store
+ * counts 12 facts that nothing will ever show. Never use this for a prompt.
+ */
+export async function activeFactsIncludingExpired(): Promise<MemoryFact[]> {
+  return readActiveFacts();
+}
+
+/**
+ * The short-term tier itself: facts that are true right now and carry an expiry. Rendered as its own
+ * small block in the live context (coach.ts) — that is what makes them "now" rather than "knowledge".
+ */
+export async function ephemeralFacts(now = Date.now()): Promise<MemoryFact[]> {
+  const all = await getActiveFacts();
+  return all
+    .filter((f) => f.expires_at && !isExpired(f, now))
+    .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
 }
 
 // --- the vocabulary the extractor has to REUSE -------------------------------
@@ -562,6 +620,12 @@ export interface UpsertFactInput {
    */
   supersedePinned?: boolean;
   /**
+   * SHORT-TERM (2026-12-23): an ISO instant after which this fact is no longer shown. Omitted = keep
+   * whatever the live row had (a long-term fact stays long-term); `null` = make it long-term again.
+   * A fact with an expiry is always `kind: state` and never pinned — see expiresFor() for the choices.
+   */
+  expiresAt?: string | null;
+  /**
    * Pre-computed embedding. Callers that write several facts at once (a chat
    * turn can write six) embed them in ONE batched request and pass the vectors
    * in; a caller that passes nothing gets a single best-effort embed here.
@@ -625,7 +689,11 @@ export async function upsertFact(
   // floor saw the date quoted inside its value; when the rule was fixed, the row kept the old label,
   // because "pinned" and "same value" both returned early. A label that no write path can correct is
   // a label the app can only display wrongly.
-  const kind: FactKind = inferKind(key, value, input.kind ?? "durable");
+  let kind: FactKind = inferKind(key, value, input.kind ?? "durable");
+  // A SHORT-LIVED FACT IS A STATE FACT (2026-12-23). It cannot be durable (it would outlive its truth) and
+  // it cannot be pinned (a pin is for a constraint, and a state fact is never pinned since 2026-12-22).
+  const expiresAt = input.expiresAt !== undefined ? input.expiresAt : null;
+  if (expiresAt) kind = "state";
   // A standing instruction is PINNED without being asked: see isStandingInstruction. `input.pinned
   // === false` cannot unpin one — a rule that a caller can quietly unpin is the same hole in a
   // smaller place.
@@ -722,7 +790,11 @@ export async function upsertFact(
     const corrected = await relabel(live as MemoryFact, kind);
     const { data: touched, error } = await db
       .from("memory_facts")
-      .update({ updated_at: now })
+      .update({
+        updated_at: now,
+        // same words, new expiry: "gilt noch bis heute" is a change even when the value is not
+        ...(input.expiresAt !== undefined ? { expires_at: expiresAt } : {}),
+      })
       .eq("id", live.id)
       .select(FACT_COLS)
       .maybeSingle();
@@ -784,6 +856,9 @@ export async function upsertFact(
       confidence: input.confidence ?? 0.7,
       verify_after: verifyAfter,
       verified_at: new Date().toISOString(),
+      // SHORT-TERM (2026-12-23): an explicit expiry wins; without one, a fact that was short-lived stays
+      // short-lived when its value is corrected — "today" must not quietly become "forever".
+      expires_at: input.expiresAt !== undefined ? expiresAt : (live?.expires_at ?? null),
       embedding,
     })
     .select(FACT_COLS)
@@ -1143,6 +1218,12 @@ export async function retrieveMemory(
       getTopics(),
     ]);
 
+    // EXPIRED SHORT-LIVED FACTS STAY OUT (2026-12-23): `recent` comes from getActiveFacts(), which already
+    // drops them — so its ids are the whole live set, and a semantic RPC hit on an expired row must not
+    // slip back into the prompt through the back door.
+    const liveIds = new Set(recent.map((f) => f.id));
+    const matchedLive = matched.filter((m) => liveIds.has(m.id));
+
     const titleOf = new Map(topics.map((t) => [t.id, t.title]));
     const summaryOf = new Map(topics.map((t) => [t.id, t.summary]));
     const summaryWrittenOf = new Map(
@@ -1205,11 +1286,11 @@ export async function retrieveMemory(
     // A lane may not take more than its share, so a verbose match cannot starve the rules and 39 pinned
     // facts cannot starve the thing he asked about.
     const trueSim = new Map<string, number>();
-    for (const f of matched) trueSim.set(f.id, f.similarity);
+    for (const f of matchedLive) trueSim.set(f.id, f.similarity);
 
     const byId = new Map<string, RankedFact>();
     for (const f of floor) byId.set(f.id, { ...f });
-    for (const f of matched) {
+    for (const f of matchedLive) {
       const prev = byId.get(f.id);
       if (prev) prev.similarity = Math.max(prev.similarity, f.similarity);
       else byId.set(f.id, f);

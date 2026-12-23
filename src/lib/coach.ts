@@ -24,6 +24,10 @@ import {
   curateTopic,
   factText,
   slotVocabulary,
+  ephemeralFacts,
+  expiresFor,
+  getTopics,
+  type FactTtl,
   type MemoryFact,
   type FactKind,
 } from "./memory";
@@ -253,6 +257,25 @@ export async function buildAssistantContext(
   // worth them. (registers.ts)
   const registers = await registersForContext();
   if (registers) parts.push(registers);
+
+  // WHAT IS TRUE NOW BUT NOT FOR LONG (2026-12-23) — the short-term tier. Today's workout, what is in the
+  // oven, which machine is free: a fact with an expiry (memory_facts.expires_at) instead of a permanent row.
+  // Before this existed the extractor filed those as ordinary state facts and they stayed ("workout_heute",
+  // "nächstes_gerät" …), one of the reasons the store reached 584 active facts.
+  try {
+    const shortLived = (await ephemeralFacts()).slice(0, 8);
+    if (shortLived.length) {
+      const titleOf = new Map((await getTopics()).map((t) => [t.id, t.title]));
+      parts.push(
+        `## Gerade jetzt (kurzlebig — gilt nur für heute, nicht als Dauerwissen)\n` +
+          shortLived
+            .map((f) => `- [${titleOf.get(f.topic_id) ?? "?"}] ${f.key}: ${f.value}`)
+            .join("\n")
+      );
+    }
+  } catch {
+    // an unreadable short-term tier must never cost a turn
+  }
 
   if (goals.length) {
     // A streak carries a STREAK number, not a milestone tree. The model reasons about progress, so it
@@ -762,10 +785,13 @@ Rules — these matter:
 - Keep the user's language for values they wrote in German.
 - KEEP THE SLOT'S LANGUAGE. If a topic already has a slot for this thing, reuse THAT key exactly as it is stored, even when the other language would be more natural to you: "diet" must not reappear as "ernährung", and "ernährung" must not reappear as "diet". Measured reason (2026-09-20): one vegan constraint lived in this store as five active facts under three keys in two languages, and retrieval can surface any one of them, so the same truth appeared in slightly different words and only some of it was ever in front of the assistant. Never translate a value you are updating either — update it in the language it is already written in.
 
+- SHORT-LIVED THINGS GET "expires" (2026-12-23): anything true today or this week and worthless afterwards — today's workout, what he is doing right now, what is in the oven, which machine is free — is a fact with "expires":"today" (or "24h" / "week"). It is shown while it lasts and then gone, instead of becoming a permanent row in a topic. Everything else carries no "expires".
+
 Return ONLY JSON:
-{"facts":[{"topic":"...","key":"...","value":"...","kind":"durable|state|derived","pinned":false}]}
+{"facts":[{"topic":"...","key":"...","value":"...","kind":"durable|state|derived","pinned":false,"expires":"today|24h|week"}]}
 - 0-6 facts. An empty array is the correct answer for small talk or pure logistics.
-- "pinned" is optional and true ONLY for a hard constraint.`;
+- "pinned" is optional and true ONLY for a hard constraint.
+- "expires" is optional and ONLY for the short-lived things above.`;
 
 export async function extractMemories(
   userText: string,
@@ -800,6 +826,7 @@ export async function extractMemories(
       value?: string;
       kind?: string;
       pinned?: boolean;
+      expires?: string;
     }[];
   };
   try {
@@ -814,6 +841,10 @@ export async function extractMemories(
   // and to at most 2 per turn, because rewriting a summary costs a model call.
   const changedTopics = new Set<string>();
   const KINDS: FactKind[] = ["durable", "state", "derived"];
+  // SHORT-LIVED FACTS CARRY AN EXPIRY (2026-12-23): today's workout, what is in the oven, which machine is
+  // free — true for an afternoon and nothing after. Before this they were written as ordinary `state` facts
+  // and stayed in the topic forever. The extractor names the lifetime; expiresFor() turns it into an instant.
+  const TTLS: FactTtl[] = ["today", "24h", "week"];
   const candidates = (parsed.facts ?? [])
     .slice(0, 6)
     .map((f) => ({
@@ -825,6 +856,7 @@ export async function extractMemories(
       // through, so a bad extraction can never quietly loosen a constraint the
       // user (or an earlier turn) deliberately pinned.
       pinned: f.pinned === true,
+      ttl: (TTLS.includes((f.expires ?? "") as FactTtl) ? (f.expires as FactTtl) : null),
     }))
     .filter((f) => f.topic.length > 0 && f.key.length > 0 && f.value.length > 0);
 
@@ -849,6 +881,7 @@ export async function extractMemories(
         value: f.value,
         kind: f.kind,
         ...(f.pinned ? { pinned: true } : {}),
+        ...(f.ttl ? { expiresAt: expiresFor(f.ttl) } : {}),
         source: "chat",
         // Provenance: the id of the user message this came from, so "nothing
         // lost" can be audited back to the sentence that produced it.

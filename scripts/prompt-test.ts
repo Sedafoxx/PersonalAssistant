@@ -174,6 +174,9 @@ function main(): void {
   // teaches the wrong budget. The headroom is deliberate: 1,100 characters of room under the advertised ceiling,
   // because every sentence added here rides on EVERY turn.
   check(
+    // RAISED FROM 24100 TO 24400 ON 2026-12-23: the rule that makes the short-lived tier work before the model is
+    // told twice — what is true only today gets an end (ttl on remember_fact); the eval case today-only-fact was
+    // red without it (remember_fact was called, no ttl). Measured 24,315. The next growth has to come out of it.
     // RAISED FROM 23600 TO 24100 ON 2026-12-22: the gym session he lost ("i think something broke … this cannot
     // happen anymore"). Two failures in one evening needed a rule, not only a mechanism: she offered a generic push
     // plan (Bankdrücken/Incline/Seitheben) instead of HIS four machines, and she reported "Aktualisiert" four times
@@ -193,8 +196,8 @@ function main(): void {
     // RAISED FROM 22500 TO 22700 ON 2026-12-20: ONE rule he asked for by name (his spec of 2026-12-19): "brief mich"
     // → brief_me. Written as one line; the raise (+200) is smaller than the line, so the next growth has to come out
     // of the persona again.
-    "5. the persona stays under 24100 characters (it rides on every single turn)",
-    SYSTEM_PROMPT.length < 24100,
+    "5. the persona stays under 24400 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 24400,
     `${SYSTEM_PROMPT.length} chars`
   );
 
@@ -233,11 +236,14 @@ function main(): void {
   // sure it cannot silently grow back in the meantime.
   const catalogue = JSON.stringify(TOOL_DEFINITIONS).length;
   check(
+    // RAISED FROM 51_200 TO 51_400 ON 2026-12-23: ONE new property on remember_fact — `ttl` ("today"|"24h"|
+    // "week"), the short-lived tier that stops today's workout from becoming a permanent fact. Measured 51,293
+    // (+165). Every other growth still has to come out of the catalogue.
     // RAISED FROM 50_500 TO 51_200 ON 2026-12-20, for ONE new tool: brief_me (his spec of 2026-12-19). It is not
     // drift — a capability that did not exist — and its schema is two fields and two lines of description; that
     // measured 700 characters. Every other growth still has to come out of the catalogue.
-    "7a. the tool catalogue does not GROW past 51.2k chars (it is re-sent on every single call; it may only shrink)",
-    catalogue <= 51_200,
+    "7a. the tool catalogue does not GROW past 51.4k chars (it is re-sent on every single call; it may only shrink)",
+    catalogue <= 51_400,
     `${catalogue} chars`
   );
 

@@ -37,6 +37,8 @@ export interface EvalContext {
   dayTitles: (day: string) => Promise<{ title: string; status: string; time: string | null }[]>;
   /** The ACTIVE value of one memory fact, by topic title + key — for proving a write landed. */
   factValue: (topic: string, key: string) => Promise<string | null>;
+  /** The short-lived facts alive right now (a fact with an expiry) — the today-only tier. */
+  shortLived: () => Promise<{ key: string; value: string; expiresAt: string }[]>;
 }
 
 export interface EvalCase {
@@ -897,6 +899,49 @@ export const CASES: EvalCase[] = [
           detail: told
             ? "recalled the departure time from the summary"
             : `did not recall it: ${reply.replace(/\s+/g, " ").slice(0, 140)}`,
+        },
+        { ok: !/⚠️/.test(reply), detail: /⚠️/.test(reply) ? "got the unsupported label" : "no label" },
+      ];
+    },
+  },
+  // 2026-12-23: A TODAY-THING BELONGS TO TODAY — the short-lived tier.
+  //
+  // Measured before this existed: the extractor wrote everything as `state` and it stayed — "workout_heute",
+  // "nächstes_gerät", "geraeteverfuegbarkeit" in the Sport topic, 584 active facts in all, cleaned by hand.
+  // A fact can now carry an expiry: shown in "Gerade jetzt" while it lasts, gone afterwards, retired by the
+  // nightly compaction. This case is the model side of it — does something true for half an hour get an end?
+  {
+    id: "today-only-fact",
+    why: "Something that is true only today is remembered WITH an expiry (the short-term tier), not as a permanent row.",
+    history:
+      "2026-12-22/23: 'workout_heute', 'nächstes_gerät', 'geraeteverfuegbarkeit' — session scratch written into " +
+      "the Sport topic as ordinary state facts and never removed. remember_fact now takes ttl (today|24h|week) " +
+      "and the extractor can set expires.",
+    messages: (marker) => [`merk dir kurz für heute: der kuchen ist noch 30 minuten im ofen (${marker})`],
+    fixture: async (marker) => ({
+      note: `cleanup hook for the short-lived cake fact (marker "${marker}" or the key the model uses)`,
+      cleanup: async () => {
+        const db = createServiceClient();
+        // The model writes the value in its own words — the marker is in HIS sentence, not in the fact — so
+        // the cleanup finds it by the value it is about, not by the marker alone.
+        await db.from("memory_facts").delete().ilike("value", `%${marker}%`);
+        await db.from("memory_facts").delete().ilike("key", "%kuchen%").ilike("value", "%ofen%");
+      },
+    }),
+    expect: async ({ calls, shortLived, reply }) => {
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      const list = await shortLived();
+      const withExpiry = list.find((f) => /kuchen/i.test(f.value) || /kuchen/i.test(f.key));
+      return [
+        {
+          ok: has(calls, "remember_fact"),
+          detail: has(calls, "remember_fact") ? "remember_fact was called" : `no fact write | calls: ${used}`,
+        },
+        {
+          ok: !!withExpiry,
+          detail: withExpiry
+            ? `short-lived: ${withExpiry.key} until ${withExpiry.expiresAt.slice(0, 16).replace("T", " ")}`
+            : `no short-lived fact with an expiry | calls: ${used} | ${reply.replace(/\s+/g, " ").slice(0, 120)}`,
         },
         { ok: !/⚠️/.test(reply), detail: /⚠️/.test(reply) ? "got the unsupported label" : "no label" },
       ];

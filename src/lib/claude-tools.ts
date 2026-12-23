@@ -98,6 +98,8 @@ import {
   getTopics,
   getActiveFacts,
   setFactStatus,
+  expiresFor,
+  type FactTtl,
 } from "./memory";
 import {
   createCommitment,
@@ -1792,6 +1794,11 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             type: "boolean",
             description:
               "True ONLY for a hard constraint (diet, allergy, medical, never/always X). A pinned fact is always in your context and is never silently overwritten, so pin sparingly and only what must never be violated.",
+          },
+          ttl: {
+            type: "string",
+            description:
+              'Only for what is true today and worthless after ("today"|"24h"|"week"): shown now, gone after. Omit for a normal fact.',
           },
         },
         required: ["topic", "key", "value"],
@@ -3645,11 +3652,17 @@ async function runTool(
       }
 
       const pinned = input.pinned === true;
+      // SHORT-LIVED (2026-12-23): "today" | "24h" | "week". A fact that is true now and worthless after —
+      // today's workout, what is in the oven — is shown in "Gerade jetzt" until then and gone afterwards,
+      // instead of becoming a row in a long-term topic. Unknown values are ignored, never guessed.
+      const ttlRaw = typeof input.ttl === "string" ? input.ttl.trim().toLowerCase() : "";
+      const ttl = (["today", "24h", "week"] as FactTtl[]).includes(ttlRaw as FactTtl) ? (ttlRaw as FactTtl) : null;
       const result = await upsertFact({
         topic,
         key,
         value,
         ...(pinned ? { pinned: true } : {}),
+        ...(ttl ? { expiresAt: expiresFor(ttl) } : {}),
         // HE JUST TOLD HER THE NEW NUMBER (2026-12-22). A pinned fact is frozen against the BACKGROUND
         // writers, not against the person it belongs to: his gym weights were pinned, so every weight he
         // reported was refused and the old one ("3×12 @ 30 kg") survived a whole push day of 50 kg.
@@ -3677,10 +3690,22 @@ async function runTool(
         : pinned
           ? " It is a state fact, so it is NOT pinned — it stays findable by search and by its topic, not in every turn."
           : "";
+      // SAY WHEN IT STOPS BEING SHOWN — with the instant, not "today", so the reply cannot promise more.
+      const ttlNote = result.fact.expires_at
+        ? " Short-lived: shown in \"Gerade jetzt\" until " +
+          new Date(result.fact.expires_at).toLocaleString("de-AT", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "Europe/Vienna",
+          }) +
+          ", then it is gone."
+        : "";
       if (oldValue !== null) {
-        return "Updated " + key + ": " + oldValue + " -> " + value + "." + pinNote;
+        return "Updated " + key + ": " + oldValue + " -> " + value + "." + pinNote + ttlNote;
       }
-      return "Saved " + key + ": " + value + " under " + topic + "." + pinNote;
+      return "Saved " + key + ": " + value + " under " + topic + "." + pinNote + ttlNote;
     }
 
     case "list_memory": {
