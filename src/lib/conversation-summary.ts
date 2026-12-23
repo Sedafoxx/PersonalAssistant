@@ -153,7 +153,11 @@ export async function refreshConversationSummary(
     model: LLM_MODEL,
     ...LIGHT_REASONING,
     ...sampling(0.2),
-    ...outputLimit(2000),
+    // 4000, not 2000: the first production call (2026-12-22 23:30) spent 1,711 of 2,000 — 1,482 of it
+    // REASONING for a 649-character summary. The weekly review has the same trap documented in its own
+    // file: a budget smaller than the thinking produces an EMPTY answer, and a capped call would simply
+    // not refresh the memory. The cap costs nothing when unused.
+    ...outputLimit(4000),
     messages: [
       { role: "system", content: SUMMARY_SYSTEM },
       { role: "user", content: prompt },
