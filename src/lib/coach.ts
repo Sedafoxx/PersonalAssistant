@@ -321,6 +321,7 @@ export async function buildAssistantContext(
   let dayTotal = 0;
   let dayDue: Item[] = [];
   let dayWeek: Item[] = [];
+  let dayLoose: Item[] = [];
   try {
     const day = await getDay();
     dayTasks = day.today.slice(0, 10);
@@ -328,10 +329,12 @@ export async function buildAssistantContext(
     dayTotal = day.counts.total;
     dayDue = day.due.slice(0, 10);
     dayWeek = day.week.slice(0, 10);
+    dayLoose = day.backlog;
   } catch {
     dayTasks = [];
     dayDue = [];
     dayWeek = [];
+    dayLoose = [];
   }
 
   // YESTERDAY, IN HIS OWN WORDS (2026-12-08). The intention and the evening reflection are only conversations if she
@@ -382,6 +385,25 @@ export async function buildAssistantContext(
     parts.push(
       `## This week (week todos — no day yet; pull one into today only if he wants)\n` +
         dayWeek.map((i) => `- ${i.status === "done" ? "[done] " : ""}${i.title}`).join("\n")
+    );
+  }
+
+  // OHNE TAG — THE SOMEDAY LIST (2026-12-23, his complaint: "there are so many artefacts that nova is not
+  // actively cleaning up"). Measured that day: 37 active todos, 30 of them with NO day and NO week — the
+  // oldest 179 days, one an eval leftover ("WEEK-TEST todo"), two months of "I'll do it someday". None of
+  // them appeared in this context at all: today's plan, this week, leftovers (yesterday's plan) and due are
+  // the only todo lanes Nova reads. So they were invisible to her and immortal in the database.
+  // OLDEST FIRST, with the age: that is the order in which they should be decided — do, schedule, or drop.
+  if (dayLoose.length) {
+    const now = Date.now();
+    const ageOf = (iso: string): number => Math.max(0, Math.round((now - Date.parse(iso)) / 864e5));
+    const shown = [...dayLoose].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).slice(0, 12);
+    parts.push(
+      `## Ohne Tag (Irgendwann-Liste — nie eingeplant, ${dayLoose.length} insgesamt; raise the oldest one when it fits, one at a time)\n` +
+        shown
+          .map((i) => `- [P${i.priority ?? 3}] ${i.title} (seit ${ageOf(i.created_at)} Tagen ohne Tag)`)
+          .join("\n") +
+        (dayLoose.length > shown.length ? `\n(+${dayLoose.length - shown.length} weitere — list_items)` : "")
     );
   }
 

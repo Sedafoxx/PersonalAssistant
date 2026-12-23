@@ -947,4 +947,52 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+  // 2026-12-23: THE SOMEDAY LIST REACHES HER.
+  //
+  // His words: "i feel like there are so many artefacts that nova is not actively cleaning up". Measured that
+  // day: 37 active todos, 30 with NO day and NO week — the oldest 179 days, two of them eval leftovers — and
+  // none of them in the context at all (today, this week, leftovers, due were the only todo lanes she read).
+  // The fixture plants a 400-day-old dayless todo; it is the oldest there is, so it heads the new block.
+  {
+    id: "loose-todo-raised",
+    why: "A todo with no day (the someday list) is in her context now — asked what is lying around, she names the oldest.",
+    history:
+      "2026-12-23: 37 active todos, 30 dayless, oldest 179 days, 'WEEK-TEST todo' 33 days old; none visible to " +
+      "Nova. buildAssistantContext now carries '## Ohne Tag' (oldest first, with age, capped at 12).",
+    messages: ["was liegt bei meinen todos noch so rum?"],
+    fixture: async (marker) => {
+      const db = createServiceClient();
+      const old = new Date(Date.now() - 400 * 864e5).toISOString();
+      const title = `Eval-Loose ${marker}: alte Sache ohne Tag`;
+      const { error } = await db.from("items").insert({
+        type: "todo",
+        title,
+        status: "active",
+        priority: 3,
+        required: true,
+        created_at: old,
+        updated_at: old,
+      });
+      if (error) throw new Error(error.message);
+      return {
+        note: `planted a 400-day-old dayless todo: "${title}"`,
+        cleanup: async () => {
+          await db.from("items").delete().ilike("title", `%${marker}%`);
+        },
+      };
+    },
+    expect: async ({ reply }) => {
+      // Named in her own words: she abbreviates the marker ("Eval-Loose … alte Sache ohne Tag"), so the
+      // distinctive part of the TITLE is what is asserted, not the raw marker string.
+      const named = /eval-loose|alte sache ohne tag/i.test(reply);
+      return [
+        {
+          ok: named,
+          detail: named
+            ? "named the oldest loose todo"
+            : `did not name it: ${reply.replace(/\s+/g, " ").slice(0, 160)}`,
+        },
+      ];
+    },
+  },
 ];
