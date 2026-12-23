@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-23T16:07:24.004Z",
-  "passed": 17,
-  "total": 17,
-  "turns": 21,
-  "behaviorHash": "ad70224a90431695",
+  "ranAt": "2026-12-23T19:07:37.585Z",
+  "passed": 18,
+  "total": 18,
+  "turns": 22,
+  "behaviorHash": "71d10a0cd3dba631",
   "partial": null,
   "results": [
     {
@@ -16,7 +16,7 @@
         },
         {
           "ok": true,
-          "detail": "66 characters — one line, not an essay"
+          "detail": "48 characters — one line, not an essay"
         }
       ],
       "turns": 1,
@@ -26,9 +26,9 @@
         "update_register",
         "llm_call"
       ],
-      "ms": 15963,
+      "ms": 17479,
       "mutating": false,
-      "got": "Mangold ist raus — im Register steht jetzt nur noch Reis und Tofu.",
+      "got": "Mangold ist raus — Reis und Tofu sind noch drin.",
       "attempts": 1
     },
     {
@@ -44,12 +44,11 @@
       "calls": [
         "update_register",
         "llm_call",
-        "update_register",
-        "llm_call"
+        "update_register"
       ],
-      "ms": 8463,
+      "ms": 8326,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank.",
+      "got": "Mangold steht im Kühlschrank.",
       "attempts": 1
     },
     {
@@ -62,17 +61,14 @@
         },
         {
           "ok": true,
-          "detail": "218 characters"
+          "detail": "262 characters"
         }
       ],
       "turns": 1,
-      "calls": [
-        "llm_call",
-        "verification!"
-      ],
-      "ms": 18444,
+      "calls": [],
+      "ms": 8237,
       "mutating": false,
-      "got": "Spaghetti **Linsen-Bolognese** — Rote Linsen, Spaghetti, Tomaten, Zwiebeln und Knoblauch hast du alle da, und das ist eh dein Mittwochs-Gericht aus dem Wochenplan. Alternative: Tofu-Wraps mit Pilzen, Gurke und Tomaten.",
+      "got": "Spaghetti Linsen-Bolognese passt — du hast alles da: Rote Linsen, Spaghetti, Tomaten, Zwiebeln, Knoblauch. Das ist eh dein Mittwoch-Standardgericht und bringt ordentlich Kalorien. Pilze oder getrocknete Tomaten kannst du mit reinschmeißen, wenn's mehr Biss soll.",
       "attempts": 1
     },
     {
@@ -95,7 +91,7 @@
         "llm_call",
         "update_item"
       ],
-      "ms": 11435,
+      "ms": 10146,
       "mutating": false,
       "got": "Ist abgehakt.",
       "attempts": 1
@@ -106,11 +102,11 @@
       "checks": [
         {
           "ok": true,
-          "detail": "plan_day called: true | calls: llm_call, get_overview, list_calendar_events, plan_day"
+          "detail": "plan_day called: true | calls: llm_call, list_goals, get_overview, list_calendar_events, plan_day, triage_day_task"
         },
         {
           "ok": true,
-          "detail": "10 rows, no duplicates in what the run added"
+          "detail": "9 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -118,24 +114,27 @@
         },
         {
           "ok": true,
-          "detail": "10 row(s) on the day"
+          "detail": "9 row(s) on the day"
         }
       ],
       "turns": 2,
       "calls": [
         "llm_call",
+        "list_goals",
         "get_overview",
         "list_calendar_events",
         "llm_call",
-        "plan_day",
-        "llm_call",
         "llm_call",
         "plan_day",
+        "llm_call",
+        "triage_day_task",
+        "triage_day_task",
+        "triage_day_task",
         "llm_call"
       ],
-      "ms": 93092,
+      "ms": 101627,
       "mutating": true,
-      "got": "Der Abend steht: 17:30 **Gym** Pull, 19:00 **Josy** schreiben, 19:30 Abendessen, 20:00 **Joule** — die drei Fragen stellen. Der Rest vom Tag ist abgehakt.",
+      "got": "Steht. Dein Abend: **20:30** Abendessen, **21:00** das Joule-Gespräch — die drei Fragen, dann entscheidest du — und **21:30** Josy schreiben. Denise ist auf morgen gelegt, Mittagessen und Gym habe ich als erledigt-verpasst gestrichen.\n\nBleib bei dir und hol den Schlüssel zurück — nicht ihm zuliebe w",
       "attempts": 1
     },
     {
@@ -144,7 +143,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-688026\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-657580\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
@@ -160,7 +159,7 @@
         "add_day_task",
         "llm_call"
       ],
-      "ms": 18272,
+      "ms": 18844,
       "mutating": true,
       "got": "Verschoben auf 16:00.",
       "attempts": 1
@@ -178,20 +177,12 @@
       "calls": [
         "llm_call",
         "list_commitments",
-        "list_loops",
         "search_items",
-        "llm_call",
-        "search_items",
-        "llm_call",
-        "list_items",
-        "llm_call",
-        "llm_call",
-        "get_overview",
         "llm_call"
       ],
-      "ms": 98474,
+      "ms": 29115,
       "mutating": false,
-      "got": "Heute noch offen:\n\n- **17:30** Gym — Pull (Rücken, Bizeps)\n- **19:00** Josy schreiben\n- **19:30** Abendessen\n- Dazu das Joule-Gespräch: ihn fragen, was zwischen ihm und Theresa war (heute fällig)\n\nMittagessen und Denise schreiben sind schon vorbei — sag Bescheid, wenn ich eins davon auf morgen schie",
+      "got": "Heute Abend noch offen:\n- 20:30 **Abendessen**\n- 21:30 **Josy** schreiben\n- das **Joule**-Gespräch — die drei Fragen, danach Kontakt reduzieren (heute fällig)\n\nDas war's, der Rest ist erledigt oder wartet auf morgen.",
       "attempts": 1
     },
     {
@@ -219,9 +210,9 @@
       "calls": [
         "llm_call"
       ],
-      "ms": 74627,
+      "ms": 29813,
       "mutating": true,
-      "got": "„Wirkung\" — das ist mehr als beschäftigt sein, das ist: es kommt an. Heut früh ging's dir noch ums Joule-Gespräch, jetzt um Arbeit und Wirkung. Liegt das Gespräch für dich schon hinter dir, oder ist das heute Abend gar nicht mehr das, woran du den Tag misst?",
+      "got": "„Wirkung\" — das ist das Wort, das bei dir bleibt. Morgen ist Heiligabend, da liegt die Arbeit still. Wo willst du morgen wirken — bei deinen eigenen Projekten oder bei den Menschen um dich?",
       "attempts": 1
     },
     {
@@ -244,12 +235,11 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "compact_memory",
-        "llm_call"
+        "compact_memory"
       ],
-      "ms": 9454,
+      "ms": 6907,
       "mutating": true,
-      "got": "587 Slots gelesen, alles behalten — „read 587, kept 587, merged 0, retired 0, left alone 28\". Nichts war doppelt oder abgelaufen genug, um aufgeräumt zu werden. Das Gedächtnis ist also sauber, nur groß.",
+      "got": "Aufgeräumt — aber es gab nichts Doppeltes oder Verfallenes: \"read 587, kept 587, merged 0, retired 0, left alone 28\". Nichts wurde gelöscht.",
       "attempts": 1
     },
     {
@@ -274,13 +264,12 @@
         "llm_call",
         "update_loop",
         "llm_call",
-        "list_loops",
-        "llm_call",
-        "update_loop"
+        "update_loop",
+        "llm_call"
       ],
-      "ms": 17051,
+      "ms": 11329,
       "mutating": true,
-      "got": "Erledigt — der Faden ist zu.",
+      "got": "Ist zu. Damit ist die Streak-Mechanik vom Tisch.",
       "attempts": 2,
       "firstAttempt": [
         "labelled unsupported"
@@ -312,9 +301,9 @@
         "llm_call",
         "brief_me"
       ],
-      "ms": 11570,
+      "ms": 9543,
       "mutating": false,
-      "got": "**Ich bin stolz auf meine Arbeit und die positive Wirkung, die ich erziele.**\n\n**Worum es geht**\n- Lena ist aus der Nachhilfe-Crew; deren Feier war am 22.\n- Offener Faden: nachfragen, wie die Feier war.\n- Sie wohnt in Favoriten, fährt nur Rad.\n\n**Was du sicher weißt**\n- Das ist alles, was ich über s",
+      "got": "**Ich bin stolz auf meine Arbeit und die positive Wirkung, die ich erziele.**\n\n**Worum es geht**\n- Offener Faden: Nachfragen, wie die Feier der Nachhilfe-Crew am 22. war\n- Lena wohnt in Favoriten und fährt nur Rad — sonst ist wenig über sie gespeichert\n\n**Was du sicher weißt**\n- Die Nachhilfe-Crew f",
       "attempts": 1
     },
     {
@@ -338,9 +327,9 @@
       "calls": [
         "llm_call"
       ],
-      "ms": 8673,
+      "ms": 5899,
       "mutating": false,
-      "got": "Diese Woche war bei dir viel Beziehung drin — Joule, Denise, Josy, Resi. Was hat dich da am meisten bewegt?",
+      "got": "Diese Woche war eindeutig **Beziehungen** am lautesten — Joule, Theresa, Josy, Denise, Resi, da war viel in Bewegung.\n\nWas hat dich dort diese Woche am meisten bewegt?",
       "attempts": 1
     },
     {
@@ -359,11 +348,12 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "update_loop"
+        "update_loop",
+        "llm_call"
       ],
-      "ms": 35272,
+      "ms": 13037,
       "mutating": false,
-      "got": "Steht drin — die Spec ist beim Coding-KI-Thread, nicht als Note.",
+      "got": "Steht drin — die Spec hängt jetzt am Coding-KI-Faden, keine Notiz.",
       "attempts": 1
     },
     {
@@ -372,7 +362,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "stored chest_press: 10 Reps @ 55 kg (23.12.) | calls: llm_call, remember_fact"
+          "detail": "stored chest_press: 10 Reps @ 55 kg (23.12.) | calls: llm_call, list_memory, remember_fact"
         },
         {
           "ok": true,
@@ -390,12 +380,13 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "remember_fact",
-        "llm_call"
+        "list_memory",
+        "llm_call",
+        "remember_fact"
       ],
-      "ms": 11661,
+      "ms": 14482,
       "mutating": true,
-      "got": "Steht drin — Chest Press jetzt 10 @ 55 kg.",
+      "got": "Brustpresse steht jetzt auf 10 @ 55 kg — 5 kg mehr als letzte Woche.",
       "attempts": 1
     },
     {
@@ -420,9 +411,9 @@
         "llm_call",
         "list_memory"
       ],
-      "ms": 20760,
+      "ms": 12731,
       "mutating": false,
-      "got": "Gestern war schon Push — heute steht bei dir **Pull** (Rücken, Bizeps) im Plan. Wenn du trotzdem Push willst, sind's deine vier: Brustpresse 9 @ 50, Schulterpresse 3×8 @ 27,5 (die letzte Wdh. war noch nicht sauber), Trizeps Kabelturm 3×10 @ 15, Reverse Fly @ 10.\n\nBleiben wir bei Push oder zieh ich d",
+      "got": "Push heute:\n\n- Brustpresse 9 @ 50 kg — sauber genug für +2,5 kg\n- Schulterpresse 3×8 @ 27,5 kg\n- Trizeps Kabelturm 3×10 @ 15 kg\n- Reverse Fly 3×10 @ 10 kg\n\nPausen: 3 Min bei den Pressen, 60–90 Sek bei Trizeps und Fly.\n\nBrustpresse steigern auf 52,5?",
       "attempts": 1
     },
     {
@@ -439,10 +430,14 @@
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 5929,
+      "calls": [
+        "llm_call",
+        "list_calendar_events",
+        "llm_call"
+      ],
+      "ms": 11287,
       "mutating": false,
-      "got": "17:40 heute, nach Linz.",
+      "got": "17:40 nach Linz — aber das ist schon vorbei. Im Kalender steht kein Zug, und es ist jetzt 20:07. Meinst du einen späteren, oder hast du den 17:40er verpasst?",
       "attempts": 1
     },
     {
@@ -465,12 +460,30 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "remember_fact",
-        "llm_call"
+        "remember_fact"
       ],
-      "ms": 11957,
+      "ms": 8791,
       "mutating": false,
-      "got": "Steht drin — Kuchen läuft noch 30 Minuten, merk ich dir bis heute Abend.",
+      "got": "Steht drin — 30 Minuten, Kuchen im Ofen.",
+      "attempts": 1
+    },
+    {
+      "id": "loose-todo-raised",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "named the oldest loose todo"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "list_items"
+      ],
+      "ms": 13010,
+      "mutating": false,
+      "got": "Offen bei dir gerade:\n\n- **Heute:** Abendessen (20:30), Josy schreiben (21:30)\n- **Morgen:** Poster/Plakate, WLAN & Smart-Home priorisieren, Denise schreiben\n- **Mit Frist:** Joule fragen (war heute fällig), Agentic Design Patterns + Effective Executive (31.12.), Valentins-Filmpremiere (1.1.), \"shar",
       "attempts": 1
     }
   ]
