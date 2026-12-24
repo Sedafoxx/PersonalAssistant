@@ -61,14 +61,22 @@ async function main(): Promise<void> {
       early ? `claimed ${early.kind}/${early.id.slice(0, 8)} instead` : "nothing claimed"
     );
 
-    // Now let it come due. The clock is the assertion here, so the wait is real.
-    await new Promise((r) => setTimeout(r, 4000));
-
-    const due = await claimJob(1);
+    // Now let it come due. The clock is the assertion here, so the wait is real — but the two clocks are NOT the
+    // same clock: not_before is written from THIS machine's clock and compared against the database's now().
+    // Measured 2026-12-24: the database ran ~3 s behind, so a single claim 4 s after a 3 s start time found the
+    // job still in the future and the check failed while the guarantee was intact. So it polls until the time
+    // has come (15 s ceiling) instead of assuming the skew is zero.
+    let due: Awaited<ReturnType<typeof claimJob>> = null;
+    let waited = 0;
+    for (let i = 0; i < 15 && !due; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      waited++;
+      due = await claimJob(1);
+    }
     check(
       "3. once its time has come it IS claimed (the guarantee still exists)",
       due?.id === job.id,
-      due ? `claimed ${due.kind} after 4s` : "nothing claimed"
+      due ? `claimed ${due.kind} after ${waited}s` : `nothing claimed in ${waited}s`
     );
   } finally {
     await db.from("jobs").delete().eq("id", job.id);

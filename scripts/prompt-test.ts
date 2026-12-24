@@ -239,14 +239,18 @@ function main(): void {
   // sure it cannot silently grow back in the meantime.
   const catalogue = JSON.stringify(TOOL_DEFINITIONS).length;
   check(
+    // RAISED FROM 51_400 TO 51_800 ON 2026-12-23: ONE new property on create_item — `when`
+    // ("today"|"week"|"someday") plus one sentence in its description. Reason: 14 of the 31 loose todos were born
+    // in that one tool because it had NO way to name a day, so a todo captured in chat could only be undated.
+    // Measured 51,742 (+449). Every other growth still has to come out of the catalogue.
     // RAISED FROM 51_200 TO 51_400 ON 2026-12-23: ONE new property on remember_fact — `ttl` ("today"|"24h"|
     // "week"), the short-lived tier that stops today's workout from becoming a permanent fact. Measured 51,293
     // (+165). Every other growth still has to come out of the catalogue.
     // RAISED FROM 50_500 TO 51_200 ON 2026-12-20, for ONE new tool: brief_me (his spec of 2026-12-19). It is not
     // drift — a capability that did not exist — and its schema is two fields and two lines of description; that
     // measured 700 characters. Every other growth still has to come out of the catalogue.
-    "7a. the tool catalogue does not GROW past 51.4k chars (it is re-sent on every single call; it may only shrink)",
-    catalogue <= 51_400,
+    "7a. the tool catalogue does not GROW past 51.8k chars (it is re-sent on every single call; it may only shrink)",
+    catalogue <= 51_800,
     `${catalogue} chars`
   );
 

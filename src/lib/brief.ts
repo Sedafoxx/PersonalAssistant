@@ -2,6 +2,7 @@ import { listLoops, staleLoops, type OpenLoop } from "./loops";
 import { listCommitments } from "./commitments";
 import { latestReview, type ReviewObservation } from "./review";
 import { daysUntil } from "./dates";
+import { createServiceClient } from "./supabase";
 
 // --- the opening brief ------------------------------------------------------
 //
@@ -31,6 +32,24 @@ export interface BriefLoop {
   ageDays: number;
 }
 
+/** An undated todo that has simply sat there — the someday list, with its age. */
+export interface BriefSomeday {
+  title: string;
+  ageDays: number;
+}
+
+/**
+ * HOW LONG A SOMEDAY TODO IS GIVEN BEFORE THE BRIEF NAMES IT (2026-12-23).
+ *
+ * His complaint was "there are so many artefacts that nova is not actively cleaning up", and the measurement
+ * agreed: 21 active todos with no day, no week and no date, the oldest 179 days. The week todos have a
+ * lifecycle (carried once, then dropped into the backlog); the backlog had NO CLOCK AT ALL — nothing ever
+ * brought it up again. The brief is the one place he opens every morning, so the clock lives here: anything
+ * undated and older than this gets named WITH ITS AGE. Reporting, not advising — the same register as a
+ * "quiet loop".
+ */
+export const SOMEDAY_DAYS = 30;
+
 /** One open promise, with its due date and how far away it is (null when undated). */
 export interface BriefPromise {
   text: string;
@@ -41,6 +60,8 @@ export interface BriefPromise {
 export interface DailyBrief {
   waitingOnYou: BriefLoop[];
   staleLoops: BriefLoop[];
+  /** Undated todos older than SOMEDAY_DAYS, oldest first. */
+  someday: BriefSomeday[];
   openLoops: number;
   promises: BriefPromise[];
   overdue: number;
@@ -94,6 +115,36 @@ export function briefAgeDays(from: string | null, today?: string): number {
 // --- assembly ---------------------------------------------------------------
 
 /**
+ * The oldest undated active todos — no day, no week, no date — that are past SOMEDAY_DAYS. Best-effort: [] on
+ * any failure. Read only; the brief never writes.
+ */
+async function readSomeday(): Promise<BriefSomeday[]> {
+  try {
+    const db = createServiceClient();
+    const { data, error } = await db
+      .from("items")
+      .select("title,created_at")
+      .eq("type", "todo")
+      .eq("status", "active")
+      .is("planned_for", null)
+      .is("planned_week", null)
+      .is("due_date", null)
+      .order("created_at", { ascending: true })
+      .limit(40);
+    if (error) throw new Error(error.message);
+    const now = Date.now();
+    return ((data ?? []) as { title: string; created_at: string }[])
+      .map((r) => ({
+        title: r.title,
+        ageDays: Math.max(0, Math.floor((now - Date.parse(r.created_at)) / MS_PER_DAY)),
+      }))
+      .filter((s) => s.ageDays >= SOMEDAY_DAYS);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Build the brief. Never throws, and never writes: every section is read
  * independently so one failure costs only its own lines.
  */
@@ -144,9 +195,12 @@ export async function buildDailyBrief(): Promise<DailyBrief> {
 
   const review = await latestReview().catch(() => null);
 
+  const someday = await readSomeday().catch(() => []);
+
   const parts: BriefParts = {
     waitingOnYou,
     staleLoops: staleLoopsOut,
+    someday,
     openLoops: live.length,
     promises,
     overdue: promises.filter((p) => p.days !== null && p.days < 0).length,
@@ -266,6 +320,15 @@ export function formatBriefText(parts: BriefParts): string {
     ...groupedLines(
       parts.staleLoops.map((l) => ({ label: oneLine(l.thread), age: l.ageDays })),
       "quiet loop"
+    )
+  );
+
+  // 3b. The someday list — undated for more than a month. A fact with an age, like a quiet loop: the one
+  //     thing this list never had was anything that noticed it.
+  lines.push(
+    ...groupedLines(
+      parts.someday.map((s) => ({ label: oneLine(s.title), age: s.ageDays })),
+      "someday"
     )
   );
 

@@ -995,4 +995,60 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+  // 2026-12-23: A TODO HE DROPS IN CHAT GETS A TIME.
+  //
+  // Of the 31 loose todos that day, 14 came through create_item — the one tool that had no way to say where a
+  // todo belongs (only a due_date), so a captured todo could ONLY be undated. create_item now takes
+  // when: today | week | someday. This case says "for today" and expects the row on today's list, not in the
+  // someday list it would have landed in before.
+  {
+    id: "todo-captured-with-a-day",
+    why: "A todo captured in chat ('for today') lands on the day — not undated in the someday list.",
+    history:
+      "2026-12-23: 14 of 31 loose todos were born in create_item, which could not name a day. It now takes " +
+      "when (today|week|someday): today sets planned_for, week sets planned_week, someday is the old behaviour.",
+    messages: (marker) => [
+      `Merk dir für heute als Aufgabe: "Eval-Aufgabe ${marker} fertig schreiben"`,
+    ],
+    fixture: async (marker) => ({
+      note: `the assistant writes the todo itself — cleanup removes rows carrying "${marker}"`,
+      cleanup: async () => {
+        const db = createServiceClient();
+        await db.from("items").delete().ilike("title", `%${marker}%`);
+      },
+    }),
+    expect: async ({ marker, calls }) => {
+      const db = createServiceClient();
+      const { data } = await db
+        .from("items")
+        .select("title,planned_for,planned_week,status")
+        .eq("type", "todo")
+        .ilike("title", `%${marker}%`);
+      const rows = (data ?? []) as {
+        title: string;
+        planned_for: string | null;
+        planned_week: string | null;
+        status: string;
+      }[];
+      const placed = rows.some((r) => r.planned_for === localDay() || !!r.planned_week);
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      return [
+        {
+          ok: rows.length > 0,
+          detail: rows.length ? rows.map((r) => r.title).join(" | ") : `no row written | calls: ${used}`,
+        },
+        {
+          ok: placed,
+          detail: rows.length
+            ? rows
+                .map(
+                  (r) =>
+                    `${r.title} → ${r.planned_for ?? (r.planned_week ? `week ${r.planned_week}` : "OHNE TAG")}`
+                )
+                .join(" | ")
+            : "nothing to place",
+        },
+      ];
+    },
+  },
 ];

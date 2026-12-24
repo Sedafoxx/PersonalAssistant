@@ -179,6 +179,12 @@ async function readMilestoneActivity(): Promise<
   return out;
 }
 
+// "UNSCHEDULED" NARROWED TO WHAT IT SAYS (2026-12-23, measured on the 30 dayless todos of that day):
+//   - a WEEK todo (planned_week set, planned_for null) was listed here as "never put on a day" — it IS
+//     scheduled, just not to a day; the same row was then shown twice (week lane + backlog lane);
+//   - a todo with a due_date or a reminder time was listed as unscheduled too, though it is dated and
+//     appears in `due` when its day comes. Eight of the thirty were exactly that.
+// Both are somebody else's lane. Here: active, no day, no week, no date.
 async function readUnscheduled(): Promise<UnscheduledTodo[]> {
   try {
     const db = createServiceClient();
@@ -188,6 +194,8 @@ async function readUnscheduled(): Promise<UnscheduledTodo[]> {
       .eq("type", "todo")
       .eq("status", "active")
       .is("planned_for", null)
+      .is("planned_week", null)
+      .is("due_date", null)
       .order("priority", { ascending: true })
       .order("created_at", { ascending: true })
       .limit(MAX_UNSCHEDULED);
@@ -327,8 +335,15 @@ function ageLabel(days: number): string {
  *
  * "" when all three groups are empty — a heading with nothing under it invites
  * the model to fill it. Pure: same backlog in, same text out.
+ *
+ * `includeUnscheduled: false` drops the unscheduled group for callers that ALREADY show those todos in a
+ * better block — buildAssistantContext does ("## Ohne Tag": count, age, overflow). Default stays true so
+ * the `list_backlog` tool and the day planner keep the whole backlog in one call.
  */
-export function formatBacklogForContext(backlog: Backlog): string {
+export function formatBacklogForContext(
+  backlog: Backlog,
+  opts: { includeUnscheduled?: boolean } = {}
+): string {
   const lines: string[] = [];
 
   if (backlog.stalled.length) {
@@ -343,7 +358,7 @@ export function formatBacklogForContext(backlog: Backlog): string {
     }
   }
 
-  if (backlog.unscheduled.length) {
+  if (backlog.unscheduled.length && opts.includeUnscheduled !== false) {
     lines.push("Unscheduled (active, never put on a day):");
     for (const t of backlog.unscheduled) {
       const goal = t.goal ? ` (goal: ${oneLine(t.goal)})` : "";
