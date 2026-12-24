@@ -36,6 +36,7 @@ import {
 } from "./habits";
 import { kindHasStreak, kindHasTree, type HabitPeriod } from "./goal-kind";
 import {
+  addDayTask,
   addOrMoveDayTask,
   addWeekTask,
   weekStart,
@@ -789,7 +790,8 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
     function: {
       name: "create_item",
       description:
-        "Create a new todo or note extracted from the conversation. (There is no \"idea\" type any more: he merged notes and ideas on 2026-10-03 — a captured thought is a note.)",
+        "Create a new todo or note extracted from the conversation. (There is no \"idea\" type any more: he merged notes and ideas on 2026-10-03 — a captured thought is a note.) " +
+        "A TODO HAS TO SAY WHERE IT BELONGS: pass `when` — a todo created without one lands in the undated someday list and stays there (measured 2026-12-23: 14 of 31 loose todos were born right here).",
       parameters: {
         type: "object",
         properties: {
@@ -814,6 +816,13 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
             type: "array",
             items: { type: "string" },
             description: "Optional tags for categorization.",
+          },
+          when: {
+            type: "string",
+            enum: ["today", "week", "someday"],
+            description:
+              "For a TODO: where it belongs. 'today' puts it on today's list, 'week' into this week's list, " +
+              "'someday' leaves it undated — only for what genuinely has no time yet. Notes ignore it.",
           },
           due_date: {
             type: "string",
@@ -2035,8 +2044,30 @@ async function runTool(
 ): Promise<string> {
   switch (name) {
     case "create_item": {
+      const type = input.type as ItemType;
+      const when = typeof input.when === "string" ? input.when : "";
+
+      // A TODO CAPTURED IN CHAT WAS BORN WITHOUT A DAY (2026-12-23): this tool had no way to say where a todo
+      // belongs — only a due_date — so 14 of the 31 loose todos came from exactly here. `today` and `week` now
+      // create the same rows the day tools do (planned_for / planned_week, with their dedupe and carry rules);
+      // `someday` stays the old behaviour and is a DECISION now, not an accident.
+      if (type === "todo" && when === "today") {
+        const item = await addDayTask({
+          title: input.title as string,
+          priority: input.priority as number | undefined,
+        });
+        return JSON.stringify({ success: true, item });
+      }
+      if (type === "todo" && when === "week") {
+        const item = await addWeekTask({
+          title: input.title as string,
+          priority: input.priority as number | undefined,
+        });
+        return JSON.stringify({ success: true, item });
+      }
+
       const item = await createItem({
-        type: input.type as ItemType,
+        type,
         title: input.title as string,
         content: input.content as string | undefined,
         priority: input.priority as number | undefined,

@@ -27,10 +27,16 @@ function check(name: string, ok: boolean, detail = ""): void {
 
 async function main(): Promise<void> {
   const db = createServiceClient();
+  // NOT EXPIRED (2026-12-24): since the short-lived tier (2026-12-23) getActiveFacts() hides a fact whose
+  // expires_at has passed while its row is still `status='active'` until the nightly compaction buries it. The
+  // count here has to ask the same question, or the test fails the morning after any `today`-fact was written —
+  // measured 585 of 594, the nine being yesterday's short-lived rows.
+  const nowIso = new Date().toISOString();
   const { count, error } = await db
     .from("memory_facts")
     .select("id", { count: "exact", head: true })
-    .eq("status", "active");
+    .eq("status", "active")
+    .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
   if (error) throw new Error(error.message);
   const expected = count ?? 0;
 

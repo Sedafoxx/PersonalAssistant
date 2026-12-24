@@ -22,6 +22,7 @@
 import { NextRequest } from "next/server";
 import { readFileSync } from "node:fs";
 import { DELETE as slotDelete, PATCH as slotPatch, POST as slotPost } from "../src/app/api/slot/route";
+import { deleteItem } from "../src/lib/db";
 import { GET as weekGet } from "../src/app/api/week/route";
 import type { Slot } from "../src/lib/week";
 
@@ -212,7 +213,17 @@ async function main(): Promise<void> {
         () => undefined
       );
     }
-    console.log(`\ncleanup: ${created.length} test block(s) removed`);
+    // …AND A TODO'S SLOT-DELETE IS NOT A DELETE (fixed 2026-12-23). removeFromToday() only clears planned_for —
+    // by design, it means "off today", not "gone". So the two todos this test creates ("WEEK-TEST todo" and the
+    // switched "WEEK-TEST option") stayed alive in the user's SOMEDAY LIST after every single run: measured on
+    // 2026-12-23 that they were back at the top of the backlog a day after he had archived them, and the same
+    // pair had been sitting there 33 days before that. The slot delete above is the user-facing contract and
+    // stays asserted (check 6); the CLEANUP has to remove the row.
+    for (const { kind, id } of created) {
+      if (kind !== "todo") continue;
+      await deleteItem(id).catch(() => undefined);
+    }
+    console.log(`\ncleanup: ${created.length} test block(s) removed (todos hard-deleted, not parked in the backlog)`);
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

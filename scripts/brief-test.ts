@@ -247,8 +247,12 @@ async function testOrder(tablesOk: boolean): Promise<void> {
     const subject = `BriefTest Visa ${unique}`;
     const thread = `Passport renewal ${unique}`;
     await seedWaitingLoop(subject, thread, 2);
-    // Overdue by three days: the one category that has already gone past its date.
-    const overdueDue = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+    // OVERDUE BY 400 DAYS, not by three (fixed 2026-12-23): the brief shows the four MOST overdue promises, and
+    // the real record now has twelve open promises past their date (the oldest 59 days). A three-day-old seed
+    // was pushed out of the top four by the user's own rows, and the check read that as "the brief lost the
+    // overdue promise" — a test that fails because the account is full is testing the account, not the code
+    // (the same lesson as `seedTodo`'s priority-1 in backlog-test). Planted older than anything real.
+    const overdueDue = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
     await seedPromise(`BriefTest call the consulate ${unique}`, overdueDue);
 
     const brief = await buildDailyBrief();
@@ -389,6 +393,7 @@ async function testQuietDay(tablesOk: boolean): Promise<void> {
   const empty = formatBriefText({
     waitingOnYou: [],
     staleLoops: [],
+    someday: [],
     openLoops: 0,
     promises: [],
     overdue: 0,

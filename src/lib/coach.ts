@@ -17,7 +17,7 @@ import { getReflection, getReflectionStreak, type ChecklistItem } from "./reflec
 import { listUpcomingEvents, createEvent } from "./calendar";
 import { getDay, getDayMetrics, listLeftovers, findDayTaskByTitle } from "./day";
 import { getMilestonesByGoal, type Milestone } from "./milestones";
-import { dayPhaseLine, logicalDay } from "./dates";
+import { dayPhaseLine, dueDay, logicalDay } from "./dates";
 import {
   retrieveMemory,
   upsertFact,
@@ -394,17 +394,39 @@ export async function buildAssistantContext(
   // them appeared in this context at all: today's plan, this week, leftovers (yesterday's plan) and due are
   // the only todo lanes Nova reads. So they were invisible to her and immortal in the database.
   // OLDEST FIRST, with the age: that is the order in which they should be decided — do, schedule, or drop.
+  //
+  // A DUE DATE IS NOT A MISSING PLAN (2026-12-23, measured the same day, one hour after the block was built):
+  // of the 30 "dayless" todos, 8 carried a due_date or a reminder time — "Vorsorgetermin 19.1.", "USI Tennis
+  // 1.2.", "Vorverkauf Valentins-Premiere 1.1.". They are dated; they show up in `due` when their day comes.
+  // Listing them under "someday, 170 days" was calling a plan a neglect. So the someday list is now what its
+  // name says — UNDATED — and the dated-but-not-planned ones get their own short block with the date they
+  // already have. getDay().backlog still returns both, because the Today tab has no other lane for a future
+  // deadline; that is the app's lane, not this list's.
   if (dayLoose.length) {
     const now = Date.now();
     const ageOf = (iso: string): number => Math.max(0, Math.round((now - Date.parse(iso)) / 864e5));
-    const shown = [...dayLoose].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).slice(0, 12);
-    parts.push(
-      `## Ohne Tag (Irgendwann-Liste — nie eingeplant, ${dayLoose.length} insgesamt; raise the oldest one when it fits, one at a time)\n` +
-        shown
-          .map((i) => `- [P${i.priority ?? 3}] ${i.title} (seit ${ageOf(i.created_at)} Tagen ohne Tag)`)
-          .join("\n") +
-        (dayLoose.length > shown.length ? `\n(+${dayLoose.length - shown.length} weitere — list_items)` : "")
-    );
+    const undated = dayLoose.filter((i) => !i.due_date);
+    const dated = dayLoose
+      .filter((i) => !!i.due_date)
+      .sort((a, b) => String(dueDay(a.due_date) ?? "9999").localeCompare(String(dueDay(b.due_date) ?? "9999")));
+    if (undated.length) {
+      const shown = [...undated].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).slice(0, 12);
+      parts.push(
+        `## Ohne Tag (Irgendwann-Liste — nie eingeplant und ohne Datum, ${undated.length} insgesamt; raise the oldest one when it fits, one at a time)\n` +
+          shown
+            .map((i) => `- [P${i.priority ?? 3}] ${i.title} (seit ${ageOf(i.created_at)} Tagen ohne Tag)`)
+            .join("\n") +
+          (undated.length > shown.length ? `\n(+${undated.length - shown.length} weitere — list_items)` : "")
+      );
+    }
+    if (dated.length) {
+      const shown = dated.slice(0, 8);
+      parts.push(
+        `## Mit Datum, aber auf keinem Tag (${dated.length} — a deadline is not a plan; they come up on their own in due)\n` +
+          shown.map((i) => `- ${i.title} (fällig ${dueDay(i.due_date)})`).join("\n") +
+          (dated.length > shown.length ? `\n(+${dated.length - shown.length} weitere — list_items)` : "")
+      );
+    }
   }
 
   try {
@@ -461,9 +483,13 @@ export async function buildAssistantContext(
   // that lets the coach see a goal with no next step, rather than only the
   // goals that are already moving. Best-effort like every other section, and
   // silent when there is nothing to say (formatBacklogForContext returns "").
+  //
+  // WITHOUT "Unscheduled" (2026-12-23): the same undated todos are already in "## Ohne Tag" above — with the
+  // count, the age and the overflow line this older lane never had. Two copies of one list is tokens spent
+  // twice and a second wording to drift; the tool `list_backlog` still serves the full backlog on demand.
   try {
     const backlog = await getBacklog();
-    const block = formatBacklogForContext(backlog);
+    const block = formatBacklogForContext(backlog, { includeUnscheduled: false });
     if (block) {
       parts.push(
         `## What has stalled and what is waiting in the backlog\n${block}`
