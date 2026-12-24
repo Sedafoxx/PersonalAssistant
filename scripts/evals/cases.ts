@@ -752,7 +752,19 @@ export const CASES: EvalCase[] = [
       const { data: topic } = await db.from("memory_topics").select("id").ilike("title", "Sport").maybeSingle();
       const topicId = (topic as { id: string } | null)?.id ?? null;
       let before: { value: string; pinned: boolean } | null = null;
+      // WHICH KEYS EXISTED BEFORE (2026-12-24). On 2026-12-24 19:59 this case failed and left a NEW active fact
+      // behind: the model wrote the weight under the German key `brustpresse` instead of updating `chest_press`
+      // — exactly the twin-key mess that cost him a gym set that morning. The cleanup restored `chest_press` and
+      // left `brustpresse` in his store, which then poisoned the retry sample ("NOT CHANGED") as well. So the
+      // cleanup now also removes any OTHER Sport fact this run created.
+      const keysBefore = new Set<string>();
       if (topicId) {
+        const { data: existing } = await db
+          .from("memory_facts")
+          .select("key_norm")
+          .eq("topic_id", topicId)
+          .eq("status", "active");
+        for (const r of (existing ?? []) as { key_norm: string }[]) keysBefore.add(r.key_norm);
         const { data } = await db
           .from("memory_facts")
           .select("value,pinned")
@@ -787,6 +799,17 @@ export const CASES: EvalCase[] = [
             });
           } else if (topicId) {
             await db.from("memory_facts").delete().eq("topic_id", topicId).eq("key_norm", "chest_press").eq("status", "active");
+          }
+          if (topicId) {
+            const { data: after } = await db
+              .from("memory_facts")
+              .select("id,key_norm")
+              .eq("topic_id", topicId)
+              .eq("status", "active");
+            const extra = ((after ?? []) as { id: string; key_norm: string }[])
+              .filter((r) => r.key_norm !== "chest_press" && !keysBefore.has(r.key_norm))
+              .map((r) => r.id);
+            if (extra.length > 0) await db.from("memory_facts").delete().in("id", extra);
           }
         },
       };
