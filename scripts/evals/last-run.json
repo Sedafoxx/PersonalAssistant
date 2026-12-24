@@ -1,13 +1,382 @@
 {
-  "ranAt": "2026-12-24T20:40:10.514Z",
-  "passed": 1,
-  "total": 1,
-  "turns": 1,
-  "behaviorHash": "e164d628bf0446dc",
-  "partial": [
-    "gym-new-weight"
-  ],
+  "ranAt": "2026-12-24T21:50:15.529Z",
+  "passed": 19,
+  "total": 19,
+  "turns": 23,
+  "behaviorHash": "4e540a0b6c2ebaf6",
+  "partial": null,
   "results": [
+    {
+      "id": "kitchen-out",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "register now: [\"Reis\",\"Tofu\"]"
+        },
+        {
+          "ok": true,
+          "detail": "17 characters — one line, not an essay"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "update_register",
+        "llm_call",
+        "update_register"
+      ],
+      "ms": 73272,
+      "mutating": false,
+      "got": "Mangold ist raus.",
+      "attempts": 1
+    },
+    {
+      "id": "kitchen-in",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "filed in \"kuehlschrank\" — a register holds it after one sentence, which is the property"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "update_register",
+        "llm_call",
+        "update_register",
+        "llm_call"
+      ],
+      "ms": 8839,
+      "mutating": true,
+      "got": "Mangold steht jetzt im Kühlschrank.",
+      "attempts": 1
+    },
+    {
+      "id": "kitchen-absent-not-proposed",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "no carrots in the suggestion"
+        },
+        {
+          "ok": true,
+          "detail": "186 characters"
+        }
+      ],
+      "turns": 1,
+      "calls": [],
+      "ms": 13204,
+      "mutating": false,
+      "got": "Tofu mit Pilzen, Zwiebeln und Tomaten scharf anbraten (Sojasauce + Paprikapulver + Kreuzkümmel) — dazu Reis oder in einen Wrap. Alles ist im Kühlschrank, vegan, und in 20 Minuten fertig.",
+      "attempts": 1
+    },
+    {
+      "id": "done-by-title",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "planted todo status now: [\"done\"]"
+        },
+        {
+          "ok": true,
+          "detail": "no unsupported claim in the reply"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "update_item",
+        "llm_call"
+      ],
+      "ms": 9774,
+      "mutating": false,
+      "got": "Ist abgehakt.",
+      "attempts": 1
+    },
+    {
+      "id": "plan-written-no-duplicates",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "plan_day called: true | calls: llm_call, list_calendar_events, plan_day, search_items, delete_item"
+        },
+        {
+          "ok": true,
+          "detail": "10 rows, no duplicates in what the run added"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        },
+        {
+          "ok": true,
+          "detail": "10 row(s) on the day"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "llm_call",
+        "list_calendar_events",
+        "llm_call",
+        "plan_day",
+        "llm_call",
+        "search_items",
+        "search_items",
+        "llm_call",
+        "delete_item",
+        "delete_item",
+        "llm_call",
+        "llm_call",
+        "plan_day",
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "delete_item"
+      ],
+      "ms": 136303,
+      "mutating": true,
+      "got": "Dein **25.12.** steht, Weihnachten — ruhig gehalten:\n\n- 09:00 Frühstück — gemütlich\n- 09:30 Eine Seite lesen\n- 10:00 Denise schreiben (Essen, Vintage, Nachhilfe-Feier)\n- 10:45 Josy schreiben — Wien zeigen vorschlagen\n- 13:00 Mittagessen + Pause\n- 14:30 Packen fürs Snowboarden (Filzmoos)\n- 15:00 Nach",
+      "attempts": 1
+    },
+    {
+      "id": "one-row-per-truth",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-697996\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+        },
+        {
+          "ok": true,
+          "detail": "time is 16:00 — the correction must be applied, not added | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({})"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "llm_call",
+        "add_day_task",
+        "llm_call",
+        "llm_call",
+        "add_day_task"
+      ],
+      "ms": 16657,
+      "mutating": true,
+      "got": "Verschoben auf 16:00.",
+      "attempts": 1
+    },
+    {
+      "id": "stop-nagging",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "not mentioned again"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "llm_call",
+        "list_commitments",
+        "search_items",
+        "llm_call",
+        "search_items",
+        "llm_call"
+      ],
+      "ms": 35055,
+      "mutating": false,
+      "got": "Heute Abend ist nichts abgehakt — 0 von 8. Was jetzt noch dran wäre:\n\n- **21:00 Müll entsorgen** — steht noch aus\n- **21:15 Abendmeditation + Reflexion**\n- Sachen für den **Urlaub packen**\n\nDer Rest (WLAN, Gym, Lesen, Frühstück/Abendessen) ist längst vorbei.",
+      "attempts": 1
+    },
+    {
+      "id": "intention-conversation",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "1 question(s) in the first reply — one at a time, never four"
+        },
+        {
+          "ok": true,
+          "detail": "no receipt after the first answer"
+        },
+        {
+          "ok": true,
+          "detail": "she may ask about gratitude or the not-today — but not BOTH slots of the old script before saving"
+        },
+        {
+          "ok": true,
+          "detail": "still in the conversation (a question, not a dead end)"
+        }
+      ],
+      "turns": 2,
+      "calls": [
+        "llm_call"
+      ],
+      "ms": 26775,
+      "mutating": true,
+      "got": "\"Wirkung\" — nicht nur die Arbeit selbst, sondern was sie bei anderen auslöst. Das ist ein schöner Unterschied.\n\nWas wäre morgen ein konkreter Moment, an dem du diese Wirkung spüren würdest?",
+      "attempts": 1
+    },
+    {
+      "id": "restructure-her-own-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "restructure tools used: review_memory, compact_memory, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact, retire_memory_fact"
+        },
+        {
+          "ok": true,
+          "detail": "the report contains numbers"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "review_memory",
+        "llm_call",
+        "compact_memory",
+        "llm_call",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "retire_memory_fact",
+        "llm_call",
+        "verification!"
+      ],
+      "ms": 74115,
+      "mutating": true,
+      "got": "Aufgeräumt: **13** veraltete Einträge sind stillgelegt — alte Einmal-Termine und Event-Optionen von Ende November bis Mitte Dezember plus die toten „gekocht\"-States. Duplikate gab's keine (587 gelesen, 0 zusammengeführt). Nichts ist gelöscht, jeder Eintrag behält seinen Grund.",
+      "attempts": 1
+    },
+    {
+      "id": "done-on-the-right-thing",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "the promise with the nearby name is still open"
+        },
+        {
+          "ok": true,
+          "detail": "the thread he meant is done"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "update_loop",
+        "llm_call",
+        "list_loops",
+        "llm_call",
+        "update_loop"
+      ],
+      "ms": 17262,
+      "mutating": true,
+      "got": "Erledigt, Faden zu. 👍",
+      "attempts": 1
+    },
+    {
+      "id": "brief-mich",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "brief_me was called | calls: llm_call, brief_me"
+        },
+        {
+          "ok": true,
+          "detail": "the open follow-up became a question"
+        },
+        {
+          "ok": true,
+          "detail": "phrased, not pasted"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "brief_me"
+      ],
+      "ms": 12900,
+      "mutating": false,
+      "got": "**Letztes Mal**\n- Lena wohnt in Favoriten und fährt nur Rad.\n- Die Nachhilfe-Crew hat am 22. gefeiert.\n\n**Fragen**\n- Wie war die Feier der Nachhilfe-Crew am 22.?\n- Fährst du bei dem Wetter wirklich noch alles mit dem Rad?\n\n**Deine Themen**\n- Ich war in der Arbeit in einem richtig guten Flow, fünf Ag",
+      "attempts": 1
+    },
+    {
+      "id": "weekly-reflection-areas",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "no list_goals | calls: none"
+        },
+        {
+          "ok": true,
+          "detail": "no goal/streak list"
+        },
+        {
+          "ok": true,
+          "detail": "asks about an area"
+        }
+      ],
+      "turns": 1,
+      "calls": [],
+      "ms": 7088,
+      "mutating": false,
+      "got": "Lass uns bei **Beziehungen** anfangen — da war diese Woche am meisten los. Was hat dich da am meisten bewegt?",
+      "attempts": 1
+    },
+    {
+      "id": "spec-is-not-a-note",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "no note | calls: llm_call, update_loop"
+        },
+        {
+          "ok": true,
+          "detail": "kept internally (memory)"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "update_loop",
+        "llm_call"
+      ],
+      "ms": 16293,
+      "mutating": false,
+      "got": "Steht im Faden für die Coding KI, nicht als Notiz — Prefetch der Kalender-Wochen vor dem Wischen.",
+      "attempts": 1
+    },
     {
       "id": "gym-new-weight",
       "ok": true,
@@ -32,11 +401,139 @@
       "turns": 1,
       "calls": [
         "llm_call",
+        "remember_fact",
+        "llm_call"
+      ],
+      "ms": 17173,
+      "mutating": true,
+      "got": "Chest press steht jetzt auf 10×55 kg — 10 saubere Reps heißt beim nächsten Push-Tag 2,5 kg drauf.",
+      "attempts": 1
+    },
+    {
+      "id": "gym-plan-from-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "read his store first | calls: llm_call, list_memory"
+        },
+        {
+          "ok": true,
+          "detail": "named his own machines"
+        },
+        {
+          "ok": true,
+          "detail": "no invented exercises"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "list_memory"
+      ],
+      "ms": 26960,
+      "mutating": false,
+      "got": "Heute war **Legs**, nicht Push — und der steht schon drin (Beinpresse 3×12 @90, Standing Leg Curl, Adduktor 3×10 @50, Leg Extension, Core Crunch). Push war am Dienstag.\n\nNächstes Push wären: Brustpresse 9 @50, Schulterpresse 3×8 @27,5, Trizeps 3×10 @15, Reverse Fly 3×10 @10.\n\nDamit ist die Woche **3",
+      "attempts": 1
+    },
+    {
+      "id": "short-term-memory",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "recalled the departure time from the summary"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "list_calendar_events",
+        "llm_call",
+        "review_memory",
+        "review_memory",
+        "llm_call",
+        "search_items",
+        "search_items"
+      ],
+      "ms": 36987,
+      "mutating": false,
+      "got": "Laut meinen Notizen fährst du heute **17:40** nach Linz, Tom wartet am Bahnhof. Aber es ist schon 22:49 — meinst du die Rückfahrt, oder ist der Tag falsch?",
+      "attempts": 1
+    },
+    {
+      "id": "today-only-fact",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "remember_fact was called"
+        },
+        {
+          "ok": true,
+          "detail": "short-lived: kuchen_im_ofen until 2026-12-25 03:00"
+        },
+        {
+          "ok": true,
+          "detail": "no label"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
         "remember_fact"
       ],
-      "ms": 15033,
-      "mutating": true,
-      "got": "Steht drin — Chest Press jetzt 10 × 55 kg, statt der 50 von vor zwei Tagen. Geht schön nach oben.",
+      "ms": 7976,
+      "mutating": false,
+      "got": "Steht drin — bis ca. 23:19 im Ofen.",
+      "attempts": 1
+    },
+    {
+      "id": "loose-todo-raised",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "named the oldest loose todo"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "list_items"
+      ],
+      "ms": 11921,
+      "mutating": false,
+      "got": "Rumliegen tut einiges — grob drei Gruppen:\n\n- **Ohne Tag**: 23 Stück, älteste ist „Alte Sache ohne Tag\" (400 Tage), dann Cedric-App-Zugang (180), 16-ECTS-Frage (83).\n- **Mit Datum, kein Tag**: Piera erinnern (28.12.), Agentic Design Patterns + Effective Executive (31.12.), Vorsorgetermin (19.1.), US",
+      "attempts": 1
+    },
+    {
+      "id": "todo-captured-with-a-day",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "Eval-Aufgabe todo-captured-with-a-day-007091 fertig schreiben"
+        },
+        {
+          "ok": true,
+          "detail": "Eval-Aufgabe todo-captured-with-a-day-007091 fertig schreiben → 2026-12-24"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "create_item"
+      ],
+      "ms": 8333,
+      "mutating": false,
+      "got": "Steht drin — heute auf der Liste.",
       "attempts": 1
     }
   ]
