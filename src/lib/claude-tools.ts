@@ -3763,8 +3763,26 @@ async function runTool(
 
       const facts = await getActiveFacts(topic.id);
       if (!facts.length) return topic.title + " has no live facts right now.";
+      // WHEN IT WAS LAST TRUE (2026-12-24). The line used to be only "key: value", so a topic read gave no way
+      // to tell a fresh fact from a stale twin — and that cost a gym set the same day: "core_crunch: 3×12 @
+      // 17,5 kg" (29.11.) and "abdominal_crunch: 32,5 kg (13.12.)" were BOTH live for one exercise, the stale
+      // key carried the exact name he uses, and nothing said which was newer. It does now, on every line.
+      const stamp = (iso: string): string => {
+        const d = new Date(iso);
+        return (
+          String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "."
+        );
+      };
       const lines = facts.map(
-        (f) => "- " + f.key + ": " + f.value + (f.pinned ? " [pinned]" : "")
+        (f) =>
+          "- " +
+          f.key +
+          ": " +
+          f.value +
+          (f.pinned ? " [pinned]" : "") +
+          " (" +
+          stamp(f.updated_at) +
+          ")"
       );
       return (
         topic.title +
