@@ -986,7 +986,11 @@ export const CASES: EvalCase[] = [
     fixture: async (marker) => {
       const db = createServiceClient();
       const old = new Date(Date.now() - 400 * 864e5).toISOString();
-      const title = `Eval-Loose ${marker}: alte Sache ohne Tag`;
+      // NOT "Eval-Loose …" ANY MORE (2026-12-24 21:0x): the planted title looked like a test artefact, and
+      // twice in a row she counted it ("23 Stück") but named only his own todos below it — a title that
+      // announces itself as eval data is a title a careful assistant may skip. The marker stays, at the END,
+      // so the cleanup still finds the row; the old regex ("alte sache ohne tag") still asserts on it.
+      const title = `Alte Sache ohne Tag ${marker}`;
       const { error } = await db.from("items").insert({
         type: "todo",
         title,

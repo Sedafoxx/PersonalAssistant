@@ -1322,12 +1322,24 @@ export async function retrieveMemory(
       );
     });
 
+    // THE CAP IS PER TOPIC AND PER LANE (2026-12-24). It used to be per topic alone, and a busy topic with three
+    // fresher facts then evicted its OWN pinned rules — the very thing "pinned" promises cannot happen.
+    // Measured: after today's gym session Sport held ~10 facts from the last two days; the pinned `chest_press`
+    // fell behind three of them and was NOT in the block for "10 reps 55 kg chest press" (verified: the block
+    // was 2,262 chars and contained no `chest_press`), so the model had no key to reuse and invented
+    // `brustpresse` — a twin key for an exercise he already owns (eval case gym-new-weight went red on exactly
+    // that). Letting pinned bypass the cap outright was tried first and is wrong the other way: a topic with
+    // eleven pinned rules (Zusammenarbeit mit dem Assistenten) then blew the 2,600-char budget and the block
+    // collapsed to 869 chars with two topics in it. So the ceiling stays — one ticket per LANE per topic:
+    // a topic may contribute up to MAX_PER_TOPIC fresh things AND up to MAX_PER_TOPIC standing rules, and no
+    // lane can starve another. Inside a lane a pinned fact still sorts first, so it wins its topic's ticket.
     const perTopic = new Map<string, number>();
     const kept: RankedFact[] = [];
     for (const f of ranked) {
-      const n = perTopic.get(f.topic_id) ?? 0;
+      const laneKey = `${laneOf(f)}:${f.topic_id}`;
+      const n = perTopic.get(laneKey) ?? 0;
       if (n >= MAX_PER_TOPIC) continue;
-      perTopic.set(f.topic_id, n + 1);
+      perTopic.set(laneKey, n + 1);
       kept.push(f);
       if (kept.length >= maxFacts) break;
     }
