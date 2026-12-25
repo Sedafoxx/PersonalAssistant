@@ -205,6 +205,11 @@ music; the **abend routine** and any other routine stay silent (`isMorningRoutin
 - It is **unofficial**: Amazon can change the API and break it. The fallback is Weg A (a Smart-Home skill with a
   virtual switch + an Alexa Routine "when Nova Morgen turns on → play …") — more work, no grey zone.
 - It needs Spotify Premium on the account that Alexa uses for Spotify.
+- **A SPOTIFY MIX IS NOT A PLAYLIST ALEXA CAN CALL** (measured 2026-12-25, his first morning): the linked
+  "Energy Wake Up Mix" is an editorial mix (`37i9dQZF1E…`). Alexa answered "I can't find that playlist" and the
+  device fell back to an Amazon Music **station of the same name** (`Wake-Up Mix-Sender` in the player state).
+  What works is a playlist in **his own Spotify library** (own or followed), which is why the command says
+  "spiele **meine** Playlist <Name> auf Spotify". The Routine tab says this next to the field.
 - The command is a sentence: a playlist name Alexa does not recognise is the one thing that can silently fail —
   hence the **Jetzt abspielen** button, which prints what actually happened.
 

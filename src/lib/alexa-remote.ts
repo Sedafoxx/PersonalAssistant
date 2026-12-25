@@ -213,9 +213,17 @@ export async function playWakePlaylist(device?: string | null): Promise<AlexaSen
   return alexaText(wakeCommand(playlist), device ?? null);
 }
 
-/** The message a routine start sends. Kept in one place so the test and the route cannot drift. */
+/**
+ * The message a routine start sends. Kept in one place so the test and the route cannot drift.
+ *
+ * "MEINE PLAYLIST", not "die Playlist" (2026-12-25, measured): a Spotify MIX (the "Energy Wake Up Mix" he linked
+ * is a 37i9dQZF1E… editorial mix) is not something Alexa can call by name — she answered "I can't find that
+ * playlist" and fell back to an AMAZON MUSIC station of the same name ("Wake-Up Mix-Sender" in the device's
+ * player state). What works is a playlist in HIS OWN Spotify library, and "meine Playlist" is the wording that
+ * sends Alexa there first instead of into Amazon Music's catalogue.
+ */
 export function wakeCommand(name: string): string {
-  return `spiele die Playlist ${name} auf Spotify`;
+  return `spiele meine Playlist ${name} auf Spotify`;
 }
 
 /**
