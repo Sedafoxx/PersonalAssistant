@@ -31,6 +31,7 @@ const unique = `loose-${Date.now()}`;
 const OLD_TITLE = `Eval-Loose ${unique} alte Sache ohne Tag`;
 const TODAY_TITLE = `Eval-Loose ${unique} heute`;
 const DATED_TITLE = `Eval-Loose ${unique} mit Termin`;
+const LATER_TITLE = `Eval-Loose ${unique} im naechsten Monat`;
 
 /**
  * The ceiling on the undated someday list (2026-12-23). Counted WITHOUT the items that belong to an open
@@ -96,6 +97,23 @@ async function main(): Promise<void> {
     due_date: dueAt,
   });
   if (e3) throw new Error(e3.message);
+  // A bucket in the FUTURE is not "someday" either (2026-12-25). readUnscheduled only knew day and week, so a
+  // todo filed under planned_month "2027-01" (Nova, from his 2027 goals) fell into the someday list AND counted
+  // against the ceiling below.
+  const nextMonth = (() => {
+    const [y, m] = logicalDay().slice(0, 7).split("-").map(Number);
+    const d = new Date(Date.UTC(y, m, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  })();
+  const { error: e4 } = await db.from("items").insert({
+    type: "todo",
+    title: LATER_TITLE,
+    status: "active",
+    priority: 3,
+    required: true,
+    planned_month: nextMonth,
+  });
+  if (e4) throw new Error(e4.message);
 
   const ctx = await buildAssistantContext({ intent: "was liegt bei meinen todos noch so rum" });
   const block = blockOf(ctx, "## Ohne Tag");
@@ -141,6 +159,19 @@ async function main(): Promise<void> {
     (datedBlock.split("\n").find((l) => l.includes(unique)) ?? "(not listed)").slice(0, 140)
   );
 
+  // 4c. THE FUTURE BUCKET. A todo for next month is a plan, not a someday: it is out of "Ohne Tag" and in the
+  //     new "## Later" block with the month spelled out.
+  const laterBlock = blockOf(ctx, "## Later");
+  check(
+    "4c. a todo bucketed for a FUTURE month is not someday — it is in \"## Later\" with its date",
+    !block.includes(LATER_TITLE) && laterBlock.includes(LATER_TITLE),
+    laterBlock.includes(LATER_TITLE)
+      ? (laterBlock.split("\n").find((l) => l.includes(LATER_TITLE)) ?? "").slice(0, 140)
+      : block.includes(LATER_TITLE)
+      ? "FALSE POSITIVE: a bucketed todo was listed as someday"
+      : "not in Later either"
+  );
+
   // 5 + 6. THE RATCHETS — counted on the real rows, WITHOUT the ones this test just planted.
   const { data: active } = await db
     .from("items")
@@ -149,7 +180,9 @@ async function main(): Promise<void> {
     .eq("status", "active")
     .is("planned_for", null)
     .is("planned_week", null)
-    .is("due_date", null);
+    .is("due_date", null)
+    .is("planned_month", null)
+    .is("planned_year", null);
   const real = ((active ?? []) as { id: string; title: string }[]).filter((r) => !r.title.includes(unique));
 
   const { data: commitments } = await db.from("commitments").select("item_id").eq("status", "open");

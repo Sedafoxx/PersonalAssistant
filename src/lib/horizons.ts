@@ -51,6 +51,56 @@ export function prevYear(year: string): string {
   return String(Number(year) - 1);
 }
 
+/**
+ * THE BUCKET KEY OF A MONTH/YEAR TODO (2026-12-25). "2027-01" for a month todo, "2027" for a year todo — the
+ * narrower bucket wins, exactly as it does in the lanes. Pure.
+ */
+export function bucketKey(i: { planned_month?: string | null; planned_year?: string | null }): string | null {
+  return i.planned_month ?? i.planned_year ?? null;
+}
+
+/**
+ * WHERE A BUCKET SITS IN TIME, for sorting a list that spans months and years (the "Later" lane). A month is its
+ * first day; a YEAR todo is "sometime this year", so it comes AFTER every month of that year — sorting the raw
+ * keys put "2027" before "2027-01", which reads as "the year first, then January". Pure.
+ */
+export function bucketSortKey(i: { planned_month?: string | null; planned_year?: string | null }): string {
+  if (i.planned_month) return `${i.planned_month}-01`;
+  if (i.planned_year) return `${i.planned_year}-12-31`;
+  return "9999-12-31";
+}
+
+const MONTH_NAMES = [
+  "Jänner",
+  "Februar",
+  "März",
+  "April",
+  "Mai",
+  "Juni",
+  "Juli",
+  "August",
+  "September",
+  "Oktober",
+  "November",
+  "Dezember",
+];
+
+/**
+ * How a future bucket reads to him: "Jänner 2027" (month key) or "2027" (year key) — the date a todo in the
+ * "Later" lane carries, because "later" without a date is the someday list again. Pure; anything unparseable
+ * comes back as null. `whenLabel({ planned_month: "2027-01" }) === "Jänner 2027"`.
+ */
+export function whenLabel(i: { planned_month?: string | null; planned_year?: string | null }): string | null {
+  const key = bucketKey(i);
+  if (!key) return null;
+  if (/^\d{4}-\d{2}$/.test(key)) {
+    const [y, m] = key.split("-").map(Number);
+    const name = MONTH_NAMES[m - 1];
+    return name ? `${name} ${y}` : key;
+  }
+  return /^\d{4}$/.test(key) ? key : null;
+}
+
 export interface Vow {
   id: string;
   horizon: Horizon;

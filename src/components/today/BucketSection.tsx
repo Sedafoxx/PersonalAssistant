@@ -16,6 +16,11 @@ import type { Item } from "@/lib/db";
 // So the SAME block is used for week, month and year — one place owns the cap, the "show all" toggle, the tick
 // and the add field, instead of three copies that drift. `vows` is the qualitative strip that sits above the
 // todos in the section (a direction, no checkbox — see VowLines).
+//
+// THE "LATER" LANE (2026-12-25) reuses it with `hideWhenEmpty`, no `onAdd` and a `label`: a todo bucketed for
+// January 2027 or for the year 2027 is in no section until that horizon arrives, so it sat invisible in the
+// database — and Nova, unable to see it, created it a second time. It reads "Jänner 2027" on the row, because
+// "later" without a date is the someday list again.
 
 export function BucketSection({
   title,
@@ -28,18 +33,25 @@ export function BucketSection({
   onAdd,
   vows,
   collapseAfter = 5,
+  label,
+  hideWhenEmpty = false,
 }: {
   title: string;
   items: Item[];
   emptyHint: string;
-  addPlaceholder: string;
+  addPlaceholder?: string;
   onToggle: (item: Item) => void;
   onOpen: (item: Item) => void;
   onToToday: (item: Item) => void;
-  onAdd: (title: string) => Promise<void>;
+  /** A section without a way to add one (the "Later" lane) simply has no add field. */
+  onAdd?: (title: string) => Promise<void>;
   /** The Vorsatz strip of this horizon (VowLines). Optional: a section can exist without one. */
   vows?: ReactNode;
   collapseAfter?: number;
+  /** A small tag on the right of the row — the date a "Later" todo is bucketed for ("Jänner 2027"). */
+  label?: (item: Item) => string | null;
+  /** Render nothing at all while the list is empty (a lane that is usually empty must not shout). */
+  hideWhenEmpty?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -48,7 +60,7 @@ export function BucketSection({
 
   async function add() {
     const clean = text.trim();
-    if (!clean || adding) return;
+    if (!clean || adding || !onAdd) return;
     setAdding(true);
     try {
       await onAdd(clean);
@@ -57,6 +69,8 @@ export function BucketSection({
       setAdding(false);
     }
   }
+
+  if (items.length === 0 && hideWhenEmpty) return null;
 
   return (
     <section>
@@ -107,6 +121,11 @@ export function BucketSection({
                     {item.title}
                   </span>
                 </button>
+                {label?.(item) && (
+                  <span className="flex-shrink-0 text-[10px] uppercase tracking-wide text-dg-bevel">
+                    {label(item)}
+                  </span>
+                )}
                 {!isDone && (
                   <button
                     onClick={() => onToToday(item)}
@@ -132,25 +151,27 @@ export function BucketSection({
         </ul>
       )}
 
-      <div className="mt-2 flex items-center gap-2">
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void add()}
-          placeholder={addPlaceholder}
-          className="h-10 min-w-0 flex-1 border border-dg-bevel-dark bg-transparent px-3 text-sm text-white placeholder-gray-500 outline-none transition-colors focus:border-dg-cyan"
-        />
-        <button
-          onClick={() => void add()}
-          disabled={!text.trim() || adding}
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-dg-green transition-colors hover:bg-dg-lime disabled:opacity-40"
-          aria-label={`Add for ${title}`}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-          </svg>
-        </button>
-      </div>
+      {onAdd && (
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && void add()}
+            placeholder={addPlaceholder}
+            className="h-10 min-w-0 flex-1 border border-dg-bevel-dark bg-transparent px-3 text-sm text-white placeholder-gray-500 outline-none transition-colors focus:border-dg-cyan"
+          />
+          <button
+            onClick={() => void add()}
+            disabled={!text.trim() || adding}
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-dg-green transition-colors hover:bg-dg-lime disabled:opacity-40"
+            aria-label={`Add for ${title}`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

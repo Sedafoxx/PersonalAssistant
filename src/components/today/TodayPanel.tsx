@@ -9,6 +9,7 @@ import { ItemDetail } from "@/components/sidebar/ItemDetail";
 import { AffirmationBlock } from "@/components/today/AffirmationBlock";
 import { WeekGoalsBlock } from "@/components/today/WeekGoalsBlock";
 import { countdownLabel, dueDay, logicalDay } from "@/lib/dates";
+import { whenLabel } from "@/lib/horizons";
 
 // The Today window: the agreed tasks for the day, the auto-surfaced due /
 // overdue items, and the collapsed backlog you can pull from in one tap.
@@ -25,6 +26,12 @@ interface DayView {
   /** The month and year buckets (migration 0062) — no day, no week. Optional for the same reason as `week`. */
   month?: Item[];
   year?: Item[];
+  /**
+   * THE LATER LANE (2026-12-25) — every open todo bucketed for a month or year that is NOT the current one
+   * (his 2027 goals). Without it those rows were in the database and in no section at all, which is how Nova
+   * came to create one of them twice. The row shows its bucket ("Jänner 2027").
+   */
+  later?: Item[];
   due: Item[];
   backlog: Item[];
   counts: { total: number; done: number; open: number; requiredOpen: number };
@@ -698,6 +705,22 @@ export function TodayPanel({
           onToToday={bucketToToday}
           onAdd={(t) => addBucketTask("year", t)}
           vows={<VowLines horizon="year" vows={vows} onAdd={addVow} onRemove={removeVow} />}
+        />
+
+        {/* LATER (2026-12-25) — a todo for Jänner 2027 or for "2027" is in no section until that horizon arrives,
+            so it used to be visible NOWHERE (and Nova, who builds todos from his 2027 goals, could not see it
+            either and made one twice). Renders only when there is something to show, has no add field (a new
+            horizon is planned in the chat: "im Jänner …"), and prints the date it belongs to — "later" without a
+            date would be the someday list under a new name. */}
+        <BucketSection
+          title="Later"
+          items={view?.later ?? []}
+          emptyHint=""
+          onToggle={toggleDone}
+          onOpen={setDetail}
+          onToToday={bucketToToday}
+          hideWhenEmpty
+          label={(i) => whenLabel(i)}
         />
       </div>
 

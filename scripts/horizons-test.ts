@@ -15,6 +15,10 @@
 //   4. the carry: last month's unfinished month todo moves into this month ONCE; one carried before falls into
 //      the backlog (the same rule his week todos already have).
 //   5. a Vorsatz round-trips per horizon (add → read → duplicate is a no-op → archived → gone).
+//   6. the MODEL's door: create_item when=month|year, update_item planned_month (clears the wider bucket),
+//      save_vow add/duplicate/remove.
+//   7. THE LATER LANE (2026-12-25): a todo bucketed for a FUTURE month/year is not invisible — it is in
+//      getDay().later with its date, and it is NOT in the someday backlog (readUnscheduled).
 
 import { createServiceClient } from "../src/lib/supabase";
 import { logicalDay } from "../src/lib/dates";
@@ -27,15 +31,21 @@ import {
   prevYear,
   parseHorizon,
   linesOf,
+  bucketKey,
+  bucketSortKey,
+  whenLabel,
   addVow,
   getVows,
   archiveVow,
 } from "../src/lib/horizons";
+import { getBacklog } from "../src/lib/backlog";
 
 const db = createServiceClient();
 const unique = `horizon-${Date.now()}`;
 const MONTH_TITLE = `HZN ${unique} Monatsaufgabe`;
 const YEAR_TITLE = `HZN ${unique} Jahresaufgabe`;
+const LATER_MONTH_TITLE = `HZN ${unique} Januar-Aufgabe`;
+const LATER_YEAR_TITLE = `HZN ${unique} Jahr-2027-Aufgabe`;
 const CARRY_TITLE = `HZN ${unique} Uebertrag Monat`;
 const DROP_TITLE = `HZN ${unique} alter Monat`;
 const VOW_TEXT = `Vorsatz ${unique}: offener sein`;
@@ -211,6 +221,88 @@ async function main(): Promise<void> {
     "6c. save_vow adds, reports a duplicate, and removes on remove:true",
     vowTool.success === true && vowToolDup.already === true && vowRemoved.success === true,
     `add=${vowTool.success} dup=${vowToolDup.already} remove=${vowRemoved.success}`
+  );
+
+  // --- 7. THE LATER LANE (2026-12-25) ----------------------------------------
+  // Measured: she turned his 2027 goals into todos in planned_month "2027-01" / planned_year "2027", and the
+  // month/year lanes are THIS month and THIS year — so those rows matched no lane, were in no section of the
+  // Today tab and in no line of Nova's context, and she created one of them a second time on the next turn.
+  check(
+    "7a. whenLabel / bucketKey: a month key reads as a month, a year key as a year, junk as null",
+    whenLabel({ planned_month: "2027-01" }) === "Jänner 2027" &&
+      whenLabel({ planned_year: "2027" }) === "2027" &&
+      bucketKey({ planned_month: "2027-01", planned_year: "2027" }) === "2027-01" &&
+      whenLabel({}) === null &&
+      whenLabel({ planned_month: "quatsch" }) === null,
+    `${whenLabel({ planned_month: "2027-01" })} / ${whenLabel({ planned_year: "2027" })}`
+  );
+  check(
+    "7a2. a YEAR bucket sorts AFTER the months of that year ('sometime in 2027' is not January)",
+    bucketSortKey({ planned_month: "2027-01" }) < bucketSortKey({ planned_year: "2027" }) &&
+      bucketSortKey({ planned_month: "2027-01" }) < bucketSortKey({ planned_month: "2027-02" }),
+    `${bucketSortKey({ planned_month: "2027-01" })} < ${bucketSortKey({ planned_year: "2027" })}`
+  );
+
+  const nextMonthOf = (m: string): string => {
+    const [y, mm] = m.split("-").map(Number);
+    const d = new Date(Date.UTC(y, mm, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  };
+  const nextMonth = nextMonthOf(month);
+  const nextYear = String(Number(year) + 1);
+  const { error: eLater } = await db.from("items").insert([
+    {
+      type: "todo",
+      title: LATER_MONTH_TITLE,
+      status: "active",
+      priority: 3,
+      required: true,
+      planned_month: nextMonth,
+    },
+    {
+      type: "todo",
+      title: LATER_YEAR_TITLE,
+      status: "active",
+      priority: 3,
+      required: true,
+      planned_year: nextYear,
+    },
+  ]);
+  if (eLater) throw new Error(eLater.message);
+
+  const view3 = await getDay(day);
+  const laterMonth = view3.later.find((i) => i.title === LATER_MONTH_TITLE);
+  const laterYear = view3.later.find((i) => i.title === LATER_YEAR_TITLE);
+  check(
+    "7b. a todo for the NEXT month is in the later lane with its date — and in no current lane, no backlog",
+    laterMonth != null &&
+      whenLabel(laterMonth) === whenLabel({ planned_month: nextMonth }) &&
+      !view3.month.some((i) => i.title === LATER_MONTH_TITLE) &&
+      !view3.year.some((i) => i.title === LATER_MONTH_TITLE) &&
+      !view3.backlog.some((i) => i.title === LATER_MONTH_TITLE) &&
+      !view3.today.some((i) => i.title === LATER_MONTH_TITLE),
+    `later=${!!laterMonth} month=${view3.month.some((i) => i.title === LATER_MONTH_TITLE)} backlog=${view3.backlog.some(
+      (i) => i.title === LATER_MONTH_TITLE
+    )}`
+  );
+  check(
+    "7c. a todo for NEXT year is in the same lane, AFTER the sooner month (soonest first)",
+    laterYear != null &&
+      whenLabel(laterYear) === nextYear &&
+      view3.later.indexOf(laterMonth!) < view3.later.indexOf(laterYear),
+    `order: ${view3.later
+      .filter((i) => i.title.includes(unique))
+      .map((i) => whenLabel(i))
+      .join(" < ")}`
+  );
+  const backlogNow = await getBacklog();
+  const somedayTitles = backlogNow.unscheduled.map((u) => u.title);
+  check(
+    "7d. readUnscheduled does NOT call a future bucket 'someday' (the ceiling must not count it)",
+    !somedayTitles.includes(LATER_MONTH_TITLE) && !somedayTitles.includes(LATER_YEAR_TITLE),
+    somedayTitles.includes(LATER_MONTH_TITLE) || somedayTitles.includes(LATER_YEAR_TITLE)
+      ? "FALSE POSITIVE: a bucketed todo is in the someday list"
+      : "absent from unscheduled"
   );
 
   await cleanup();
