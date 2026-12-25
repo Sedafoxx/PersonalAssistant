@@ -114,6 +114,9 @@
     "suggestions": "node --env-file=.env.local scripts/suggestions.mjs",
     "ask:prepare": "node --env-file=.env.local scripts/prepare-skill.mjs",
     "ask:smoke": "node --env-file=.env.local --import tsx scripts/alexa-smoke.ts",
+    "alexa:login": "node --env-file=.env.local scripts/alexa-login.mjs",
+    "alexa:play": "node --env-file=.env.local --import tsx scripts/alexa-play.ts",
+    "alexa:wake:test": "node --env-file=.env.local --import tsx scripts/alexa-wake-test.ts",
     "ask:features": "node --env-file=.env.local --import tsx scripts/feature-test.ts",
     "agent": "node --env-file=.env.local scripts/coding-agent-server.mjs",
     "agent:test": "node --env-file=.env.local --import tsx scripts/agent-test.ts",
@@ -155,6 +158,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.4",
+    "alexa-cookie2": "^5.0.7",
+    "alexa-remote2": "^9.0.0",
     "ask-sdk-core": "^2.14.0",
     "ask-sdk-model": "^1.86.0",
     "googleapis": "^173.0.0",

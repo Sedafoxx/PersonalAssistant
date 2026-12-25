@@ -162,3 +162,54 @@ console). For a personal grocery list, CA mode is fine and simpler.
 | "Unable to reach the requested skill" | Endpoint cert type must be `Wildcard` (Vercel = `*.vercel.app` wildcard); re-run `npm run ask:deploy`, wait a couple of minutes, retry |
 | "That skill is not enabled" | Say "Alexa, enable personal assistant" on the same Amazon account used for `ask configure` |
 | Wrong list type | The `ListType` slot resolves "groceries/supermarket/food"→grocery, "shopping/household"→shopping; unqualified adds default to grocery |
+
+---
+
+# The wake-up playlist: start the morning routine → music (2026-12-25)
+
+A second, **unofficial** channel, used only for one thing: when the **morgen routine** is started in the Routine
+tab, the Echo plays the wake-up playlist on Spotify.
+
+**Why not the skill above:** a CUSTOM skill can only play its own audio. It cannot start Spotify, and it cannot
+fire an Alexa Routine. What can is the same channel the Alexa app on a phone uses — a **text command**, i.e.
+exactly what you would type in the app: *"spiele die Playlist Energy Wake Up Mix auf Spotify"*.
+(`src/lib/alexa-remote.ts`, library `alexa-remote2`, the same thing Home Assistant's `alexa_media` does.)
+
+## What you run — once
+
+```
+npm run alexa:login
+```
+
+It opens a small proxy on `http://127.0.0.1:3456`. Open that URL in your browser and sign in to Amazon (the 2FA
+code goes to your phone). The script writes into `app_settings`:
+
+| key | what |
+|---|---|
+| `alexa_auth` | cookie + refresh token (never a password) — the server only ever uses this |
+| `alexa_devices` | the Echos on the account, so the Routine tab has a picker without logging in |
+| `alexa_device` | the first Echo, if none was chosen yet |
+| `alexa_wake_playlist_name` | the Spotify name, which is what Alexa is told to play |
+
+Re-run it if Amazon ever invalidates the cookie (the library refreshes it on its own and writes the refreshed one
+back, so normally never).
+
+## What you change on the website
+
+Routine tab → **Weck-Playlist**: paste a Spotify link (the real name is read off Spotify's public oEmbed), pick
+the Echo, and press **Jetzt abspielen** to prove the chain. Starting the **morgen routine** then starts the
+music; the **abend routine** and any other routine stay silent (`isMorningRoutine`).
+
+## The honest limits
+
+- It is **unofficial**: Amazon can change the API and break it. The fallback is Weg A (a Smart-Home skill with a
+  virtual switch + an Alexa Routine "when Nova Morgen turns on → play …") — more work, no grey zone.
+- It needs Spotify Premium on the account that Alexa uses for Spotify.
+- The command is a sentence: a playlist name Alexa does not recognise is the one thing that can silently fail —
+  hence the **Jetzt abspielen** button, which prints what actually happened.
+
+```
+npm run alexa:play                     # sends the wake-up playlist now (CLI)
+npm run alexa:play -- "pause"          # any sentence, exactly as typed in the Alexa app
+npm run alexa:wake:test                # the cheap test tier: settings, name resolution, command shape
+```
