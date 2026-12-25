@@ -136,8 +136,14 @@ alexaCookie.generateAlexaCookie(undefined, undefined, config, async (err, result
         (e) => (e ? reject(e) : resolve())
       );
     });
+    // THE READABLE NAME IS accountName ("Dimitris Echo Dot"), and "This Device" is the app device the login
+    // itself registered — filtered out, or the picker shows a phantom next to his speaker.
     const devices = Object.entries(alexa.serialNumbers ?? {})
-      .map(([serial, d]) => ({ serial, name: String(d.deviceName ?? d.friendlyName ?? serial) }))
+      .map(([serial, d]) => ({
+        serial,
+        name: String(d.accountName ?? d._name ?? d.deviceName ?? d.friendlyName ?? serial).trim(),
+      }))
+      .filter((d) => !/^this device$/i.test(d.name))
       .sort((a, b) => a.name.localeCompare(b.name));
     await setSetting("alexa_devices", JSON.stringify(devices));
     console.log(`Echos gefunden: ${devices.map((d) => d.name).join(", ") || "(keiner)"}`);
