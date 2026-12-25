@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaultRoutineFor } from "@/lib/routines";
+import { WakePlaylist } from "./WakePlaylist";
 
 // THE ROUTINE TAB (2026-11-29). His ask, verbatim: "i can create a routine and i can build routine blocks. when i
 // then start the timer, the routine starts with the first routine block e.g. stretching. it is a timer going to 5
@@ -180,6 +181,16 @@ export function RoutinePanel() {
       startedAt: at,
       blockStartedAt: at,
       finished: [],
+    });
+    // THE MUSIC (2026-12-25). Starting a routine was pure client state until now — the server never heard about
+    // it, so there was nothing to hang the wake-up playlist on. Fired and not awaited: a 5-minute stretch must not
+    // wait for Amazon, and the server itself decides whether THIS routine earns music (only the "morgen" one).
+    void fetch("/api/routine/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ routineId: target.id, routineTitle: target.title }),
+    }).catch(() => {
+      // the stopwatch runs whether or not Alexa answers
     });
   }
 
@@ -575,6 +586,8 @@ export function RoutinePanel() {
               </div>
             </>
           )}
+
+          <WakePlaylist />
         </>
       )}
     </div>

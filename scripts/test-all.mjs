@@ -62,6 +62,7 @@ const TESTS = [
   { file: "memory-shortlived-test.ts", tier: "cheap", what: "the short-lived tier: a fact with an expiry is shown now, gone after, retired by the sweep (2026-12-23)" },
   { file: "loose-todos-test.ts", tier: "cheap", what: "the someday list reaches the context: dayless todos with their age, capped, oldest first (2026-12-23)" },
   { file: "horizons-test.ts", tier: "cheap", what: "the four horizons on Today: month and year buckets, the monthly carry, and the Vorsatz per horizon (2026-12-25)" },
+  { file: "alexa-wake-test.ts", tier: "cheap", what: "the wake-up playlist: settings round-trip, Spotify name from the link, the command shape, only the morning routine plays (2026-12-25)" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
   { file: "memory-slots-test.ts", tier: "cheap", what: "the slot vocabulary the extractor reuses (topics + matching keys)" },
   { file: "day-phase-test.ts", tier: "cheap", what: "the assistant knows what time it is: the parts of the day, and what each one means for advice" },
