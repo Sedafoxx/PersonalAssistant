@@ -18,7 +18,7 @@ import { listUpcomingEvents, createEvent } from "./calendar";
 import { getDay, getDayMetrics, listLeftovers, findDayTaskByTitle } from "./day";
 import { getMilestonesByGoal, type Milestone } from "./milestones";
 import { dayPhaseLine, dueDay, logicalDay } from "./dates";
-import type { VowsByHorizon } from "./horizons";
+import { whenLabel, bucketKey, type VowsByHorizon } from "./horizons";
 import {
   retrieveMemory,
   upsertFact,
@@ -324,6 +324,7 @@ export async function buildAssistantContext(
   let dayWeek: Item[] = [];
   let dayMonth: Item[] = [];
   let dayYear: Item[] = [];
+  let dayLater: Item[] = [];
   let dayVows: VowsByHorizon = { day: [], week: [], month: [], year: [] };
   let dayLoose: Item[] = [];
   try {
@@ -335,6 +336,7 @@ export async function buildAssistantContext(
     dayWeek = day.week.slice(0, 10);
     dayMonth = day.month.slice(0, 10);
     dayYear = day.year.slice(0, 10);
+    dayLater = day.later.slice(0, 10);
     dayVows = day.vows;
     dayLoose = day.backlog;
   } catch {
@@ -343,6 +345,7 @@ export async function buildAssistantContext(
     dayWeek = [];
     dayMonth = [];
     dayYear = [];
+    dayLater = [];
     dayLoose = [];
   }
 
@@ -418,6 +421,21 @@ export async function buildAssistantContext(
           ...dayMonth.map((i) => `- [month] ${i.status === "done" ? "[done] " : ""}${i.title}`),
           ...dayYear.map((i) => `- [year] ${i.status === "done" ? "[done] " : ""}${i.title}`),
         ].join("\n")
+    );
+  }
+
+  // LATER (2026-12-25). The two lanes above are THIS month and THIS year, so a todo bucketed for a future
+  // horizon matched nothing and existed only in the database — measured the day this was written: she derived
+  // todos from his 2027 goals, filed them in planned_month "2027-01" / planned_year "2027", and created one of
+  // them AGAIN on the next turn ("nichts doppelt angelegt" — a claim that was false) because it was invisible
+  // here. The date is printed with every line: "later" without a date would be the someday list under a new
+  // name, and he has spent two rounds getting that list down.
+  if (dayLater.length) {
+    parts.push(
+      `## Later (already bucketed for a LATER month or year — these EXIST in the Today tab, date is the bucket; do NOT create them again)\n` +
+        dayLater
+          .map((i) => `- [${whenLabel(i) ?? bucketKey(i) ?? "?"}] ${i.title}`)
+          .join("\n")
     );
   }
 

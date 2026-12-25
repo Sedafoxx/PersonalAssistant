@@ -196,6 +196,13 @@ async function readUnscheduled(): Promise<UnscheduledTodo[]> {
       .is("planned_for", null)
       .is("planned_week", null)
       .is("due_date", null)
+      // A MONTH OR YEAR BUCKET IS A HORIZON, NOT "SOMEDAY" (2026-12-25). The four wide lanes were added that
+      // day and this query only knew day and week, so a todo he (or Nova, from his 2027 goals) filed under
+      // planned_month "2027-01" or planned_year "2027" dropped straight into "## Ohne Tag (Irgendwann)" and
+      // counted against LOOSE_CEILING — the someday list growing with work that already has a date. The Today
+      // tab's own backlog lane (getDay) had it right from the start; this one did not.
+      .is("planned_month", null)
+      .is("planned_year", null)
       .order("priority", { ascending: true })
       .order("created_at", { ascending: true })
       .limit(MAX_UNSCHEDULED);

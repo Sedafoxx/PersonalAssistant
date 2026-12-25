@@ -8,6 +8,7 @@ import {
   yearKey,
   prevMonth,
   prevYear,
+  bucketSortKey,
   getVowsByHorizon,
   type VowsByHorizon,
 } from "./horizons";
@@ -44,6 +45,13 @@ export interface DayView {
   month: Item[];
   /** The YEAR bucket (migration 0062) — a todo for "this year"; the loosest bucket, so it takes a row last. */
   year: Item[];
+  /**
+   * THE LATER LANE (2026-12-25). `month` and `year` are THIS month and THIS year — a todo bucketed for a future
+   * horizon (planned_month "2027-01", planned_year "2027") matched no lane at all and vanished from the tab AND
+   * from Nova's context. Measured that day: she turned his 2027 goals into todos in exactly those buckets and
+   * then, one turn later, created one of them a second time because she could not see the first.
+   */
+  later: Item[];
   /** The Vorsätze per horizon: qualitative lines, read in their section, no checkbox (migration 0062). */
   vows: VowsByHorizon;
   due: Item[];
@@ -323,6 +331,24 @@ export async function getDay(day?: string): Promise<DayView> {
     )
     .sort(sortBucket);
 
+  // LATER (2026-12-25): every open month/year todo whose bucket is NOT the current one — almost always a FUTURE
+  // horizon (his 2027 goals), occasionally a stray past one no carry reached. Soonest first, by the bucket key.
+  // A ticked one is left out: a done todo has no horizon, and "Later" is a plan, not a record.
+  const later = all
+    .filter(
+      (i) =>
+        i.status === "active" &&
+        noDayNoWeek(i) &&
+        ((i.planned_month != null && i.planned_month !== monthOf) ||
+          (i.planned_month == null && i.planned_year != null && i.planned_year !== yearOf))
+    )
+    .sort((a, b) => {
+      const ak = bucketSortKey(a);
+      const bk = bucketSortKey(b);
+      if (ak !== bk) return ak.localeCompare(bk);
+      return sortBucket(a, b);
+    });
+
   // A week (or month, or year) todo is NOT backlog: the backlog is "someday", those are buckets. Without the
   // extra conditions every bucket item would appear twice on the same screen.
   const backlog = all
@@ -340,7 +366,18 @@ export async function getDay(day?: string): Promise<DayView> {
   const open = total - done;
   const requiredOpen = today.filter((i) => i.status !== "done" && i.required).length;
 
-  return { date, today, week, month, year, vows, due, backlog, counts: { total, done, open, requiredOpen } };
+  return {
+    date,
+    today,
+    week,
+    month,
+    year,
+    later,
+    vows,
+    due,
+    backlog,
+    counts: { total, done, open, requiredOpen },
+  };
 }
 
 /**
