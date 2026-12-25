@@ -1,3 +1,5 @@
+import http from "node:http";
+
 // ALEXA LOGIN — run this ONCE, locally (2026-12-25).
 //
 //   npm run alexa:login
@@ -54,24 +56,75 @@ const config = {
   proxyLogLevel: "info",
 };
 
-console.log("Alexa-Login läuft. Gleich erscheint eine URL (http://127.0.0.1:3456/…).\n");
+const PROXY_URL = "http://127.0.0.1:3456/";
+
+// A CRASH MUST BE VISIBLE (2026-12-25). "Die Website ist nicht erreichbar" is exactly what a silent exit looks
+// like from the browser: the proxy dies with the process. So nothing is swallowed here — an unhandled rejection
+// prints its reason and the script keeps the proxy up.
+process.on("unhandledRejection", (e) => console.error("\n(ignoriert, Proxy läuft weiter)", e?.message ?? e));
+process.on("uncaughtException", (e) => console.error("\n(Fehler im Hintergrund, Proxy läuft weiter)", e?.message ?? e));
+
+/**
+ * ANSWER FROM THE TERMINAL, NOT FROM THE BROWSER. Every 5 s the script asks its own proxy whether it answers, so
+ * the window says where the problem is: proxy down (script side) or proxy up and the browser cannot reach it.
+ */
+let said = false;
+function selfCheck() {
+  const req = http.get(PROXY_URL, (res) => {
+    res.resume();
+    if (!said) {
+      said = true;
+      console.log(`\n[proxy] antwortet (HTTP ${res.statusCode}) — ${PROXY_URL} ist offen.`);
+      console.log(`        Genau diese Adresse im Browser öffnen (nicht "localhost", nicht am Handy).`);
+      console.log(`        Der 2FA-Code kommt aufs Handy; dieses Fenster offen lassen.\n`);
+    }
+  });
+  req.on("error", (e) => {
+    said = false;
+    console.log(`[proxy] NICHT erreichbar: ${e.message}`);
+  });
+  req.end();
+}
+const heartbeat = setInterval(selfCheck, 5000);
+setTimeout(() => {
+  console.error("\n10 Minuten ohne Login — abgebrochen. Einfach neu starten: npm run alexa:login");
+  alexaCookie.stopProxyServer();
+  process.exit(1);
+}, 10 * 60_000).unref();
+
+console.log("Alexa-Login läuft. Der Proxy startet gleich auf http://127.0.0.1:3456/ …\n");
 
 alexaCookie.generateAlexaCookie(undefined, undefined, config, async (err, result) => {
+  // THE FIRST CALLBACK IS NOT A FAILURE (2026-12-25, his first attempt): with proxyOnly the library reports
+  // "Please open http://127.0.0.1:3456/ with your browser …" AS AN ERROR, while the proxy keeps running and the
+  // callback fires again once the login is done.
+  //
+  // "Login unsuccessfull …" is the AUTOMATIC attempt Amazon refused (captcha, 2FA) — also not fatal: that is the
+  // whole reason the proxy exists. Only a broken proxy or a finished login ends this script.
+  //
+  // AND NOTHING TO `finally` (his second attempt, "die Website sagt nicht erreichbar"): the first version wrapped
+  // the whole callback in try/finally with stopProxyServer() + process.exit() in the finally — so the early
+  // `return` above still ran it and killed the proxy an instant after printing the URL. Only the paths below
+  // that END the login may stop it now.
+  if (!result?.csrf && err && /Please open http|Login unsuccessfull/i.test(err.message ?? "")) {
+    if (!said) console.log("\n➜  Im Browser öffnen: http://127.0.0.1:3456/  und mit Amazon anmelden.\n");
+    return;
+  }
+
+  const finish = (code) => {
+    clearInterval(heartbeat);
+    alexaCookie.stopProxyServer();
+    process.exit(code);
+  };
+
+  if (err || !result || !result.csrf) {
+    console.error(`\nLogin fehlgeschlagen: ${err?.message ?? "keine Daten zurückbekommen"}`);
+    finish(1);
+    return;
+  }
+
   try {
-    // THE FIRST CALLBACK IS NOT A FAILURE (2026-12-25, his first attempt): with proxyOnly the library reports
-    // "Please open http://127.0.0.1:3456/ with your browser …" AS AN ERROR, while the proxy keeps running and
-    // the callback fires again once the login is done. Treating that error as fatal stopped the proxy — so the
-    // browser got ERR_CONNECTION_REFUSED (-102) the moment he opened the URL. Wait instead.
-    if (err && !result?.csrf && /Please open http/i.test(err.message ?? "")) {
-      console.log("\n➜  Jetzt im Browser öffnen: http://127.0.0.1:3456/  und mit Amazon anmelden.");
-      console.log("   (Der 2FA-Code kommt aufs Handy. Dieses Fenster offen lassen — es meldet sich, wenn's fertig ist.)\n");
-      return;
-    }
-    if (err || !result || !result.csrf) {
-      console.error(`\nLogin fehlgeschlagen: ${err?.message ?? "keine Daten zurückbekommen"}`);
-      alexaCookie.stopProxyServer();
-      process.exit(1);
-    }
+    clearInterval(heartbeat);
     console.log("\nLogin ok — Token werden gespeichert …");
     await setSetting("alexa_auth", JSON.stringify(result));
 
@@ -109,11 +162,9 @@ alexaCookie.generateAlexaCookie(undefined, undefined, config, async (err, result
     }
 
     console.log("\nFertig. Im Routine-Tab testet 'Jetzt abspielen' die Kette, dann startet die Morgenroutine die Musik.");
+    finish(0);
   } catch (e) {
     console.error(`\nFehler beim Speichern: ${e.message}`);
-    process.exitCode = 1;
-  } finally {
-    alexaCookie.stopProxyServer();
-    process.exit(process.exitCode ?? 0);
+    finish(1);
   }
 });
