@@ -174,6 +174,9 @@ function main(): void {
   // teaches the wrong budget. The headroom is deliberate: 1,100 characters of room under the advertised ceiling,
   // because every sentence added here rides on EVERY turn.
   check(
+    // RAISED FROM 24800 TO 25200 ON 2026-12-25: HORIZONTE & VORSÄTZE — the Today tab's four sections and the
+    // Vorsatz. His words to Nova ("ich will dass du die todos und qualitativen ziele zuordnest") were answered
+    // with goal_id links because the model had no word for a bucket or for a Vorsatz. Measured 25,155.
     // RAISED FROM 24400 TO 24800 ON 2026-12-23: LOOSE TODOS — the someday list is in the context now (30 dayless
     // todos, oldest 179 days, none of them ever visible to her), and she needs to know what to DO with them.
     // Measured 24,770.
@@ -199,8 +202,8 @@ function main(): void {
     // RAISED FROM 22500 TO 22700 ON 2026-12-20: ONE rule he asked for by name (his spec of 2026-12-19): "brief mich"
     // → brief_me. Written as one line; the raise (+200) is smaller than the line, so the next growth has to come out
     // of the persona again.
-    "5. the persona stays under 24800 characters (it rides on every single turn)",
-    SYSTEM_PROMPT.length < 24800,
+    "5. the persona stays under 25200 characters (it rides on every single turn)",
+    SYSTEM_PROMPT.length < 25200,
     `${SYSTEM_PROMPT.length} chars`
   );
 
@@ -239,6 +242,11 @@ function main(): void {
   // sure it cannot silently grow back in the meantime.
   const catalogue = JSON.stringify(TOOL_DEFINITIONS).length;
   check(
+    // RAISED FROM 51_800 TO 53_500 ON 2026-12-25: the four horizons and the Vorsatz. `update_item` gained
+    // planned_week/planned_month/planned_year (the week bucket REALLY was not writable before), create_item's
+    // `when` gained month|year, and ONE new tool `save_vow` for the qualitative line. His own words to Nova on
+    // the day ("ordne die todos und qualitativen ziele zu") were answered with goal_id links, because the model
+    // had no tool and no word for any of it. Measured 53,408. Every other growth still comes out of the catalogue.
     // RAISED FROM 51_400 TO 51_800 ON 2026-12-23: ONE new property on create_item — `when`
     // ("today"|"week"|"someday") plus one sentence in its description. Reason: 14 of the 31 loose todos were born
     // in that one tool because it had NO way to name a day, so a todo captured in chat could only be undated.
@@ -249,8 +257,8 @@ function main(): void {
     // RAISED FROM 50_500 TO 51_200 ON 2026-12-20, for ONE new tool: brief_me (his spec of 2026-12-19). It is not
     // drift — a capability that did not exist — and its schema is two fields and two lines of description; that
     // measured 700 characters. Every other growth still has to come out of the catalogue.
-    "7a. the tool catalogue does not GROW past 51.8k chars (it is re-sent on every single call; it may only shrink)",
-    catalogue <= 51_800,
+    "7a. the tool catalogue does not GROW past 53.5k chars (it is re-sent on every single call; it may only shrink)",
+    catalogue <= 53_500,
     `${catalogue} chars`
   );
 

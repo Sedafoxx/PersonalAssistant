@@ -18,6 +18,7 @@ import { listUpcomingEvents, createEvent } from "./calendar";
 import { getDay, getDayMetrics, listLeftovers, findDayTaskByTitle } from "./day";
 import { getMilestonesByGoal, type Milestone } from "./milestones";
 import { dayPhaseLine, dueDay, logicalDay } from "./dates";
+import type { VowsByHorizon } from "./horizons";
 import {
   retrieveMemory,
   upsertFact,
@@ -321,6 +322,9 @@ export async function buildAssistantContext(
   let dayTotal = 0;
   let dayDue: Item[] = [];
   let dayWeek: Item[] = [];
+  let dayMonth: Item[] = [];
+  let dayYear: Item[] = [];
+  let dayVows: VowsByHorizon = { day: [], week: [], month: [], year: [] };
   let dayLoose: Item[] = [];
   try {
     const day = await getDay();
@@ -329,11 +333,16 @@ export async function buildAssistantContext(
     dayTotal = day.counts.total;
     dayDue = day.due.slice(0, 10);
     dayWeek = day.week.slice(0, 10);
+    dayMonth = day.month.slice(0, 10);
+    dayYear = day.year.slice(0, 10);
+    dayVows = day.vows;
     dayLoose = day.backlog;
   } catch {
     dayTasks = [];
     dayDue = [];
     dayWeek = [];
+    dayMonth = [];
+    dayYear = [];
     dayLoose = [];
   }
 
@@ -385,6 +394,30 @@ export async function buildAssistantContext(
     parts.push(
       `## This week (week todos — no day yet; pull one into today only if he wants)\n` +
         dayWeek.map((i) => `- ${i.status === "done" ? "[done] " : ""}${i.title}`).join("\n")
+    );
+  }
+
+  // DIE VIER HORIZONTE (2026-12-25). The Today tab has four sections — Daily / Weekly / Monthly / Yearly — and
+  // each holds todos AND qualitative Vorsätze. He asked the model to "die todos und qualitativen ziele zuordnen"
+  // and the model could not: it did not know the sections existed (nothing carried them) and had no words for
+  // them. This block is the words. A Vorsatz is a direction, not a task: it is never ticked, never counted,
+  // never turned into a goal.
+  if (dayVows.week.length || dayVows.month.length || dayVows.year.length || dayVows.day.length) {
+    const line = (label: string, xs: string[]): string => (xs.length ? `- ${label}: ${xs.join(" · ")}` : "");
+    parts.push(
+      `## Vorsätze (Today-tab sections: Daily / Weekly / Monthly / Yearly — qualitative, NOT todos, no checkbox, never count them)\n` +
+        [line("daily", dayVows.day), line("weekly", dayVows.week), line("monthly", dayVows.month), line("yearly", dayVows.year)]
+          .filter(Boolean)
+          .join("\n")
+    );
+  }
+  if (dayMonth.length || dayYear.length) {
+    parts.push(
+      `## This month and this year (the Monthly / Yearly sections — no day, no week; "ordne zu" means a BUCKET, not a goal_id)\n` +
+        [
+          ...dayMonth.map((i) => `- [month] ${i.status === "done" ? "[done] " : ""}${i.title}`),
+          ...dayYear.map((i) => `- [year] ${i.status === "done" ? "[done] " : ""}${i.title}`),
+        ].join("\n")
     );
   }
 

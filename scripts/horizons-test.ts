@@ -19,6 +19,7 @@
 import { createServiceClient } from "../src/lib/supabase";
 import { logicalDay } from "../src/lib/dates";
 import { getDay, addMonthTask, addYearTask, moveBucketTaskToDay, carryMonthTodos } from "../src/lib/day";
+import { executeTool } from "../src/lib/claude-tools";
 import {
   monthKey,
   yearKey,
@@ -165,6 +166,51 @@ async function main(): Promise<void> {
   check(
     "5b. archiving takes it off the list without deleting the row",
     archived && !list2.some((v) => v.text === VOW_TEXT)
+  );
+
+  // --- 6. the MODEL's door (2026-12-25) --------------------------------------
+  // His words to Nova: "ich will dass du die todos und qualitativen ziele zuordnest" — and she answered with
+  // goal_id links, because update_item could not write a month/year bucket and no tool existed for a Vorsatz.
+  const toolMonth = `HZN ${unique} Tool-Monat`;
+  const created = JSON.parse(
+    await executeTool("create_item", { type: "todo", title: toolMonth, when: "month" })
+  ) as { success?: boolean; item?: { id: string; planned_month?: string | null } };
+  check(
+    "6a. create_item when='month' lands in the month bucket",
+    created.success === true && created.item?.planned_month === month,
+    `planned_month=${created.item?.planned_month ?? "?"}`
+  );
+
+  const toolYear = `HZN ${unique} Tool-Jahr`;
+  const createdYear = JSON.parse(
+    await executeTool("create_item", { type: "todo", title: toolYear, when: "year" })
+  ) as { success?: boolean; item?: { id: string } };
+  const movedToMonth = createdYear.item
+    ? (JSON.parse(
+        await executeTool("update_item", { id: createdYear.item.id, planned_month: month })
+      ) as { success?: boolean; item?: { planned_month?: string | null; planned_year?: string | null } })
+    : null;
+  check(
+    "6b. update_item planned_month moves a year todo AND clears the year bucket",
+    movedToMonth?.success === true &&
+      movedToMonth.item?.planned_month === month &&
+      movedToMonth.item?.planned_year == null,
+    `planned_month=${movedToMonth?.item?.planned_month ?? "?"} planned_year=${movedToMonth?.item?.planned_year ?? "null"}`
+  );
+
+  const vowTool = JSON.parse(
+    await executeTool("save_vow", { horizon: "year", text: VOW_TEXT + " via tool" })
+  ) as { success?: boolean; already?: boolean };
+  const vowToolDup = JSON.parse(
+    await executeTool("save_vow", { horizon: "year", text: VOW_TEXT + " via tool" })
+  ) as { success?: boolean; already?: boolean };
+  const vowRemoved = JSON.parse(
+    await executeTool("save_vow", { horizon: "year", text: VOW_TEXT + " via tool", remove: true })
+  ) as { success?: boolean };
+  check(
+    "6c. save_vow adds, reports a duplicate, and removes on remove:true",
+    vowTool.success === true && vowToolDup.already === true && vowRemoved.success === true,
+    `add=${vowTool.success} dup=${vowToolDup.already} remove=${vowRemoved.success}`
   );
 
   await cleanup();
