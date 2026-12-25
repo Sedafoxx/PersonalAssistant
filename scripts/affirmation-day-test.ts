@@ -76,7 +76,10 @@ function wiringChecks(): void {
   const api = read("src/app/api/affirmations/route.ts");
 
   const atBlock = today.indexOf("<WeekGoalsBlock day={date} />");
-  const atWeekList = today.indexOf("<span>This week</span>");
+  // THE WEEK SECTION IS CALLED "Weekly" SINCE 2026-12-25 (his four-horizon Today tab: Daily / Weekly /
+  // Monthly / Yearly — the section is the same BucketSection now, its title is the horizon's name). The
+  // assertion is unchanged: the weekly lines must still sit ABOVE the weekly todos.
+  const atWeekList = today.indexOf('title="Weekly"');
   check(
     "3a the week lines sit ABOVE the week list ('above the weekly todos')",
     atBlock > 0 && atWeekList > 0 && atBlock < atWeekList,

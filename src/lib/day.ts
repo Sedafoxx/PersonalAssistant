@@ -3,6 +3,14 @@ import { createItem, updateItem, type Item } from "./db";
 import { getGoals } from "./goals";
 import { kindHasStreak } from "./goal-kind";
 import { dueDay, logicalDay } from "./dates";
+import {
+  monthKey,
+  yearKey,
+  prevMonth,
+  prevYear,
+  getVowsByHorizon,
+  type VowsByHorizon,
+} from "./horizons";
 
 // Day-window logic for the "Today" view. Deliberately self-contained: it owns
 // a tiny local-day helper (Europe/Vienna) rather than importing coach.ts, to
@@ -32,13 +40,19 @@ export interface DayView {
    * with a `planned_week` and NO day are here, so this list and `today` can never show the same row.
    */
   week: Item[];
+  /** The MONTH bucket (migration 0062) — a todo for "this month", no day, no week. */
+  month: Item[];
+  /** The YEAR bucket (migration 0062) — a todo for "this year"; the loosest bucket, so it takes a row last. */
+  year: Item[];
+  /** The Vorsätze per horizon: qualitative lines, read in their section, no checkbox (migration 0062). */
+  vows: VowsByHorizon;
   due: Item[];
   backlog: Item[];
   counts: { total: number; done: number; open: number; requiredOpen: number };
 }
 
 const TODO_COLS =
-  "id,type,title,content,priority,status,tags,due_date,notification_time,xp_awarded,planned_for,planned_time,planned_week,day_order,required,goal_id,milestone_id,resolved_at,created_at,updated_at";
+  "id,type,title,content,priority,status,tags,due_date,notification_time,xp_awarded,planned_for,planned_time,planned_week,planned_month,planned_year,day_order,required,goal_id,milestone_id,resolved_at,created_at,updated_at";
 
 // Supabase builders are PromiseLike (not Promise) — never call .catch() on one;
 // await inside a try/catch instead.
@@ -207,6 +221,8 @@ export async function expireStaleHabitTodos(day?: string): Promise<number> {
 export async function getDay(day?: string): Promise<DayView> {
   const date = isDayString(day) ? day : localDay();
   const weekOf = weekStart(date);
+  const monthOf = monthKey(date);
+  const yearOf = yearKey(date);
 
   // Opening the day is the natural moment to put yesterday's finished work away, and to close the
   // books on yesterday's habit todos that never happened.
@@ -215,6 +231,10 @@ export async function getDay(day?: string): Promise<DayView> {
   // …and to settle what LAST week's unfinished week todos do: one more week, or the backlog
   // (his decision — see carryWeekTodos).
   await carryWeekTodos(weekOf);
+  // …and the same for the two new horizons (migration 0062): last month's unfinished month todos carry into
+  // this month once, then fall into the backlog; a year todo survives its year the same way.
+  await carryMonthTodos(monthOf);
+  await carryYearTodos(yearOf);
 
   const all = await fetchTodos();
 
@@ -276,22 +296,51 @@ export async function getDay(day?: string): Promise<DayView> {
       return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
     });
 
-  // A week todo is NOT backlog: the backlog is "someday", this is "this week". Without the second condition every
-  // week item would appear twice on the same screen.
+  // THIS MONTH and THIS YEAR (migration 0062, his ask of 2026-12-25: "die daily componente, die weekly
+  // componente, die monthly und die yearly"). Same shape as the week lane: a bucket todo has NO day, and a row
+  // sits in exactly one bucket — the narrower bucket wins, so the four lists can never show the same row twice.
+  const inBucket = (i: Item): boolean =>
+    i.planned_for == null && i.planned_week == null && i.planned_month == null && i.planned_year == null;
+  const sortBucket = (a: Item, b: Item): number => {
+    const ad = a.status === "done" ? 1 : 0;
+    const bd = b.status === "done" ? 1 : 0;
+    if (ad !== bd) return ad - bd;
+    if ((a.priority ?? 3) !== (b.priority ?? 3)) return (a.priority ?? 3) - (b.priority ?? 3);
+    return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
+  };
+  // The NARROWEST bucket a row holds: a day wins over a week, a week over a month, a month over a year.
+  const noDayNoWeek = (i: Item): boolean => i.planned_for == null && i.planned_week == null;
+  const month = all
+    .filter((i) => i.planned_month === monthOf && noDayNoWeek(i) && i.status !== "archived")
+    .sort(sortBucket);
+  const year = all
+    .filter(
+      (i) =>
+        i.planned_year === yearOf &&
+        noDayNoWeek(i) &&
+        i.planned_month == null &&
+        i.status !== "archived"
+    )
+    .sort(sortBucket);
+
+  // A week (or month, or year) todo is NOT backlog: the backlog is "someday", those are buckets. Without the
+  // extra conditions every bucket item would appear twice on the same screen.
   const backlog = all
-    .filter((i) => i.status === "active" && i.planned_for == null && i.planned_week == null)
+    .filter((i) => i.status === "active" && inBucket(i))
     .sort((a, b) => {
       if ((a.priority ?? 3) !== (b.priority ?? 3)) return (a.priority ?? 3) - (b.priority ?? 3);
       return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
     })
     .slice(0, 50);
 
+  const vows = await getVowsByHorizon();
+
   const total = today.length;
   const done = today.filter((i) => i.status === "done").length;
   const open = total - done;
   const requiredOpen = today.filter((i) => i.status !== "done" && i.required).length;
 
-  return { date, today, week, due, backlog, counts: { total, done, open, requiredOpen } };
+  return { date, today, week, month, year, vows, due, backlog, counts: { total, done, open, requiredOpen } };
 }
 
 /**
@@ -437,6 +486,175 @@ export async function moveWeekTaskToDay(id: string, day?: string): Promise<Item>
   const target = isDayString(day) ? day : localDay();
   const dayOrder = (await maxDayOrder(target)) + 1;
   return updateDayTask(id, { planned_for: target, planned_week: null, day_order: dayOrder });
+}
+
+// --- the MONTH and YEAR buckets (migration 0062) ------------------------------
+//
+// "this month" and "this year" as todo buckets, the same shape the week bucket has: a bucket todo has NO day,
+// and moving it onto a day clears the bucket in the SAME write, so a row can never sit in two lists.
+// The rule is: a row lives in the NARROWEST bucket that holds it (day > week > month > year).
+
+export type BucketHorizon = "month" | "year";
+
+export interface AddBucketTaskInput {
+  title: string;
+  priority?: number;
+  required?: boolean;
+  goal_id?: string;
+  milestone_id?: string;
+  /** Any day inside the month / year wanted. Defaults to today's. */
+  day?: string;
+}
+
+async function addBucketTask(
+  input: AddBucketTaskInput,
+  horizon: BucketHorizon
+): Promise<Item> {
+  const day = isDayString(input.day) ? input.day : localDay();
+  const key = horizon === "month" ? monthKey(day) : yearKey(day);
+  const column = horizon === "month" ? "planned_month" : "planned_year";
+  const title = input.title.trim();
+  const db = createServiceClient();
+  // Idempotent by title inside the bucket, like every other write here: saying the same thing twice must not
+  // make two rows.
+  try {
+    const { data } = await db
+      .from("items")
+      .select("id,title")
+      .eq("type", "todo")
+      .eq(column, key)
+      .neq("status", "archived");
+    const wanted = titleKey(title);
+    const existing = ((data ?? []) as { id: string; title: string }[]).find(
+      (r) => titleKey(r.title) === wanted
+    );
+    if (existing) {
+      const { data: row } = await db.from("items").select(TODO_COLS).eq("id", existing.id).maybeSingle();
+      if (row) return row as Item;
+    }
+  } catch {
+    // a failed dedupe read is not a reason to lose the task
+  }
+  return createItem({
+    type: "todo",
+    title,
+    priority: input.priority,
+    required: input.required,
+    goal_id: input.goal_id,
+    milestone_id: input.milestone_id ?? undefined,
+    tags: [horizon],
+    ...(horizon === "month" ? { planned_month: key } : { planned_year: key }),
+  });
+}
+
+export const addMonthTask = (input: AddBucketTaskInput): Promise<Item> =>
+  addBucketTask(input, "month");
+
+export const addYearTask = (input: AddBucketTaskInput): Promise<Item> =>
+  addBucketTask(input, "year");
+
+/**
+ * "→ today" from a month / year bucket: set the day and clear BOTH wide buckets in one write.
+ */
+export async function moveBucketTaskToDay(id: string, day?: string): Promise<Item> {
+  const target = isDayString(day) ? day : localDay();
+  const dayOrder = (await maxDayOrder(target)) + 1;
+  return updateDayTask(id, {
+    planned_for: target,
+    planned_week: null,
+    planned_month: null,
+    planned_year: null,
+    day_order: dayOrder,
+  });
+}
+
+/**
+ * WHAT HAPPENS TO AN UNFINISHED MONTH TODO — the same rule the week bucket has (carryWeekTodos, his decision of
+ * 2026-11-22), applied to months: an open month todo from LAST month carries into this month ONCE; one that was
+ * already carried (created before last month) gives up its bucket and joins the backlog. Age is decided by
+ * `created_at`, because a carry rewrites the bucket column itself. Finished and resolved rows are history.
+ */
+export async function carryMonthTodos(
+  monthOf: string
+): Promise<{ carried: number; dropped: number }> {
+  const db = createServiceClient();
+  const last = prevMonth(monthOf);
+  let carried = 0;
+  let dropped = 0;
+  try {
+    const { data } = await db
+      .from("items")
+      .select("id,planned_month,status,resolved_at,created_at")
+      .eq("type", "todo")
+      .not("planned_month", "is", null)
+      .lt("planned_month", monthOf)
+      .neq("status", "archived")
+      .limit(500);
+    const rows = (data ?? []) as {
+      id: string;
+      planned_month: string;
+      status: string;
+      resolved_at: string | null;
+      created_at: string;
+    }[];
+    for (const row of rows) {
+      if (row.status === "done" || row.resolved_at != null) continue;
+      const born = dueDay(row.created_at);
+      const stays = born != null && monthKey(born) >= last;
+      const { error } = await db
+        .from("items")
+        .update({ planned_month: stays ? monthOf : null, updated_at: new Date().toISOString() })
+        .eq("id", row.id);
+      if (error) continue;
+      if (stays) carried++;
+      else dropped++;
+    }
+  } catch {
+    // a carry that cannot read must not cost him his Today tab
+  }
+  return { carried, dropped };
+}
+
+/** The same rule for the YEAR bucket: one carry into the new year, then the backlog. */
+export async function carryYearTodos(
+  yearOf: string
+): Promise<{ carried: number; dropped: number }> {
+  const db = createServiceClient();
+  const last = prevYear(yearOf);
+  let carried = 0;
+  let dropped = 0;
+  try {
+    const { data } = await db
+      .from("items")
+      .select("id,planned_year,status,resolved_at,created_at")
+      .eq("type", "todo")
+      .not("planned_year", "is", null)
+      .lt("planned_year", yearOf)
+      .neq("status", "archived")
+      .limit(500);
+    const rows = (data ?? []) as {
+      id: string;
+      planned_year: string;
+      status: string;
+      resolved_at: string | null;
+      created_at: string;
+    }[];
+    for (const row of rows) {
+      if (row.status === "done" || row.resolved_at != null) continue;
+      const born = dueDay(row.created_at);
+      const stays = born != null && yearKey(born) >= last;
+      const { error } = await db
+        .from("items")
+        .update({ planned_year: stays ? yearOf : null, updated_at: new Date().toISOString() })
+        .eq("id", row.id);
+      if (error) continue;
+      if (stays) carried++;
+      else dropped++;
+    }
+  } catch {
+    // best-effort, like every carry
+  }
+  return { carried, dropped };
 }
 
 // Max day_order currently used on a given day (-1 when the day is empty).
@@ -1095,6 +1313,9 @@ export interface UpdateDayTaskInput {
   status?: "active" | "done" | "archived";
   /** The week bucket (migration 0052). Null means "not a week todo any more". */
   planned_week?: string | null;
+  /** The month / year buckets (migration 0062). Null means "not a month / year todo any more". */
+  planned_month?: string | null;
+  planned_year?: string | null;
 }
 
 export async function updateDayTask(
@@ -1106,6 +1327,8 @@ export async function updateDayTask(
   if (patch.title !== undefined) clean.title = patch.title;
   if (patch.planned_for !== undefined) clean.planned_for = patch.planned_for;
   if (patch.planned_week !== undefined) clean.planned_week = patch.planned_week;
+  if (patch.planned_month !== undefined) clean.planned_month = patch.planned_month;
+  if (patch.planned_year !== undefined) clean.planned_year = patch.planned_year;
   if (patch.planned_time !== undefined) clean.planned_time = patch.planned_time;
   if (patch.day_order !== undefined) clean.day_order = patch.day_order;
   if (patch.required !== undefined) clean.required = patch.required;

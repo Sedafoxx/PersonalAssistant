@@ -3,7 +3,10 @@ import {
   getDay,
   addDayTask,
   addWeekTask,
+  addMonthTask,
+  addYearTask,
   moveWeekTaskToDay,
+  moveBucketTaskToDay,
   updateDayTask,
   reorderDay,
   removeFromToday,
@@ -27,10 +30,11 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/day  body { title, priority?, required?, planned_time?, goal_id?, planned_for?, week? }
+// POST /api/day  body { title, priority?, required?, planned_time?, goal_id?, planned_for?, week?, month?, year? }
 //
 // `week: true` means "sometime this week" — the todo goes into the WEEK bucket instead of onto the day
-// (migration 0052). Without the flag nothing changes, so every existing caller keeps its meaning.
+// (migration 0052). `month: true` / `year: true` are the two wider buckets of 2026-12-25 (migration 0062).
+// Without a flag nothing changes, so every existing caller keeps its meaning.
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
@@ -41,6 +45,8 @@ export async function POST(req: NextRequest) {
       goal_id?: string;
       planned_for?: string;
       week?: boolean;
+      month?: boolean;
+      year?: boolean;
     };
     if (!body.title || !body.title.trim()) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
@@ -57,6 +63,17 @@ export async function POST(req: NextRequest) {
         week: body.planned_for,
       });
       return NextResponse.json(weekItem, { status: 201 });
+    }
+    if (body.month === true || body.year === true) {
+      const bucketInput = {
+        title: body.title.trim(),
+        priority: body.priority,
+        required: body.required,
+        goal_id: body.goal_id,
+        day: body.planned_for,
+      };
+      const bucketItem = body.month === true ? await addMonthTask(bucketInput) : await addYearTask(bucketInput);
+      return NextResponse.json(bucketItem, { status: 201 });
     }
     const item = await addDayTask({
       title: body.title.trim(),
@@ -110,6 +127,15 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: "Invalid date" }, { status: 400 });
       }
       return NextResponse.json(await moveWeekTaskToDay(id, day));
+    }
+
+    // THE SAME MOVE FROM THE MONTH OR YEAR BUCKET: set the day and clear both wide buckets in one write.
+    if ((body as { action?: string }).action === "bucket-to-today") {
+      const day = (body as { date?: string }).date;
+      if (day !== undefined && !isDayString(day)) {
+        return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+      }
+      return NextResponse.json(await moveBucketTaskToDay(id, day));
     }
 
     const item = await updateDayTask(id, patch);
