@@ -1,4 +1,10 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "luna-harness": false,
+      "gpt5-harness": false
+    }
+  },
   "crons": [
     {
       "path": "/api/notifications/send",
