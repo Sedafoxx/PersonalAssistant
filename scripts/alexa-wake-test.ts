@@ -78,9 +78,9 @@ async function main(): Promise<void> {
 
   // --- 4. the command ------------------------------------------------------
   check(
-    "4. the spoken command has one shape",
-    wakeCommand("Energy Wake Up Mix") === "spiele die Playlist Energy Wake Up Mix auf Spotify",
-    wakeCommand("Energy Wake Up Mix")
+    "4. the spoken command has one shape — and says MY playlist, so Alexa looks in his Spotify library",
+    wakeCommand("Wecker 2027") === "spiele meine Playlist Wecker 2027 auf Spotify",
+    wakeCommand("Wecker 2027")
   );
 
   // --- 5. which routine earns music ---------------------------------------

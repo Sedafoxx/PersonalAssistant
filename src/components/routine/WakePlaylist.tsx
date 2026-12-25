@@ -126,6 +126,14 @@ export function WakePlaylist() {
         </p>
       )}
 
+      {/* THE LIMIT THAT COST HIM A MORNING (2026-12-25): a Spotify MIX is not addressable by name. Alexa
+          answered "I can't find that playlist" and fell back to an Amazon Music station of the same name. */}
+      <p className="text-[11px] text-dg-bevel">
+        Alexa findet nur Playlists, die in <span className="text-white">deiner</span> Spotify-Bibliothek liegen
+        (eigene oder gefolgte). Ein Spotify-Mix wie „Energy Wake Up Mix" wird nicht gefunden — dann spielt Alexa
+        notfalls eine Amazon-Music-Station gleichen Namens. Der Test-Knopf zeigt es sofort.
+      </p>
+
       {state && state.devices.length > 0 && (
         <label className="flex items-center gap-2 text-xs text-dg-muted">
           Echo
