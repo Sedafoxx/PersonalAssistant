@@ -39,6 +39,8 @@ import {
   addDayTask,
   addOrMoveDayTask,
   addWeekTask,
+  addMonthTask,
+  addYearTask,
   weekStart,
   writePlan,
   type PlanWriteBlock,
@@ -51,6 +53,12 @@ import {
   getDay,
   findDayTaskByTitle,
 } from "./day";
+import {
+  getVows,
+  addVow,
+  archiveVow,
+  parseHorizon,
+} from "./horizons";
 import {
   getMilestones,
   getMilestonesByGoal,
@@ -716,6 +724,49 @@ const AFFIRMATION_TOOLS: OpenAI.ChatCompletionTool[] = [
   },
 ];
 
+// VORSÄTZE (2026-12-25) — the qualitative line in one of the four Today-tab sections (Daily / Weekly / Monthly /
+// Yearly). His ask: "wenn ich ziele hab, die kein todo haben, dann will ich dass qualitativ da was steht also ein
+// vorsatz oder sowas" and his example: "ich will overall offener sein gegenüber menschen. das kann man nicht
+// messen aber ich kann das täglich lesen und mir dessen bewusst werden."
+//
+// A Vorsatz has NO checkbox, NO target and no counter — it is read. So it must not be written as a goal
+// (create_goal) or a todo (create_item); the model did exactly that on 2026-12-25 when "ordne die todos und
+// qualitativen ziele zu" arrived, because it had no other place to put a qualitative aim.
+const VOW_TOOLS: OpenAI.ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "save_vow",
+      description:
+        "Save (or remove, with remove:true) a VORSATZ: a direction he wants to read, not a task and not a " +
+        "measurable goal — his examples: 'offener sein gegenüber menschen', 'mich auf meine Mama einlassen'. " +
+        "It belongs to ONE horizon of the Today tab (day | week | month | year) and shows up in that section " +
+        "with no checkbox. Use THIS — not create_goal — when he says what he wants to BE, not what to count. " +
+        "Horizon: 'dieses Jahr' / a 2027 resolution → year; 'diesen Monat' → month; 'diese Woche' → week; " +
+        "something he wants to hold in front of himself every day → day.",
+      parameters: {
+        type: "object",
+        properties: {
+          horizon: {
+            type: "string",
+            enum: ["day", "week", "month", "year"],
+            description: "Which Today-tab section reads it.",
+          },
+          text: {
+            type: "string",
+            description: "The sentence itself, in his words. Short, no quotes, no bullet.",
+          },
+          remove: {
+            type: "boolean",
+            description: "true when he wants this line GONE (matched by its text).",
+          },
+        },
+        required: ["horizon", "text"],
+      },
+    },
+  },
+];
+
 // REMINDERS — the one promise that is about TIME, and the one he asked for twice (2026-10-12): "remind me
 // then e.g. 15:00 or on the 25.10. that i need to do ... then it should send me a notification on my phone
 // via app and it needs to be reliable".
@@ -783,6 +834,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
   ...PHONE_TOOLS,
   ...OPTION_TOOLS,
   ...AFFIRMATION_TOOLS,
+  ...VOW_TOOLS,
   ...REVIEW_TOOLS,
   ...REMINDER_TOOLS,
   {
@@ -791,7 +843,7 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
       name: "create_item",
       description:
         "Create a new todo or note extracted from the conversation. (There is no \"idea\" type any more: he merged notes and ideas on 2026-10-03 — a captured thought is a note.) " +
-        "A TODO HAS TO SAY WHERE IT BELONGS: pass `when` — a todo created without one lands in the undated someday list and stays there (measured 2026-12-23: 14 of 31 loose todos were born right here).",
+        "A TODO HAS TO SAY WHERE IT BELONGS: pass `when` — today, week, month, year — a todo created without one lands in the undated someday list and stays there (measured 2026-12-23: 14 of 31 loose todos were born right here).",
       parameters: {
         type: "object",
         properties: {
@@ -819,10 +871,11 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           },
           when: {
             type: "string",
-            enum: ["today", "week", "someday"],
+            enum: ["today", "week", "month", "year", "someday"],
             description:
-              "For a TODO: where it belongs. 'today' puts it on today's list, 'week' into this week's list, " +
-              "'someday' leaves it undated — only for what genuinely has no time yet. Notes ignore it.",
+              "For a TODO: which Today-tab section it belongs to. 'today' → the day's list, 'week' → this week, " +
+              "'month' → this month, 'year' → this year, 'someday' → undated (only for what genuinely has no " +
+              "time yet). Notes ignore it.",
           },
           due_date: {
             type: "string",
@@ -868,6 +921,23 @@ export const TOOL_DEFINITIONS: OpenAI.ChatCompletionTool[] = [
           planned_time: {
             type: "string",
             description: "HH:MM slot inside planned_for, e.g. '17:00'.",
+          },
+          planned_week: {
+            type: "string",
+            description:
+              "The week bucket of the Today tab: the MONDAY of the week as 'YYYY-MM-DD'. 'Sometime this " +
+              "week' — a week todo has NO day. Setting it clears the day and the wider buckets.",
+          },
+          planned_month: {
+            type: "string",
+            description:
+              "The MONTH bucket of the Today tab: 'YYYY-MM'. No day, no week. Setting it clears planned_for, " +
+              "planned_week and planned_year — a todo sits in ONE section.",
+          },
+          planned_year: {
+            type: "string",
+            description:
+              "The YEAR bucket of the Today tab: 'YYYY'. The loosest section; clears the narrower buckets.",
           },
           goal_id: {
             type: "string",
@@ -2065,6 +2135,22 @@ async function runTool(
         });
         return JSON.stringify({ success: true, item });
       }
+      // THE TWO WIDE HORIZONS (2026-12-25): the Today tab has a MONTHLY and a YEARLY section too, and after his
+      // "ordne die todos und qualitativen ziele zu" the model could not put a todo there at all.
+      if (type === "todo" && when === "month") {
+        const item = await addMonthTask({
+          title: input.title as string,
+          priority: input.priority as number | undefined,
+        });
+        return JSON.stringify({ success: true, item });
+      }
+      if (type === "todo" && when === "year") {
+        const item = await addYearTask({
+          title: input.title as string,
+          priority: input.priority as number | undefined,
+        });
+        return JSON.stringify({ success: true, item });
+      }
 
       const item = await createItem({
         type,
@@ -2109,6 +2195,8 @@ async function runTool(
         "planned_for",
         "planned_time",
         "planned_week",
+        "planned_month",
+        "planned_year",
         "day_order",
         "required",
         "goal_id",
@@ -2122,14 +2210,35 @@ async function runTool(
         });
       }
       // An empty string from the model means "clear it" — the schema cannot express null.
-      for (const k of ["planned_for", "planned_time", "planned_week", "goal_id", "milestone_id"]) {
+      for (const k of [
+        "planned_for",
+        "planned_time",
+        "planned_week",
+        "planned_month",
+        "planned_year",
+        "goal_id",
+        "milestone_id",
+      ]) {
         if (rest[k] === "") rest[k] = null;
       }
-      // MOVING A WEEK TODO ONTO A DAY MUST ALSO LEAVE THE WEEK, or it would sit in both lists at once — the
-      // duplicate he has reported about nearly every feature. The UI does this in one action
-      // (moveWeekTaskToDay); here is the same rule for the model's own reschedule door.
-      if (typeof rest.planned_for === "string" && rest.planned_for && rest.planned_week === undefined) {
-        rest.planned_week = null;
+      // ONE BUCKET AT A TIME (2026-12-25). The Today tab has four sections: day (`planned_for`), week
+      // (`planned_week`), month (`planned_month`), year (`planned_year`). A row sits in exactly ONE of them —
+      // setting a bucket clears the other three, so "move this to this month" can never leave the row in two
+      // sections at once (the duplicate he has reported about nearly every feature). This is the model's
+      // door for "ordne die Todos zu" — his words of 2026-12-25, which the model answered with goal_id links
+      // because planned_month/planned_year were not writable at all.
+      const buckets: [string, string][] = [
+        ["day", "planned_for"],
+        ["week", "planned_week"],
+        ["month", "planned_month"],
+        ["year", "planned_year"],
+      ];
+      for (const [name, col] of buckets) {
+        if (typeof rest[col] === "string" && rest[col]) {
+          for (const [otherName, otherCol] of buckets) {
+            if (otherName !== name && rest[otherCol] === undefined) rest[otherCol] = null;
+          }
+        }
       }
 
       const item = await updateItem(id, rest as Parameters<typeof updateItem>[1]);
@@ -2731,6 +2840,42 @@ async function runTool(
           `The note "Affirmationen" now holds ${result.count} line(s) and the Today tab shows it. ` +
           `Say it in one plain line. It STAYS (it is not "for today only") and it is not a task — do not ` +
           `put it in the day plan as one, and do not ask whether to keep it unless he asked.`,
+      });
+    }
+
+    case "save_vow": {
+      const horizon = parseHorizon(input.horizon);
+      const text = String(input.text ?? "").replace(/\s+/g, " ").trim();
+      if (!text) return JSON.stringify({ success: false, error: "what is the sentence?" });
+
+      if (input.remove === true) {
+        const vows = await getVows();
+        const hit = vows.find(
+          (v) => v.horizon === horizon && v.text.toLowerCase() === text.toLowerCase()
+        );
+        if (!hit) {
+          return JSON.stringify({
+            success: false,
+            error: `no ${horizon} Vorsatz matches "${text}" — nothing was removed.`,
+          });
+        }
+        await archiveVow(hit.id);
+        return JSON.stringify({ success: true, removed: hit.text, horizon });
+      }
+
+      const result = await addVow(horizon, text);
+      if (result.error || !result.vow) {
+        return JSON.stringify({ success: false, error: result.error ?? "it could not be saved" });
+      }
+      return JSON.stringify({
+        success: true,
+        verified: true,
+        horizon,
+        vow: result.vow.text,
+        already: result.duplicate,
+        note:
+          `${result.duplicate ? "It was already there" : "Saved"} as the ${horizon} Vorsatz in the Today tab. ` +
+          "It has NO checkbox and no target — say it in one plain line and never offer to schedule it.",
       });
     }
 

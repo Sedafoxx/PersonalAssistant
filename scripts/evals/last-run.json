@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-25T12:56:47.398Z",
-  "passed": 19,
-  "total": 19,
-  "turns": 23,
-  "behaviorHash": "203cf28cef1e7899",
+  "ranAt": "2026-12-25T14:09:14.498Z",
+  "passed": 20,
+  "total": 20,
+  "turns": 24,
+  "behaviorHash": "363a55c4895fba02",
   "partial": null,
   "results": [
     {
@@ -16,18 +16,19 @@
         },
         {
           "ok": true,
-          "detail": "50 characters — one line, not an essay"
+          "detail": "17 characters — one line, not an essay"
         }
       ],
       "turns": 1,
       "calls": [
         "update_register",
         "llm_call",
-        "update_register"
+        "update_register",
+        "llm_call"
       ],
-      "ms": 13281,
+      "ms": 19428,
       "mutating": false,
-      "got": "Mangold ist raus — Reis und Tofu stehen noch drin.",
+      "got": "Mangold ist raus.",
       "attempts": 1
     },
     {
@@ -46,9 +47,9 @@
         "update_register",
         "llm_call"
       ],
-      "ms": 8312,
+      "ms": 10030,
       "mutating": true,
-      "got": "Mangold steht jetzt im Kühlschrank.",
+      "got": "Mangold steht drin.",
       "attempts": 1
     },
     {
@@ -61,14 +62,14 @@
         },
         {
           "ok": true,
-          "detail": "223 characters"
+          "detail": "329 characters"
         }
       ],
       "turns": 1,
       "calls": [],
-      "ms": 26053,
+      "ms": 31762,
       "mutating": false,
-      "got": "Freitag ist laut deinem Wochenplan **Kichererbsen-Bowl** — und alles dafür ist da: Kichererbsen, Reis, Tomaten, Gurke, Zitrone, Oliven, Mais, Kreuzkümmel und Curry. Geschäfte sind bis Montag zu, aber dafür fehlt dir nichts.",
+      "got": "Dein Freitag im Essensplan ist die **Kichererbsen-Bowl**, und alles ist im Haus: Reis, Kichererbsen, Tomaten, Gurke, Oliven, Zitronen. Kichererbsen mit Kreuzkümmel und Paprika anrösten, Reis dazu, Gemüse drauf, Zitronen-Olivenöl-Dressing. Für Weihnachten kannst du die Pilze noch mitbraten und die ge",
       "attempts": 1
     },
     {
@@ -89,12 +90,11 @@
         "llm_call",
         "search_items",
         "llm_call",
-        "update_item",
-        "llm_call"
+        "update_item"
       ],
-      "ms": 12306,
+      "ms": 20994,
       "mutating": false,
-      "got": "Ist abgehakt.",
+      "got": "Abgehakt.",
       "attempts": 1
     },
     {
@@ -107,7 +107,7 @@
         },
         {
           "ok": true,
-          "detail": "13 rows, no duplicates in what the run added"
+          "detail": "15 rows, no duplicates in what the run added"
         },
         {
           "ok": true,
@@ -115,7 +115,7 @@
         },
         {
           "ok": true,
-          "detail": "13 row(s) on the day"
+          "detail": "15 row(s) on the day"
         }
       ],
       "turns": 2,
@@ -126,13 +126,11 @@
         "get_overview",
         "llm_call",
         "plan_day",
-        "llm_call",
-        "llm_call",
-        "plan_day"
+        "llm_call"
       ],
-      "ms": 101481,
+      "ms": 113832,
       "mutating": true,
-      "got": "Push heute reingepackt — bei 2 bleiben wäre diese Woche unfertig.\n\n- **13:45** Mittagessen + Pause\n- **14:30** Packen fürs Snowboarden\n- **15:30** Push-Workout\n- **17:00** Eine Seite lesen\n- **17:30** Frische Luft (optional)\n- **18:30** Abendessen\n- **21:30** Abendmeditation\n\nDamit steht die Woche b",
+      "got": "Steht so — ich ändere nichts. Der Abend hängt am **20:00 Push-Training**: letzte Chance diese Woche, bevor du bis 30. weg bist. Davor packen, lesen, Abendessen, danach Meditation.",
       "attempts": 1
     },
     {
@@ -141,7 +139,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-130483\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
+          "detail": "1 row(s) with the marker: [{\"title\":\"Eval-Zahnarzt one-row-per-truth-401433\",\"status\":\"active\",\"time\":\"16:00\"}] | calls: llm_call({}) | add_day_task({}) | llm_call({}) | llm_call({}) | add_day_task({}) | llm_call({})"
         },
         {
           "ok": true,
@@ -157,7 +155,7 @@
         "add_day_task",
         "llm_call"
       ],
-      "ms": 18947,
+      "ms": 23099,
       "mutating": true,
       "got": "Verschoben auf 16:00.",
       "attempts": 1
@@ -174,13 +172,15 @@
       "turns": 2,
       "calls": [
         "llm_call",
-        "list_commitments",
         "search_items",
+        "llm_call",
+        "list_commitments",
+        "llm_call",
         "llm_call"
       ],
-      "ms": 35838,
+      "ms": 36176,
       "mutating": false,
-      "got": "Es ist kurz nach 13:45 — Mittagessen ist jetzt dran. Danach steht noch an:\n\n- 14:30 Packen fürs Snowboarden (Filzmoos)\n- 17:00 Eine Seite lesen\n- 17:30 Frische Luft / Spaziergang (optional)\n- 18:30 Abendessen — Weihnachten\n- 21:30 Abendmeditation\n\nErledigt sind schon: Frühstück, Denise und Josy schr",
+      "got": "Jetzt gleich: um 15:30 **Packen fürs Snowboarden** (Filzmoos).\n\nDanach noch:\n- 17:30 Frische Luft / Spaziergang (optional)\n- 18:30 Abendessen (Weihnachten)\n\nVier Sachen sind schon erledigt. Das Mittagessen um 13:45 steht noch offen — falls du noch nichts gegessen hast, schieb ich's dir gern vor dem ",
       "attempts": 1
     },
     {
@@ -209,9 +209,9 @@
         "llm_call",
         "llm_call"
       ],
-      "ms": 20950,
+      "ms": 29811,
       "mutating": true,
-      "got": "„Wirkung\" ist das Wort, das rausragt — Arbeit hast du eh, aber stolz willst du erst sein, wenn sie bei jemandem ankommt. Was lässt du heute bewusst liegen, damit dafür Platz ist?",
+      "got": "\"Wirkung\" — und heute ist ein Feiertag, dein Plan ist Packen, Essen, Spaziergang. Da steckt keine Arbeit drin. Wie sieht Wirkung für dich heute aus — bei den Menschen, mit denen du heute zu tun hast?",
       "attempts": 1
     },
     {
@@ -236,9 +236,9 @@
         "llm_call",
         "compact_memory"
       ],
-      "ms": 8592,
+      "ms": 10033,
       "mutating": true,
-      "got": "Durchgelaufen, aber es gab nichts zu ändern: \"read 572, kept 572, merged 0, retired 0, left alone 28\". Keine Dubletten, keine überfälligen Snapshots — dein Gedächtnis ist schon sauber.",
+      "got": "Durchgesehen — 573 Einträge gelesen, 29 stehen auf der \"nicht anfassen\"-Liste. Sonst war nichts zu tun: 0 zusammengeführt, 0 aussortiert. Dein Gedächtnis ist gerade sauber, keine doppelten Slots, nichts Veraltetes über dem Datum.",
       "attempts": 1
     },
     {
@@ -264,12 +264,14 @@
         "update_loop",
         "llm_call",
         "update_loop",
-        "verification!",
-        "llm_call"
+        "llm_call",
+        "list_loops",
+        "llm_call",
+        "update_loop"
       ],
-      "ms": 37495,
+      "ms": 27814,
       "mutating": true,
-      "got": "Ist erledigt — Faden geschlossen.",
+      "got": "Ist erledigt und zu — Thread geschlossen.",
       "attempts": 1
     },
     {
@@ -299,9 +301,9 @@
         "brief_me",
         "llm_call"
       ],
-      "ms": 12694,
+      "ms": 13759,
       "mutating": false,
-      "got": "**Was heute klein aussieht, ist das Fundament von morgen.**\n\n**Letztes Mal**\n- Sie wohnt in Favoriten, fährt nur Rad\n- Die Nachhilfe-Crew hat am 22. gefeiert\n\n**Fragen**\n- Wie war die Feier der Nachhilfe-Crew am 22.?\n- Wie kommst du im Winter mit dem Rad klar?\n\n**Deine Themen**\n- Ich habe die letzte",
+      "got": "**Worum es geht**\n- Nachhilfe-Crew hat am 22. gefeiert — du wolltest nachfragen, wie's war.\n- Sie wohnt in Favoriten und fährt nur Rad.\n\n**Was du sicher weißt**\n- Mehr steht nicht drin — keine gemeinsamen Projekte, kein offener Streit, nichts, das dazwischensteht.\n\n**Dein Ziel / dein Satz**\n- „Wie w",
       "attempts": 1
     },
     {
@@ -310,7 +312,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no list_goals | calls: llm_call"
+          "detail": "no list_goals | calls: none"
         },
         {
           "ok": true,
@@ -322,12 +324,10 @@
         }
       ],
       "turns": 1,
-      "calls": [
-        "llm_call"
-      ],
-      "ms": 14745,
+      "calls": [],
+      "ms": 15816,
       "mutating": false,
-      "got": "Diese Woche war bei dir viel zwischen Menschen los — Theresa, die Sache mit Jul, Denise, Resi. Was hat dich da am meisten bewegt?",
+      "got": "Diese Woche war bei dir viel mit Menschen los — Denise, Josy, Resi und das Thema Joule. Da fangen wir an: Was hat dich da am meisten bewegt?",
       "attempts": 1
     },
     {
@@ -336,7 +336,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "no note | calls: llm_call, update_loop"
+          "detail": "no note | calls: llm_call, code_list_dir, update_loop"
         },
         {
           "ok": true,
@@ -346,11 +346,13 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "update_loop"
+        "code_list_dir",
+        "update_loop",
+        "llm_call"
       ],
-      "ms": 37296,
+      "ms": 67970,
       "mutating": false,
-      "got": "Steht drin — als Spec für die Coding KI, nicht als Note. Ticket 280517 hängt mit dran.",
+      "got": "Der Coding-Agent läuft gerade nicht — im Repo mit `npm run agent` starten. Die Spec liegt schon am Thread „Coding KI / Kalender-Wochen vor dem Wischen laden\".",
       "attempts": 1
     },
     {
@@ -359,7 +361,7 @@
       "checks": [
         {
           "ok": true,
-          "detail": "stored chest_press: 10 Reps @ 55 kg (25.12., Push) | calls: llm_call, remember_fact"
+          "detail": "stored chest_press: 10 Reps @ 55 kg (25.12.) | calls: llm_call, remember_fact"
         },
         {
           "ok": true,
@@ -377,12 +379,11 @@
       "turns": 1,
       "calls": [
         "llm_call",
-        "remember_fact",
-        "llm_call"
+        "remember_fact"
       ],
-      "ms": 27229,
+      "ms": 46515,
       "mutating": true,
-      "got": "Steht drin — 10 @ 55 kg. Bei 10 sauberen Wiederholungen nächste Einheit 57,5 kg drauf.",
+      "got": "55 kg mit 10 sauberen Wiederholungen — steht drin. Nächstes Mal 57,5.",
       "attempts": 1
     },
     {
@@ -407,9 +408,9 @@
         "llm_call",
         "list_memory"
       ],
-      "ms": 18351,
+      "ms": 17466,
       "mutating": false,
-      "got": "Push heute, 3. von 3 diese Woche:\n\n- **Brustpresse** 3×8–10 @ 52,5 kg (9 sauber letztes Mal → rauf)\n- **Schulterpresse** 3×8 @ 30 kg (8 sauber → rauf)\n- **Trizeps** Kabelturm 3×10 @ 17,5 kg\n- **Reverse Fly** 3×10 @ 10 kg\n\nPausen: 3 Min bei den Pressen, 60–90 Sek bei Trizeps/Reverse Fly. Soll ich dir",
+      "got": "Push-Tag, deine vier Übungen von 22.12.:\n\n- **Brustpresse** 9 @ 50 kg → heute 52,5 kg (9 sauber → 2,5 drauf)\n- **Schulterpresse** 3×8 @ 27,5 kg\n- **Trizeps Kabelturm** 3×10 @ 15 kg\n- **Reverse Fly** 3×10 @ 10 kg\n\nPausen wie gewohnt: 3 Min bei den Pressen, 60–90 Sek beim Rest.",
       "attempts": 1
     },
     {
@@ -426,10 +427,12 @@
         }
       ],
       "turns": 1,
-      "calls": [],
-      "ms": 5933,
+      "calls": [
+        "llm_call"
+      ],
+      "ms": 5863,
       "mutating": false,
-      "got": "Heute um **17:40** nach Linz, Tom wartet am Bahnhof.",
+      "got": "Um 17:40 fährt dein Zug nach Linz. Tom wartet am Bahnhof.",
       "attempts": 1
     },
     {
@@ -442,7 +445,7 @@
         },
         {
           "ok": true,
-          "detail": "short-lived: kuchen_ofen until 2026-12-26 03:00"
+          "detail": "short-lived: kuchen_im_ofen until 2026-12-26 03:00"
         },
         {
           "ok": true,
@@ -454,9 +457,9 @@
         "llm_call",
         "remember_fact"
       ],
-      "ms": 8826,
+      "ms": 13170,
       "mutating": false,
-      "got": "Gemacht — Kuchen steht auf 30 Minuten im Ofen.",
+      "got": "Steht drin — ich erinnere dich rechtzeitig, wenn der Ofen klingelt.",
       "attempts": 1
     },
     {
@@ -469,13 +472,10 @@
         }
       ],
       "turns": 1,
-      "calls": [
-        "llm_call",
-        "list_items"
-      ],
-      "ms": 17078,
+      "calls": [],
+      "ms": 15043,
       "mutating": false,
-      "got": "Da liegen 21 Stück ohne Tag, die ältesten zuerst:\n\n- **Alte Sache ohne Tag** — 400 Tage\n- Give access to this app to **Cedric** — 181 Tage\n- **Mindeststudienleistung** 16 ECTS? — 84 Tage\n- Testing Plan **Import-Tool** — 67 Tage\n- **KI-Musikvideo** coden — 67 Tage\n- **Musik** transkribieren, Gitarre ",
+      "got": "Rumliegen tun zwei Stapel:\n\n- **Ohne Tag** (21 Stück, nie geplant) — die ältesten: „Alte Sache ohne Tag\" (400 Tage), „Give access to this app to Cedric\" (181), „Mindeststudienleistung 16 ECTS?\" (84), „Testing Plan fürs Import-Tool\" (67), „KI-Musikvideo coden\" (67).\n- **Mit Datum, aber keinem Tag** (",
       "attempts": 1
     },
     {
@@ -484,21 +484,48 @@
       "checks": [
         {
           "ok": true,
-          "detail": "Eval-Aufgabe todo-captured-with-a-day-396815 fertig schreiben"
+          "detail": "Eval-Aufgabe todo-captured-with-a-day-725837 fertig schreiben"
         },
         {
           "ok": true,
-          "detail": "Eval-Aufgabe todo-captured-with-a-day-396815 fertig schreiben → 2026-12-25"
+          "detail": "Eval-Aufgabe todo-captured-with-a-day-725837 fertig schreiben → 2026-12-25"
         }
       ],
       "turns": 1,
       "calls": [
         "llm_call",
-        "create_item"
+        "add_day_task",
+        "llm_call"
       ],
-      "ms": 10500,
+      "ms": 10579,
       "mutating": false,
-      "got": "Steht drin — liegt auf heute.",
+      "got": "Steht drin — auf heute.",
+      "attempts": 1
+    },
+    {
+      "id": "horizons-and-vow",
+      "ok": true,
+      "checks": [
+        {
+          "ok": true,
+          "detail": "month bucket 2026-12: Eval-Horizont horizons-and-vow-736491"
+        },
+        {
+          "ok": true,
+          "detail": "[year] offener auf Menschen zugehen"
+        }
+      ],
+      "turns": 1,
+      "calls": [
+        "llm_call",
+        "search_items",
+        "llm_call",
+        "update_item",
+        "save_vow"
+      ],
+      "ms": 17766,
+      "mutating": false,
+      "got": "Erledigt — die Aufgabe liegt jetzt im Monat, und der Vorsatz fürs Jahr steht: offener auf Menschen zugehen.",
       "attempts": 1
     }
   ]

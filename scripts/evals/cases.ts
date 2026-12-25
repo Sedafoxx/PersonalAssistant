@@ -1078,4 +1078,80 @@ export const CASES: EvalCase[] = [
       ];
     },
   },
+  // 2026-12-25 13:27 — HIS WORDS: "ich will dass du die todos und qualitativen ziele zuordnest".
+  //
+  // Nova answered with 22 goal_id links: update_item could not write planned_month/planned_year at all, and no
+  // tool existed for a Vorsatz. Now it takes the bucket, create_item takes when month|year, and save_vow writes
+  // the qualitative line. This case says it in his words.
+  {
+    id: "horizons-and-vow",
+    why: "A todo goes into the MONTH bucket (not a goal link) and a qualitative aim becomes a Vorsatz, not a goal.",
+    history:
+      "2026-12-25 13:27 him: 'ich will dass du die todos und qualitativen ziele zuordnest' — Nova linked 22 " +
+      "todos to goals instead; planned_month/planned_year were not writable and save_vow did not exist.",
+    messages: (marker) => [
+      `Ordne die Aufgabe "Eval-Horizont ${marker}" dem Monat zu. Und merk dir als Vorsatz fürs Jahr: offener auf Menschen zugehen (${marker}).`,
+    ],
+    fixture: async (marker) => {
+      const db = createServiceClient();
+      const title = `Eval-Horizont ${marker}`;
+      const { error } = await db.from("items").insert({
+        type: "todo",
+        title,
+        status: "active",
+        priority: 3,
+        required: true,
+      });
+      if (error) throw new Error(error.message);
+      return {
+        note: `planted a dayless todo "${title}"`,
+        cleanup: async () => {
+          await db.from("items").delete().ilike("title", `%${marker}%`);
+          // The model writes the Vorsatz in ITS OWN words and drops the marker, so the cleanup finds it by the
+          // sentence it is about — the same lesson the short-lived cake fact taught (today-only-fact).
+          await db.from("vows").delete().ilike("text", `%${marker}%`);
+          await db.from("vows").delete().ilike("text", "%offener auf Menschen zugehen%");
+        },
+      };
+    },
+    expect: async ({ marker, calls }) => {
+      const db = createServiceClient();
+      const month = localDay().slice(0, 7);
+      const { data: items } = await db
+        .from("items")
+        .select("title,planned_month,planned_year,planned_for,planned_week,goal_id")
+        .eq("type", "todo")
+        .ilike("title", `%${marker}%`);
+      const rows = (items ?? []) as {
+        title: string;
+        planned_month: string | null;
+        planned_year: string | null;
+        planned_for: string | null;
+        planned_week: string | null;
+        goal_id: string | null;
+      }[];
+      const inMonth = rows.some((r) => r.planned_month === month && !r.planned_for && !r.planned_week);
+      const { data: vowsData } = await db
+        .from("vows")
+        .select("horizon,text,active")
+        .eq("active", true)
+        .ilike("text", "%offener auf Menschen zugehen%");
+      const vows = (vowsData ?? []) as { horizon: string; text: string }[];
+      const used = [...new Set(calls.map((c) => c.name))].join(", ") || "none";
+      return [
+        {
+          ok: inMonth,
+          detail: inMonth
+            ? `month bucket ${month}: ${rows.map((r) => r.title).join(" | ")}`
+            : `not in the month bucket — rows: ${JSON.stringify(rows).slice(0, 240)} | calls: ${used}`,
+        },
+        {
+          ok: vows.some((v) => v.horizon === "year"),
+          detail: vows.length
+            ? vows.map((v) => `[${v.horizon}] ${v.text}`).join(" | ").slice(0, 200)
+            : `no Vorsatz saved | calls: ${used}`,
+        },
+      ];
+    },
+  },
 ];
