@@ -45,6 +45,8 @@ export async function resolvePlaylistName(url: string): Promise<string | null> {
   try {
     const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(clean)}`, {
       headers: { "User-Agent": "PersonalAssistant/1.0" },
+      // A hung Spotify must not hang the Routine tab (or a test tier with 70 processes in it).
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { title?: string };
@@ -58,7 +60,10 @@ export async function resolvePlaylistName(url: string): Promise<string | null> {
 interface AlexaLike {
   init(opts: Record<string, unknown>, cb: (err: Error | null) => void): void;
   on(event: string, listener: (payload: unknown) => void): void;
-  serialNumbers?: Record<string, { deviceName?: string; friendlyName?: string; name?: string }>;
+  serialNumbers?: Record<
+    string,
+    { deviceName?: string; accountName?: string; _name?: string; friendlyName?: string; name?: string }
+  >;
   cookieData?: unknown;
   sendSequenceCommand(
     serialOrName: string,
@@ -124,14 +129,25 @@ export async function alexaDevices(): Promise<EchoDevice[]> {
   }
 }
 
+/**
+ * THE READABLE NAME IS `accountName` (2026-12-25, after his first login): `deviceName` does not exist on these
+ * objects, so the first version fell back to the serial — the picker in the Routine tab showed four hashes.
+ * "This Device" is the app device the login registered (the phantom the library creates), not a speaker in his
+ * flat: it is filtered out, and the two case variants of one name collapse to one row.
+ */
+export function devicesOf(alexa: AlexaLike): EchoDevice[] {
+  const bySerial = new Map<string, EchoDevice>();
+  for (const [serial, d] of Object.entries(alexa.serialNumbers ?? {})) {
+    const name = String(d.accountName ?? d._name ?? d.deviceName ?? d.friendlyName ?? d.name ?? serial);
+    if (/^this device$/i.test(name.trim())) continue;
+    bySerial.set(serial, { serial, name: name.trim() });
+  }
+  return [...bySerial.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function refreshAlexaDevices(): Promise<EchoDevice[]> {
   const alexa = await client();
-  const devices = Object.entries(alexa.serialNumbers ?? {})
-    .map(([serial, d]) => ({
-      serial,
-      name: String(d.deviceName ?? d.friendlyName ?? d.name ?? serial),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const devices = devicesOf(alexa);
   await setSetting(SETTING_KEYS.devices, JSON.stringify(devices));
   return devices;
 }

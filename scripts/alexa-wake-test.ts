@@ -57,8 +57,15 @@ async function main(): Promise<void> {
   const before = await wakePlaylist();
 
   // --- 2. the name behind the link -----------------------------------------
+  // THREE TRIES: this is the one check that leaves the building, and in the parallel cheap tier (70 processes,
+  // one network) Spotify sometimes answers late — a red gate for a slow socket teaches you to re-run until
+  // green, which is the same as not having a gate.
   const url = seeded ?? "https://open.spotify.com/playlist/37i9dQZF1EIgtVfRcpEwjp";
-  const name = await resolvePlaylistName(url);
+  let name: string | null = null;
+  for (let attempt = 0; attempt < 3 && !name; attempt++) {
+    name = await resolvePlaylistName(url);
+    if (!name) await new Promise((r) => setTimeout(r, 1500));
+  }
   check(
     "2. a Spotify link resolves to the playlist's real name (that is what Alexa hears)",
     !!name && name.length > 2,
