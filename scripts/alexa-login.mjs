@@ -58,6 +58,15 @@ console.log("Alexa-Login läuft. Gleich erscheint eine URL (http://127.0.0.1:345
 
 alexaCookie.generateAlexaCookie(undefined, undefined, config, async (err, result) => {
   try {
+    // THE FIRST CALLBACK IS NOT A FAILURE (2026-12-25, his first attempt): with proxyOnly the library reports
+    // "Please open http://127.0.0.1:3456/ with your browser …" AS AN ERROR, while the proxy keeps running and
+    // the callback fires again once the login is done. Treating that error as fatal stopped the proxy — so the
+    // browser got ERR_CONNECTION_REFUSED (-102) the moment he opened the URL. Wait instead.
+    if (err && !result?.csrf && /Please open http/i.test(err.message ?? "")) {
+      console.log("\n➜  Jetzt im Browser öffnen: http://127.0.0.1:3456/  und mit Amazon anmelden.");
+      console.log("   (Der 2FA-Code kommt aufs Handy. Dieses Fenster offen lassen — es meldet sich, wenn's fertig ist.)\n");
+      return;
+    }
     if (err || !result || !result.csrf) {
       console.error(`\nLogin fehlgeschlagen: ${err?.message ?? "keine Daten zurückbekommen"}`);
       alexaCookie.stopProxyServer();
