@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Item } from "@/lib/db";
 import { StreakGrid } from "./StreakGrid";
+import { BucketSection } from "./BucketSection";
+import { VowLines, type VowRow } from "./VowLines";
 import { ItemDetail } from "@/components/sidebar/ItemDetail";
 import { AffirmationBlock } from "@/components/today/AffirmationBlock";
 import { WeekGoalsBlock } from "@/components/today/WeekGoalsBlock";
@@ -20,6 +22,9 @@ interface DayView {
   today: Item[];
   /** "Sometime this week" — no day, so it can never also be in `today`. Optional: an older payload has none. */
   week?: Item[];
+  /** The month and year buckets (migration 0062) — no day, no week. Optional for the same reason as `week`. */
+  month?: Item[];
+  year?: Item[];
   due: Item[];
   backlog: Item[];
   counts: { total: number; done: number; open: number; requiredOpen: number };
@@ -85,10 +90,9 @@ export function TodayPanel({
   const [required, setRequired] = useState(true);
   const [adding, setAdding] = useState(false);
   const [backlogOpen, setBacklogOpen] = useState(false);
-  // THIS WEEK (2026-11-22): its own small list, capped so it cannot push the day's list off the screen.
-  const [weekOpen, setWeekOpen] = useState(false);
-  const [weekTitle, setWeekTitle] = useState("");
-  const [addingWeek, setAddingWeek] = useState(false);
+  // THE VORSÄTZE (2026-12-25): qualitative lines per horizon, read in their section. They have no checkbox and
+  // are not todos — see VowLines.tsx and lib/horizons.ts.
+  const [vows, setVows] = useState<VowRow[]>([]);
   /** The last thing taken off today, so the app SAYS so. He tapped this button and reported "nothing
    *  happens" — the row did leave, but a control that leaves no trace reads as broken. */
   const [removed, setRemoved] = useState<string | null>(null);
@@ -119,6 +123,17 @@ export function TodayPanel({
     }
   }, []);
 
+  const loadVows = useCallback(async () => {
+    try {
+      const res = await fetch("/api/vows?list=1");
+      if (!res.ok) return;
+      const data = (await res.json()) as { vows?: VowRow[] };
+      setVows(data.vows ?? []);
+    } catch {
+      // a strip of Vorsätze that cannot load is not worth an error over his day
+    }
+  }, []);
+
   const fetchDay = useCallback(async () => {
     try {
       const res = await fetch(`/api/day?date=${date}`);
@@ -142,7 +157,8 @@ export function TodayPanel({
   useEffect(() => {
     fetchDay();
     fetchMilestones();
-  }, [fetchDay, fetchMilestones, refreshKey]);
+    void loadVows();
+  }, [fetchDay, fetchMilestones, loadVows, refreshKey]);
 
   async function patchDay(body: Record<string, unknown>): Promise<boolean> {
     try {
@@ -250,32 +266,53 @@ export function TodayPanel({
     await fetchDay();
   }
 
-  /** "Sometime this week" — the same door as any other write, with `week: true`. */
-  async function addWeekTask() {
-    const clean = weekTitle.trim();
-    if (!clean || addingWeek) return;
-    setAddingWeek(true);
+  /** "Sometime this week / month / year" — the same door as any other write, with its bucket flag. */
+  async function addBucketTask(kind: "week" | "month" | "year", title: string): Promise<void> {
     try {
       const res = await fetch("/api/day", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: clean, week: true }),
+        body: JSON.stringify({ title, [kind]: true }),
       });
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
-      setWeekTitle("");
       await fetchDay();
       onItemsChange();
     } catch (err) {
       setError((err as Error).message);
-    } finally {
-      setAddingWeek(false);
     }
   }
 
-  /** From the week list into today: one action, so `planned_week` is cleared in the same write. */
-  async function weekToToday(item: Item) {
-    const ok = await patchDay({ id: item.id, action: "week-to-today", date });
+  /** From a bucket into today: one action, so the bucket column is cleared in the same write. */
+  async function bucketToToday(item: Item) {
+    const action = item.planned_week ? "week-to-today" : "bucket-to-today";
+    const ok = await patchDay({ id: item.id, action, date });
     if (ok) await fetchDay();
+  }
+
+  async function addVow(
+    horizon: "day" | "week" | "month" | "year",
+    text: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetch("/api/vows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ horizon, text }),
+      });
+      if (!res.ok) return false;
+      await loadVows();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function removeVow(id: string): Promise<void> {
+    try {
+      await fetch(`/api/vows?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    } finally {
+      await loadVows();
+    }
   }
 
   // Up/down chevrons rather than HTML5 drag: reliable on touch, and testable.
@@ -298,9 +335,6 @@ export function TodayPanel({
     await patchDay({ order: reordered, date });
     await fetchDay();
   }
-
-  const weekList = view?.week ?? [];
-  const weekDone = weekList.filter((i) => i.status === "done").length;
 
   const visibleToday = useMemo(() => {
     if (!view) return [];
@@ -451,11 +485,17 @@ export function TodayPanel({
           </div>
         )}
 
-        {/* Today list */}
+        {/* THE DAILY SECTION (2026-12-25): its Vorsätze above, the todos planned for today below. */}
         <section>
-          <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2">
-            Planned
+          <h3 className="mb-2 flex items-center justify-between px-1 text-[11px] uppercase tracking-wide text-dg-bevel">
+            <span>Daily</span>
+            {view && view.today.length > 0 && (
+              <span className="normal-case text-dg-bevel-dark">
+                {counts?.done ?? 0}/{view.today.length} done
+              </span>
+            )}
           </h3>
+          <VowLines horizon="day" vows={vows} onAdd={addVow} onRemove={removeVow} />
           {loading && !view ? (
             <div className="flex items-center justify-center h-20">
               <div className="w-5 h-5 border-2 border-dg-cyan border-t-transparent animate-spin" />
@@ -620,103 +660,45 @@ export function TodayPanel({
             checkbox on purpose — a direction is not a task. Renders nothing until the first Sunday exists. */}
         <WeekGoalsBlock day={date} />
 
-        {/* THIS WEEK. His ask, verbatim: "in the today tab, i want weekly todos … i want the todos to be
-            collected there. so i guess after the streaks, another todo section for weekly stuff." So it sits
-            directly after the flame grid, capped at five open rows — a week todo is not urgent by definition,
-            and the day's list above must keep its clarity. A ticked row stays visible (done) until the week is
-            over; "Today" moves it into the day in ONE write (planned_for set, planned_week cleared). */}
-        <section>
-          <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel px-1 mb-2 flex items-center justify-between">
-            <span>This week</span>
-            {weekList.length > 0 && (
-              <span className="normal-case text-dg-bevel-dark">
-                {weekDone}/{weekList.length} done
-              </span>
-            )}
-          </h3>
-          {weekList.length === 0 ? (
-            <p className="dg-panel px-4 py-4 text-xs text-dg-bevel">
-              Nothing for this week yet. Say “diese Woche …” im Chat, oder plan am Sonntag die Woche — es
-              sammelt sich hier.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {(weekOpen ? weekList : weekList.slice(0, 5)).map((item) => {
-                const done = item.status === "done";
-                return (
-                  <li key={item.id} className="dg-panel px-3 py-2.5 flex items-center gap-2">
-                    <button
-                      onClick={() => toggleDone(item)}
-                      aria-label={done ? "Mark as not done" : "Mark as done"}
-                      className={`flex-shrink-0 w-9 h-9 flex items-center justify-center border transition-colors ${
-                        done
-                          ? "bg-dg-green/20 border-dg-cyan/40 text-dg-cyan"
-                          : "border-dg-bevel-dark text-dg-bevel hover:border-dg-cyan hover:text-white"
-                      }`}
-                    >
-                      <svg width="12" height="10" viewBox="0 0 10 8" fill="none">
-                        <path
-                          d="M1 4l2.5 2.5L9 1.5"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </button>
-                    <button onClick={() => setDetail(item)} className="flex-1 min-w-0 text-left">
-                      <span
-                        className={`block text-sm truncate ${
-                          done ? "line-through text-dg-bevel" : "text-white"
-                        }`}
-                      >
-                        {item.title}
-                      </span>
-                    </button>
-                    {!done && (
-                      <button
-                        onClick={() => weekToToday(item)}
-                        className="flex-shrink-0 h-9 px-2.5 bg-dg-well text-[11px] text-dg-cyan hover:text-white transition-colors"
-                        title="Pull it into today's list"
-                      >
-                        Today
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-              {weekList.length > 5 && (
-                <li>
-                  <button
-                    onClick={() => setWeekOpen((o) => !o)}
-                    className="w-full py-2 text-[11px] text-dg-cyan hover:text-white transition-colors"
-                  >
-                    {weekOpen ? "show less" : `show all ${weekList.length}`}
-                  </button>
-                </li>
-              )}
-            </ul>
-          )}
-          <div className="mt-2 flex gap-2 items-center">
-            <input
-              value={weekTitle}
-              onChange={(e) => setWeekTitle(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addWeekTask()}
-              placeholder="Add something for this week…"
-              className="flex-1 min-w-0 h-10 bg-transparent text-sm text-white placeholder-gray-500 outline-none border border-dg-bevel-dark px-3 focus:border-dg-cyan transition-colors"
-            />
-            <button
-              onClick={addWeekTask}
-              disabled={!weekTitle.trim() || addingWeek}
-              className="flex-shrink-0 w-10 h-10 bg-dg-green hover:bg-dg-lime disabled:opacity-40 flex items-center justify-center transition-colors"
-              aria-label="Add for this week"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
-        </section>
+        {/* THE THREE WIDE HORIZONS (2026-12-25, his ask): weekly, monthly, yearly. The same block as the week
+            list always was (bucket todos, one tick, "Today" pulls one in), each with its qualitative strip:
+            a Vorsatz is a direction he reads, not a todo (no checkbox, see VowLines.tsx). A row sits in ONE
+            bucket — the narrower one wins — so a todo can never appear in two sections. */}
+        <BucketSection
+          title="Weekly"
+          items={view?.week ?? []}
+          emptyHint="Nothing for this week yet. Say “diese Woche …” im Chat, oder plan am Sonntag die Woche — es sammelt sich hier."
+          addPlaceholder="Add something for this week…"
+          onToggle={toggleDone}
+          onOpen={setDetail}
+          onToToday={bucketToToday}
+          onAdd={(t) => addBucketTask("week", t)}
+          vows={<VowLines horizon="week" vows={vows} onAdd={addVow} onRemove={removeVow} />}
+        />
+
+        <BucketSection
+          title="Monthly"
+          items={view?.month ?? []}
+          emptyHint="Nothing for this month yet. Say “diesen Monat …” im Chat, oder trag es hier ein."
+          addPlaceholder="Add something for this month…"
+          onToggle={toggleDone}
+          onOpen={setDetail}
+          onToToday={bucketToToday}
+          onAdd={(t) => addBucketTask("month", t)}
+          vows={<VowLines horizon="month" vows={vows} onAdd={addVow} onRemove={removeVow} />}
+        />
+
+        <BucketSection
+          title="Yearly"
+          items={view?.year ?? []}
+          emptyHint="Nothing for this year yet. Say “dieses Jahr …” im Chat, oder trag es hier ein."
+          addPlaceholder="Add something for this year…"
+          onToggle={toggleDone}
+          onOpen={setDetail}
+          onToToday={bucketToToday}
+          onAdd={(t) => addBucketTask("year", t)}
+          vows={<VowLines horizon="year" vows={vows} onAdd={addVow} onRemove={removeVow} />}
+        />
       </div>
 
       {detail && (
