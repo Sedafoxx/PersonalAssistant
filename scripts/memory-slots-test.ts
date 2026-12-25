@@ -116,6 +116,36 @@ async function main(): Promise<void> {
     check("a kitchen topic exists to check against", false, "no topic matching /küche/");
   }
 
+  // --- 2b. WHAT THE TOUCHED SLOTS SAY NOW (2026-12-25) ----------------------
+  // The block carried the KEYS ONLY, and the extractor invents its keys, so it could rewrite a slot it had
+  // never seen. Measured: his reading stack ("Ethical Slut, Radical Candor, Made to Stick, Models, Designing
+  // Your Life") was replaced by "5 Bücher fix, darunter Designing Your Life …" because the exchange said
+  // "wir sind bei 5 büchern" and nowhere named the titles. So the VALUE rides along now, clipped and never
+  // invented — and matched on the key OR on the value, because "5 bücher" is in no key.
+  const valueHead = block.indexOf("Current values of the slots this exchange touches");
+  const valueLines = (valueHead === -1 ? "" : block.slice(valueHead))
+    .split("\n")
+    .filter((l) => l.startsWith("- ") && l.includes(": "));
+  check(
+    "the block prints what the touched slots SAY NOW, not only their names",
+    valueHead !== -1 && valueLines.length > 0,
+    valueLines.length ? `${valueLines.length} value line(s)` : "(no value block)"
+  );
+  const valueOf = new Map<string, string[]>();
+  for (const f of facts) valueOf.set(f.key, [...(valueOf.get(f.key) ?? []), f.value]);
+  const invented = valueLines.filter((l) => {
+    const rest = l.slice(2);
+    const at = rest.indexOf(": ");
+    const key = rest.slice(0, at);
+    const printed = rest.slice(at + 2).replace(/…$/, "");
+    return !(valueOf.get(key) ?? []).some((v) => v.replace(/\s+/g, " ").trim().startsWith(printed));
+  });
+  check(
+    "every printed value is that key's live value, clipped — never a paraphrase",
+    invented.length === 0,
+    invented.join(" | ").slice(0, 200)
+  );
+
   // --- 3. the budget -------------------------------------------------------
   check("the block stays inside its budget", block.length <= 3200, `${block.length} chars`);
   const tiny = await slotVocabulary("ich habe keine gewürze mehr", 3);

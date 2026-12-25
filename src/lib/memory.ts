@@ -521,6 +521,9 @@ export function slotMatches(words: Set<string>, ...names: string[]): boolean {
 }
 
 const SLOT_BUDGET_CHARS = 3000;
+/** How many slots get their CURRENT VALUE printed, and how much of it. */
+const SLOT_VALUE_MAX = 12;
+const SLOT_VALUE_CHARS = 140;
 
 /**
  * The block handed to the extractor: the topics that exist, and the keys of the
@@ -561,6 +564,86 @@ export async function slotVocabulary(text: string, maxKeys = 40): Promise<string
   } else {
     parts.push("No existing key in the store matches this exchange by name.");
   }
+
+  // AND WHAT THOSE SLOTS SAY NOW (2026-12-25). The block used to carry the KEYS ONLY, so the extractor could
+  // reuse a key while having no idea what the value it was about to overwrite contained — and it does not see
+  // the exchange's keys, it invents them, so a slot its own words never named stayed invisible too. Measured:
+  // he said "damit sind wir bei 5 büchern … die anderen empfehlungen optional", the extractor wrote
+  // "5 Bücher fix, darunter Designing Your Life; andere Empfehlungen optional" into the reading stack — and
+  // the FIVE TITLES, written two minutes earlier, were superseded and gone. Five days later she listed three
+  // books and asked him which two were missing; he had to dictate the stack again.
+  //
+  // THREE LISTS, in the order the risk shrinks:
+  //   1. the slots the exchange NAMES (the key match, already listed above),
+  //   2. the ones whose VALUE shares a distinctive word with the exchange ("optional" → the reading stack),
+  //   3. THE NEWEST SLOTS, named or not — because "wir sind bei 5 büchern" shares no word with
+  //      "Ethical Slut, Radical Candor, …", while the slot he was just talking about IS the newest one.
+  // A `regel_…` slot is a standing instruction: its words are everywhere, so it only appears when named.
+  const slotId = (f: MemoryFact): string => `${f.topic_id}::${f.key}`;
+  const slotHits = (value: string): number => {
+    if (words.size === 0) return 0;
+    const toks = new Set(
+      foldSlot(value)
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 4)
+    );
+    let n = 0;
+    for (const w of words) {
+      if (w.length < 4) continue;
+      for (const t of toks) {
+        if (t === w || t.includes(w) || w.includes(t)) {
+          n++;
+          break;
+        }
+      }
+    }
+    return n;
+  };
+  const byNewest = (a: MemoryFact, b: MemoryFact): number =>
+    String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? ""));
+  const valueOrder: MemoryFact[] = [];
+  const taken = new Set<string>();
+  const take = (f: MemoryFact, quota: number, mark: number[]): void => {
+    if (valueOrder.length >= SLOT_VALUE_MAX || mark[0] >= quota || taken.has(slotId(f))) return;
+    taken.add(slotId(f));
+    mark[0]++;
+    valueOrder.push(f);
+  };
+  // A quota per list: the named ones are already on the keys line, and `slotMatches` is deliberately loose
+  // ("a hint line is not a fact"), so without a cap they would fill the whole block and push out the slot the
+  // exchange is actually about. Measured: 12 named slots, and the reading stack was not among them.
+  const namedQuota = [0];
+  const valueQuota = [0];
+  const newestQuota = [0];
+  if (words.size > 0) {
+    for (const f of facts.filter((x) => slotMatches(words, x.key)).sort(byNewest)) take(f, 5, namedQuota);
+    const byValue = facts
+      .filter((f) => !f.key.startsWith("regel_"))
+      .map((f) => ({ f, hits: slotHits(f.value) }))
+      .filter((x) => x.hits > 0)
+      .sort((a, b) => b.hits - a.hits || byNewest(a.f, b.f));
+    for (const { f } of byValue) take(f, 4, valueQuota);
+  }
+  for (const f of [...facts].filter((x) => !x.key.startsWith("regel_")).sort(byNewest)) {
+    take(f, 5, newestQuota);
+  }
+
+  if (valueOrder.length) {
+    const header =
+      `Current values of the slots this exchange touches or that changed most recently — ONE value per slot, ` +
+      `and this is what it says NOW. Never replace one with a shorter paraphrase: keep what is still true, and ` +
+      `write only what the exchange genuinely changed.`;
+    let room = SLOT_BUDGET_CHARS - parts.join("\n").length - header.length - 40;
+    const kept: string[] = [];
+    for (const f of valueOrder) {
+      const line = `- ${f.key}: ${clip(f.value, SLOT_VALUE_CHARS)}`;
+      if (line.length > room) break;
+      kept.push(line);
+      room -= line.length;
+    }
+    if (kept.length) parts.push(header, ...kept);
+  }
+
   const block = parts.join("\n");
   return block.length <= SLOT_BUDGET_CHARS
     ? block
