@@ -875,6 +875,8 @@ const MEMORY_SYSTEM = `You maintain the LONG-TERM MEMORY of a personal assistant
 
 Rules — these matter:
 - Re-use an existing key with a new value instead of inventing a near-duplicate: that is exactly how the store stays current.
+- A SLOT'S VALUE IS THE WHOLE TRUTH, NOT A PARAPHRASE (2026-12-25). The current value of every slot this exchange touches is printed below the keys. If your value would DROP what that value already says (titles, names, amounts, dates, items in a list), do NOT rewrite that slot: keep what is still true and write only what the exchange actually changed. Measured: he said "damit sind wir bei 5 büchern … die anderen empfehlungen optional", the extractor wrote "5 Bücher fix, darunter Designing Your Life; andere Empfehlungen optional" into the reading stack — and the five titles, written two minutes earlier, were superseded and gone. Five days later she knew three of the five books and had to ask him for the rest.
+- NEVER FILE HER OWN IGNORANCE (same day). "2 Titel noch offen", "weiss ich nicht", "which ones did you mean?" — that is a hole in her context, not a fact about him, and filed as a fact the hole becomes permanent. If the exchange only shows that she did not know something, emit NOTHING for it.
 - ONE CONCEPT, ONE KEY, ONE TOPIC. "vegan" is ONE fact. Do not file it again under a second key ("diet", "ernährung", "ernährungsweise") or in a second topic: cross-topic duplicates are how a single truth ends up saying four slightly different things, of which only one gets retrieved.
 - NEVER express a removal. "ich habe keinen Tofu mehr" is key "tofu" with value "none left" — not a deletion.
 - Emit a fact ONLY when the exchange genuinely states it. Never infer, and never restate a value that has not changed.
