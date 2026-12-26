@@ -64,6 +64,7 @@ const TESTS = [
   { file: "horizons-test.ts", tier: "cheap", what: "the four horizons on Today: month and year buckets, the monthly carry, and the Vorsatz per horizon (2026-12-25)" },
   { file: "alexa-wake-test.ts", tier: "cheap", what: "the wake-up playlist: settings round-trip, Spotify name from the link, the command shape, only the morning routine plays (2026-12-25)" },
   { file: "light-command-test.ts", tier: "cheap", what: "the lamp command queue: exactly-once delivery, dedupe, nothing older than 5 minutes, the Pi's report (2026-12-26)" },
+  { file: "training-test.ts", tier: "cheap", what: "the Training tab: e1RM as a RANGE (Brzycki 64,3 / Epley 65,0 for 50 × 9), the double-progression step from the doc (and the 1-kg dumbbell / 1,25-kg grid guards his real numbers needed), one week one weight average, the ledger round-trip, the overview with the 9 machines his own notes name and the 5-row projection, and a render that never travels without its 'keine Messung' sentence (2026-12-26)" },
   { file: "youtube-quality-test.ts", tier: "cheap", what: "view-count parsing + the video quality cap (pure)" },
   { file: "memory-slots-test.ts", tier: "cheap", what: "the slot vocabulary the extractor reuses (topics + matching keys)" },
   { file: "day-phase-test.ts", tier: "cheap", what: "the assistant knows what time it is: the parts of the day, and what each one means for advice" },

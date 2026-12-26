@@ -66,4 +66,6 @@ export const SETTING_KEYS = {
   auth: "alexa_auth",
   /** Cached device list (JSON) — opening the Routine tab must not log in to Amazon. */
   devices: "alexa_devices",
+  /** The motivation picture of the Training tab: a path inside the private chat-media bucket (migration 0066). */
+  motivationImage: "training_motivation_image",
 } as const;
