@@ -15,6 +15,7 @@ Nova liest sie **nicht** von selbst, ihre Zahlen leben in `memory_facts`, Topic 
 | Seine Geräte | **Brustpresse, Schulterpresse, Kabelturm, Reverse Fly** | `scripts/evals/cases.ts` (Fall `gym-plan-from-memory`) — *nicht* Bankdrücken/Incline/Seitheben |
 | Sport-Memory | Topic `Sport`, Keys u. a. `chest_press`, `shoulder_press` | `src/lib/memory-topics.ts:50`, `scripts/evals/cases.ts` |
 | Körpergröße | **179 cm** | seine Antwort, 2026-12-26 — stand schon als `Gesundheit › größe` |
+| Alter | **25 Jahre** | seine Nachricht, 2026-12-26 → `Gesundheit › alter` |
 | Stack | **50 kg = der ganze Stack**, nicht pro Seite | seine Antwort, 2026-12-26 → `Sport › brustpresse_stack` |
 | Studio | **Cleverfit Schlachthausgasse (Wien)** — Kabelturm (u. a. Trizeps-Zug), Standing Leg Curl, Beinstrecker, Beinpresse | seine Antwort, 2026-12-26 → `Sport › studio` |
 | Split | **Push / Pull / Legs** | `Sport › split` — *nicht* der Ganzkörper-Tag der ersten Fassung von §4 |
@@ -82,8 +83,10 @@ Beinpresse-Progression anschieben, ohne den Satz daneben zu sagen — der Traini
 **Progression = double progression:** schafft er bei allen 3 Sätzen 9–10 Wdh, geht **+2,5 kg** drauf und er
 fängt wieder bei 7–8 an. Von 3×9 @ 50 kg ist der nächste Schritt **52,5 kg × 7–8 × 3**.
 
-**Ernährung (Bulk bestätigt):** bei 63 kg keine Diät — **+250 bis +400 kcal** über Bedarf (grob 2.600–2.900 kcal),
-**Protein 100–125 g/Tag** (1,6–2 g/kg), Ziel **+0,25–0,4 kg/Woche** auf der Waage, Endziel **67–69 kg**.
+**Ernährung (Bulk bestätigt):** bei 63 kg keine Diät. Mit **179 cm / 63 kg / 25 Jahre**: Grundumsatz ~1.630 kcal
+(Mifflin-St Jeor: 10×63 + 6,25×179 − 5×25 + 5), Gesamtbedarf bei 3× Gym + Tennis ~2.500–2.800 kcal → **Bulk-Ziel
+~2.800–3.100 kcal/Tag**, **Protein 100–125 g/Tag** (1,6–2 g/kg), **+0,25–0,4 kg/Woche** auf der Waage, Endziel
+**67–69 kg**. Steigt der Wochenschnitt nicht, 200 kcal drauf — die Waage ist das Messgerät, nicht die Rechnung.
 
 ## 5. Wie das in Nova getrackt werden soll
 
@@ -116,15 +119,17 @@ Er, wörtlich: *„nova soll mich einfach fragen wenn das unklar ist"* — dann 
 
 | Frage | Seine Antwort | Wo es jetzt steht |
 |---|---|---|
-| Größe? | **179 cm** | stand schon als `Gesundheit › größe`; kcal-Schätzung bleibt trotzdem eine Spanne (Alter fehlt) |
+| Größe? | **179 cm** | stand schon als `Gesundheit › größe` |
+| Alter? | **25 Jahre** | `Gesundheit › alter` — damit ist der Grundumsatz ~1.630 kcal und die kcal-Angabe in §4 eine **Zahl** statt einer Spanne |
 | 50 kg ganzer Stack oder pro Seite? | **„ganzer stack"** | `Sport › brustpresse_stack` — die e1RM 64–65 kg gilt für die Maschine als Ganzes, nicht 1:1 mit Bankdrücken vergleichbar |
 | Welche Geräte? | **Cleverfit Schlachthausgasse**, „da steht eine Menge"; Kabelturm („so ein Zug der auf den Trizeps geht"), Standing Leg Curl, **auch Beinpresse** | `Sport › studio`; Katalog in `src/lib/training.ts` (11 Geräte) |
 | Bulk echt? | **„ja schon"** | `Sport › muskelaufbau_ziel` (67–69 kg) + Abschnitt 3 gilt |
 
 Der Loop, der gefragt hat (`open_loops`, Subject `Training`, `state='done'`), ist geschlossen.
 
-**Was noch offen bleibt:** sein **Alter** (ohne sie bleibt die kcal-Zahl eine Spanne von ~200 kcal) — und die
-Beinpresse-Frage aus Abschnitt 4 (Warnsignal) ist keine Wissenslücke, sondern eine offene **Abklärung beim Arzt**.
+**Was noch offen bleibt:** nur noch die Beinpresse-Frage aus Abschnitt 4 — und die ist keine Wissenslücke, sondern
+eine offene **Abklärung beim Arzt**. Dazu die zwei vorgeschlagenen Meilensteine (§5: „Chest Press 80 kg × 6",
+„67 kg Wochenschnitt") — die legt **Nova** im Chat an, nicht der Code; ob er sie will, hat er noch nicht gesagt.
 
 **Und was beim Nachsehen auffiel (26.12.), das im Chat nie gesagt wurde:** sein Sport-Topic weiß längst mehr als
 dieser Doc — `split = Push/Pull/Legs`, `cable_tower_triceps_pull 3×10 @ 15 kg`, `hammer_curl` („nächstes Mal

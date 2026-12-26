@@ -191,6 +191,11 @@ async function main(): Promise<void> {
     /Beinpresse/.test(ov.planSafety) && /abklären/.test(ov.planSafety),
     ov.planSafety.slice(0, 64)
   );
+  check(
+    "5h. the calorie target is a NUMBER now that his age is known (179 cm, 63 kg, 25 y → ~2.800–3.100 kcal)",
+    /1\.630/.test(ov.planEating) && /2\.800–3\.100/.test(ov.planEating),
+    ov.planEating.slice(0, 70)
+  );
 
   // --- 6. delete ------------------------------------------------------------
   const removed = await deleteTrainingRow(lift.id);
