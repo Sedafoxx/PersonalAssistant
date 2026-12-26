@@ -14,6 +14,7 @@
 // the rest of the pipeline (the conversation, and then add_event_option) needs no special case.
 
 import OpenAI from "openai";
+import { decodeQrCodes, qrBlockForModel } from "./qr";
 
 let _vision: OpenAI | null = null;
 
@@ -81,7 +82,11 @@ TEXT AUF DEM BILD:
 
 Rules: report ONLY what you can actually read. Never guess a date, a time or a place — write "UNLESBAR"
 instead. If the picture is not an event poster (a receipt, a screenshot, a whiteboard, a person, a
-screenshot of a chat), skip the fields and simply say in one line what it is, then transcribe its text.`;
+screenshot of a chat), skip the fields and simply say in one line what it is, then transcribe its text.
+
+A QR CODE CANNOT BE READ BY YOU. Never guess, paraphrase or transcribe what is behind one — an invented link
+is worse than none. Where you see a QR code, write "QR-CODE" and go on; it is decoded separately and exactly
+(see lib/qr.ts), and the decoded payload arrives in this same text under its own heading.`;
 
 /**
  * A picture → text. Throws with a plain reason when it cannot be done, because the upload route shows
@@ -117,5 +122,10 @@ export async function describeImage(bytes: Buffer | Uint8Array, name: string): P
   });
   const text = (res.choices?.[0]?.message?.content ?? "").trim();
   if (!text) throw new Error("The picture could not be read (the model returned nothing).");
-  return text;
+
+  // THE CODE IS DECODED, NOT DESCRIBED (2026-12-26). A vision model cannot read a QR grid; it would answer with
+  // a plausible URL, and that URL would be quoted back to him as the machine's address. One real decode, kept
+  // as its own block, so the model can tell the reading from the payload.
+  const qr = qrBlockForModel(await decodeQrCodes(bytes));
+  return qr ? `${text}\n\n${qr}` : text;
 }
