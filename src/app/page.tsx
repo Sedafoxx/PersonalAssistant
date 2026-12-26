@@ -6,6 +6,7 @@ import { ListsPanel } from "@/components/lists/ListsPanel";
 import { TodayPanel } from "@/components/today/TodayPanel";
 import { CalendarPanel } from "@/components/calendar/CalendarPanel";
 import { RoutinePanel } from "@/components/routine/RoutinePanel";
+import { TrainingPanel } from "@/components/training/TrainingPanel";
 import { MagazinePanel } from "@/components/magazine/MagazinePanel";
 import { StatsPanel } from "@/components/stats/StatsPanel";
 import { ItemsSidebar } from "@/components/sidebar/ItemsSidebar";
@@ -42,9 +43,23 @@ import { setupNotifications } from "@/lib/notifications";
 // ist quasi meine Zeitschrift"). Same slot, different product: the feed was a pool of goal-fitting links that
 // refreshed daily; the magazine is a finished weekly issue with a lead story, plus the week so far above it. The
 // feed's tables and 1.414 items stay in the database — this is a tab change, not a data deletion.
-type Tab = "chat" | "today" | "routine" | "calendar" | "magazin" | "lists" | "stats";
+// The TRAINING tab (2026-12-26) is the second tab that is not a record: it is a LEDGER with a curve — his ask was
+// "ich will einen trainingstab mit zielen usw und tracking und auch diesem bild zur motivation". It sits next to
+// Routine because it is the other thing he does with his body on a schedule, and it reads the same habit the
+// chat already knows ("Muskeln aufbauen", 3×/Woche). Nova's half of it stays in memory_facts; this tab never
+// invents a plan, it only shows what he actually lifted.
+type Tab = "chat" | "today" | "routine" | "training" | "calendar" | "magazin" | "lists" | "stats";
 
-const TABS: Tab[] = ["chat", "today", "routine", "calendar", "magazin", "lists", "stats"];
+const TABS: Tab[] = [
+  "chat",
+  "today",
+  "routine",
+  "training",
+  "calendar",
+  "magazin",
+  "lists",
+  "stats",
+];
 
 export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -163,6 +178,8 @@ export default function Home() {
             <TodayPanel refreshKey={refreshKey} onItemsChange={refreshItems} />
           ) : tab === "routine" ? (
             <RoutinePanel />
+          ) : tab === "training" ? (
+            <TrainingPanel />
           ) : tab === "calendar" ? (
             <CalendarPanel />
           ) : tab === "magazin" ? (

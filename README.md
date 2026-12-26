@@ -12,6 +12,14 @@ from it, and the two tools that do most of the work:
 - `npm run ship [-- --deploy]` — `tsc`, the cheap tier, the eval (only if the behaviour hash moved), the guard,
   and optionally the deploy, with one summary at the end.
 
+**Topic docs** (one file per subject, written for the next agent):
+
+- **`docs/TRAINING.md`** — his training state (63 kg, chest press 50 kg × 9 × 3, e1RM ≈ 64–65 kg), the realistic
+  12-month projection, the 3×/week plan on HIS four machines, and the rules for how Nova stores gym numbers
+  (memory key `chest_press` in topic `Sport`, `kind="state"`, never pinned, one ledger day per session).
+- **`docs/PI_LIGHT.md`** — Raspberry Pi → Bluetooth → EGLO Connect.z lamps.
+- **`docs/HOST_CODING_AGENT.md`** — hosting the coding-agent worker for free.
+
 ## Alexa (Echo Dot) voice control
 
 An Alexa skill backend lives in this repo so an Echo Dot can talk to the same

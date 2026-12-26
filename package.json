@@ -57,6 +57,8 @@
     "day:clear-streaks": "node --env-file=.env.local --import tsx scripts/clear-streak-todos.ts",
     "week:todos:test": "node --env-file=.env.local --import tsx scripts/week-todos-test.ts",
     "media:test": "node --env-file=.env.local --import tsx scripts/media-test.ts",
+    "training:test": "node --env-file=.env.local --import tsx scripts/training-test.ts",
+    "training:image": "node --env-file=.env.local --import tsx scripts/training-image.ts",
     "routine:test": "node --env-file=.env.local --import tsx scripts/routine-test.ts",
     "claims:test": "node --env-file=.env.local --import tsx scripts/claim-check-test.ts",
     "radar:test": "node --import tsx scripts/role-radar-test.ts",
