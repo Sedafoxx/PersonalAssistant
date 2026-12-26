@@ -339,9 +339,13 @@ export const PLAN: string[] = [
 export const PLAN_SAFETY =
   "Bei Schwindel oder Druck in der Brust (Beinpresse) abbrechen und abklären lassen — das steht als Warnsignal in Novas Gedächtnis. 3×/Woche, 3 Sätze je Übung, 6–10 Wdh, 2–3 Min Pause bei Brust/Schulter, 60–90 s bei Trizeps und Reverse Fly.";
 
-/** What the plan block prints beside the days. */
+/**
+ * What the plan block prints beside the days. The NUMBER came on 26.12. with his age (25): without it the kcal
+ * estimate was a 200-kcal span, and a span is not something you can eat against. Mifflin-St Jeor, men:
+ * 10×63 + 6.25×179 − 5×25 + 5 = 1.629 kcal; ×1.55–1.6 (3× gym + tennis) = 2.500–2.800 → +250–400 = the target.
+ */
 export const PLAN_EATING =
-  "Essen (Bulk bestätigt, 26.12.): +250–400 kcal über Bedarf, 100–125 g Protein am Tag, +0,25–0,4 kg pro Woche auf der Waage — Ziel 67–69 kg.";
+  "Essen (Bulk bestätigt): Grundumsatz ~1.630 kcal (179 cm, 63 kg, 25 J.), Gesamtbedarf mit 3× Gym + Tennis ~2.500–2.800 kcal → Ziel ~2.800–3.100 kcal/Tag, 100–125 g Protein, +0,25–0,4 kg pro Woche auf der Waage (Ziel 67–69 kg). Steigt der Wochenschnitt nicht, 200 kcal drauf.";
 
 /** The sentence that must travel WITH the picture — a render is not a measurement (§2). */
 export const MOTIVATION_NOTE =
