@@ -75,15 +75,19 @@ export interface ExerciseDef {
   label: string;
 }
 
+// THE KEYS ARE THE MEMORY KEYS (migration 0068): `cable_tower_triceps_pull` and `hammer_curl` are how his Sport
+// topic already spells them — a twin key in here would be the "brustpresse neben chest_press" mistake again.
 export const EXERCISES: ExerciseDef[] = [
   { key: "chest_press", label: "Brustpresse" },
   { key: "shoulder_press", label: "Schulterpresse" },
   { key: "lat_pulldown", label: "Latzug" },
+  { key: "high_pull", label: "High Pull (Kabel)" },
   { key: "low_pull", label: "Low Pull / Rudern" },
   { key: "reverse_fly", label: "Reverse Fly" },
-  { key: "triceps", label: "Trizeps (Kabel)" },
-  { key: "curls", label: "Bizeps / Hammer Curl" },
+  { key: "cable_tower_triceps_pull", label: "Trizeps am Kabelturm" },
+  { key: "hammer_curl", label: "Hammer Curl" },
   { key: "leg_curl", label: "Beinbeuger" },
+  { key: "leg_extension", label: "Beinstrecker" },
   { key: "leg_press", label: "Beinpresse" },
 ];
 
@@ -315,15 +319,29 @@ export const PROJECTION: ProjectionRow[] = [
   { when: "+12 Monate", weight: "67–69 kg", work: "75–85 × 6–8 × 3", e1rm: "90–100 kg" },
 ];
 
-/** docs/TRAINING.md §4 — his four machines plus the two the plan adds, in the order he should do them. */
+/**
+ * HIS SPLIT, NOT A TEXTBOOK ONE (2026-12-26). docs/TRAINING.md §4 sketched a full-body day; his Sport topic says
+ * `split = Push/Pull/Legs` and his own notes name the machines of each day. The tab shows what he does — a plan
+ * that contradicts his log is a plan he ignores.
+ */
 export const PLAN: string[] = [
-  "Brustpresse — Hauptübung, zuerst",
-  "Schulterpresse",
-  "Kabelturm (Latzug oder Rudern)",
-  "Reverse Fly",
-  "Beinpresse oder Kniebeuge — Beine fehlen sonst komplett",
-  "Trizeps/Bizeps am Kabelturm als Superset",
+  "Push — Brustpresse, Schulterpresse, Reverse Fly, Trizeps am Kabelturm",
+  "Pull — Latzug (oder assistierte Klimmzüge), High/Low Pull, Hammer Curl",
+  "Legs — Beinbeuger, Beinstrecker, Beinpresse (vorsichtig, siehe unten)",
 ];
+
+/**
+ * THE ONE WARNING THAT MAY NOT FALL OFF THE PLAN. Two memory facts say he had trouble at the leg press: a chest
+ * pressure when tensing (PINNED as a warning sign, "bei Wiederkehr abklären lassen") and dizziness that made him
+ * stop. His own rule is "bricht Übungen ab, wenn sie nicht mehr gesund wirken" — so the tab repeats the sentence
+ * instead of pushing a leg press progression at him.
+ */
+export const PLAN_SAFETY =
+  "Bei Schwindel oder Druck in der Brust (Beinpresse) abbrechen und abklären lassen — das steht als Warnsignal in Novas Gedächtnis. 3×/Woche, 3 Sätze je Übung, 6–10 Wdh, 2–3 Min Pause bei Brust/Schulter, 60–90 s bei Trizeps und Reverse Fly.";
+
+/** What the plan block prints beside the days. */
+export const PLAN_EATING =
+  "Essen (Bulk bestätigt, 26.12.): +250–400 kcal über Bedarf, 100–125 g Protein am Tag, +0,25–0,4 kg pro Woche auf der Waage — Ziel 67–69 kg.";
 
 /** The sentence that must travel WITH the picture — a render is not a measurement (§2). */
 export const MOTIVATION_NOTE =
@@ -343,6 +361,9 @@ export interface TrainingOverview {
   weekAvgWeight: WeekWeight | null;
   projection: ProjectionRow[];
   plan: string[];
+  /** The leg-press warning + the pause rule — travels with the plan, never separate from it. */
+  planSafety: string;
+  planEating: string;
   motivationNote: string;
 }
 
@@ -445,6 +466,8 @@ export async function getTrainingOverview(): Promise<TrainingOverview> {
     weekAvgWeight: weightWeeks[0] ?? null,
     projection: PROJECTION,
     plan: PLAN,
+    planSafety: PLAN_SAFETY,
+    planEating: PLAN_EATING,
     motivationNote: MOTIVATION_NOTE,
   };
 }

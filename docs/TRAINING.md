@@ -14,6 +14,11 @@ Nova liest sie **nicht** von selbst, ihre Zahlen leben in `memory_facts`, Topic 
 | Trainingsfrequenz | **3×/Woche** (Ziel existiert bereits) | Ziel „Muskeln aufbauen", `habit_period='week'`, `habit_target=3` |
 | Seine Geräte | **Brustpresse, Schulterpresse, Kabelturm, Reverse Fly** | `scripts/evals/cases.ts` (Fall `gym-plan-from-memory`) — *nicht* Bankdrücken/Incline/Seitheben |
 | Sport-Memory | Topic `Sport`, Keys u. a. `chest_press`, `shoulder_press` | `src/lib/memory-topics.ts:50`, `scripts/evals/cases.ts` |
+| Körpergröße | **179 cm** | seine Antwort, 2026-12-26 — stand schon als `Gesundheit › größe` |
+| Stack | **50 kg = der ganze Stack**, nicht pro Seite | seine Antwort, 2026-12-26 → `Sport › brustpresse_stack` |
+| Studio | **Cleverfit Schlachthausgasse (Wien)** — Kabelturm (u. a. Trizeps-Zug), Standing Leg Curl, Beinstrecker, Beinpresse | seine Antwort, 2026-12-26 → `Sport › studio` |
+| Split | **Push / Pull / Legs** | `Sport › split` — *nicht* der Ganzkörper-Tag der ersten Fassung von §4 |
+| Bulk | **ja** — Ziel 67–69 kg | seine Antwort, 2026-12-26 → `Sport › muskelaufbau_ziel` |
 
 **Aus 50 kg × 9 folgt** (Standardformeln, beide geben dasselbe):
 - Brzycki: `50 × 36 / (37 − 9)` = **64,3 kg**
@@ -57,23 +62,28 @@ Fotos im gleichen Licht.
 Die *gute* Kurve. Die *langweilige* (Progression stockt) endet bei 78–85 kg Arbeitsgewicht — immer noch +55 % auf
 heute. Realistisch für Jahr 1: **80–90 kg × 6–8**.
 
-## 4. Der Plan, den Nova vorschlagen darf (3×/Woche, Ganzkörper)
+## 4. Der Plan, den Nova vorschlagen darf (3×/Woche, SEIN Split)
 
-Seine vier Maschinen + zwei Ergänzungen, 3 Sätze je Übung, 6–10 Wdh.:
+**Korrigiert am 26.12.:** die erste Fassung schlug einen Ganzkörper-Tag vor. Er trainiert aber **Push / Pull /
+Legs** (`Sport › split`) im **Cleverfit Schlachthausgasse**. Der Plan folgt dem, was er wirklich macht:
 
-1. **Brustpresse** (Chest Press) — Hauptübung, zuerst
-2. **Schulterpresse**
-3. **Kabelturm** (Latzug oder Rudern, je nach Aufbau)
-4. **Reverse Fly**
-5. **Beinpresse oder Kniebeuge** — Beine fehlen sonst komplett; bei 63 kg machen sie einen großen Teil der
-   Zunahme und der Optik
-6. **Trizeps/Bizeps** am Kabelturm als Superset
+1. **Push** — Brustpresse (Hauptübung, zuerst), Schulterpresse, Reverse Fly, Trizeps am Kabelturm
+2. **Pull** — Latzug (oder assistierte Klimmzüge, 21 kg Unterstützung), High Pull / Low Pull, Hammer Curl
+3. **Legs** — Standing Leg Curl, Beinstrecker, Beinpresse
 
-**Progression = double progression:** schafft er bei allen 3 Sätzen die obere Wiederholungsgrenze (10), geht
-**+2,5 kg** drauf und er fängt wieder bei 6–7 an. Von 3×9 @ 50 kg ist der nächste Schritt **52,5 kg × 7–8 × 3**.
+3 Sätze je Übung, 6–10 Wdh. Pausen: 2–3 Min bei Brust-/Schulterpresse, 60–90 s bei Trizeps und Reverse Fly.
 
-**Ernährung:** bei 63 kg keine Diät — **+250 bis +400 kcal** über Bedarf (grob 2.600–2.900 kcal), **Protein
-100–125 g/Tag** (1,6–2 g/kg), Ziel **+0,25–0,4 kg/Woche** auf der Waage.
+**⚠ Beinpresse nur mit Vorsicht.** Zwei Fakten in `Gesundheit` sind ein Warnsignal: `brustdruck_beimpresse`
+(**gepinnt** — „Druck in der Brust beim Anspannen bei Beinpresse — Warnsignal, nicht ignorieren; bei Wiederkehr
+abklären lassen") und `schwindel_beinpresse` (Schwindel, Einheit abgebrochen, Gewicht unklar 90 oder 100). Sein
+eigener Grundsatz ist `trainingsansatz = bricht Übungen ab, wenn sie nicht mehr gesund wirken`. Also: keine
+Beinpresse-Progression anschieben, ohne den Satz daneben zu sagen — der Trainingstab druckt ihn mit dem Plan.
+
+**Progression = double progression:** schafft er bei allen 3 Sätzen 9–10 Wdh, geht **+2,5 kg** drauf und er
+fängt wieder bei 7–8 an. Von 3×9 @ 50 kg ist der nächste Schritt **52,5 kg × 7–8 × 3**.
+
+**Ernährung (Bulk bestätigt):** bei 63 kg keine Diät — **+250 bis +400 kcal** über Bedarf (grob 2.600–2.900 kcal),
+**Protein 100–125 g/Tag** (1,6–2 g/kg), Ziel **+0,25–0,4 kg/Woche** auf der Waage, Endziel **67–69 kg**.
 
 ## 5. Wie das in Nova getrackt werden soll
 
@@ -100,22 +110,28 @@ Seine vier Maschinen + zwei Ergänzungen, 3 Sätze je Übung, 6–10 Wdh.:
 - Keine Muskelmasse in kg aus einem Foto ableiten — die Zahl aus Abschnitt 2 ist eine **Trainingszeit-Übersetzung
   aus einem KI-Render**, keine Körperanalyse, und sie muss so gekennzeichnet werden, wenn er danach fragt.
 
-## 7. Offene Punkte
+## 7. Offene Punkte — alle vier am 26.12. beantwortet
 
-- **Größe** fehlt — ohne sie bleibt die kcal-Schätzung eine Spanne.
-- Ist „50 kg" der **ganze Stack** oder pro Seite? Bei pro Seite reden wir über ~1,6× Körpergewicht und eine andere
-  Trainingserfahrung.
-- Studio-Setup der Maschinen (welcher Kabelturm, welche Beinmaschine vorhanden) — für den Plan in Abschnitt 4.
-- Ob er die Bulk-Phase wirklich will (67–69 kg) oder erst leaner werden möchte; die Projektion in Abschnitt 3 gilt
-  nur mit Kalorienüberschuss.
+Er, wörtlich: *„nova soll mich einfach fragen wenn das unklar ist"* — dann gefragt, dann beantwortet:
 
-**Wer das fragt (seit 2026-12-26):** er, wörtlich: *„nova soll mich einfach fragen wenn das unklar ist"*. Also liegt
-zu diesen vier Punkten ein **offener Loop** in `open_loops` (Subject `Training`, Thread „Offene Fragen zum
-Trainingsplan …", `state='waiting'`, `waiting_on='you'`) — Nova sieht ihn in ihrem Kontext und stellt **eine**
-Frage, wenn das Gespräch auf Training kommt, nicht einen Fragenkatalog. Der Code fragt nichts: der Trainingstab
-rechnet mit Annahmen und der Doc sagt, welche (Abschnitt 1: „Maschine ≠ Langhantel, manche Stacks zeigen pro
-Seite"). Sobald er antwortet: Antwort in diesen Abschnitt, in `memory_facts` (Topic `Sport`) und — wo eine Zahl
-dazugehört, z. B. Körpergröße — in `training_log` bzw. den Plan.
+| Frage | Seine Antwort | Wo es jetzt steht |
+|---|---|---|
+| Größe? | **179 cm** | stand schon als `Gesundheit › größe`; kcal-Schätzung bleibt trotzdem eine Spanne (Alter fehlt) |
+| 50 kg ganzer Stack oder pro Seite? | **„ganzer stack"** | `Sport › brustpresse_stack` — die e1RM 64–65 kg gilt für die Maschine als Ganzes, nicht 1:1 mit Bankdrücken vergleichbar |
+| Welche Geräte? | **Cleverfit Schlachthausgasse**, „da steht eine Menge"; Kabelturm („so ein Zug der auf den Trizeps geht"), Standing Leg Curl, **auch Beinpresse** | `Sport › studio`; Katalog in `src/lib/training.ts` (11 Geräte) |
+| Bulk echt? | **„ja schon"** | `Sport › muskelaufbau_ziel` (67–69 kg) + Abschnitt 3 gilt |
+
+Der Loop, der gefragt hat (`open_loops`, Subject `Training`, `state='done'`), ist geschlossen.
+
+**Was noch offen bleibt:** sein **Alter** (ohne sie bleibt die kcal-Zahl eine Spanne von ~200 kcal) — und die
+Beinpresse-Frage aus Abschnitt 4 (Warnsignal) ist keine Wissenslücke, sondern eine offene **Abklärung beim Arzt**.
+
+**Und was beim Nachsehen auffiel (26.12.), das im Chat nie gesagt wurde:** sein Sport-Topic weiß längst mehr als
+dieser Doc — `split = Push/Pull/Legs`, `cable_tower_triceps_pull 3×10 @ 15 kg`, `hammer_curl` („nächstes Mal
+6 kg"), `leg_extension 3×12 @ 12,5 kg (29.11.)`, `high_pull 3×8 @ 15 kg`, `klimmzuege … 21 kg Unterstützung",
+`pausenregel`, `progression = nach 8–10 sauberen Wdh 2,5 kg drauf`, `gym_zeit = abends`,
+`legpress_level_tracking = Level immer mit tracken` (Level höher = leichter). Wer den Plan ändert, liest zuerst
+diesen Block — nicht nur diese Datei.
 
 ## 8. Der Trainingstab (2026-12-26 gebaut)
 
@@ -141,3 +157,9 @@ dieselbe Einheit).
 
 **Zwei Regeln, die beim Rechnen dazukamen:** unter 5 kg geht der Vorschlag in 1-kg-Schritten (eine 4-kg-Hantel
 springt nicht auf 6,5), und das Zielgewicht rastet auf ein 1,25-kg-Raster (8,75 + 2,5 = 11,25, nicht 11,3).
+
+**Migration 0068 (26.12.):** der Ledger spricht jetzt dieselbe Sprache wie das Gedächtnis — `triceps` wurde zu
+`cable_tower_triceps_pull`, `curls` zu `hammer_curl` (Zwillings-Keys, genau der Fehler aus §5), und die
+Beinstrecke vom 29.11. (3×12 @ 12,5 kg, stand nur in `Sport › leg_extension`) ist in der Kurve. Der **Plan im Tab
+ist sein Push/Pull/Legs-Split** statt des Ganzkörper-Vorschlags, und `PLAN_SAFETY` druckt die Beinpresse-Warnung
+mit — ein Plan, der seinem eigenen Log widerspricht, wird ignoriert.
