@@ -130,16 +130,20 @@ export function TrainingPanel() {
     void load();
   }, [load]);
 
-  // The form starts where the last session ended — nobody wants to type "50" three times.
+  // The form starts where the last session ended — nobody wants to type "50" three times. The two halves keep
+  // their OWN number: a machine prefills from its own last set, a weigh-in from the last reading on the scale.
+  // (Before this guard, switching the form to "Gewicht" prefilled 50 kg — the chest press — instead of 63.)
   useEffect(() => {
     if (!data) return;
+    if (kind === "weight") {
+      if (data.latestWeight) setWeight(String(data.latestWeight));
+      return;
+    }
     const last = data.exercises.find((e) => e.key === exercise)?.last ?? null;
     if (last) {
       setWeight(String(last.weightKg));
       setReps(last.reps ? String(last.reps) : "");
       setSets(last.sets ? String(last.sets) : "3");
-    } else if (data.latestWeight && kind === "weight") {
-      setWeight(String(data.latestWeight));
     }
   }, [data, exercise, kind]);
 
