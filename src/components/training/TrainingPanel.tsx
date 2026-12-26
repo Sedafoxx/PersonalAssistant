@@ -76,6 +76,8 @@ interface Overview {
   weekAvgWeight: WeekWeight | null;
   projection: ProjectionRow[];
   plan: string[];
+  planSafety: string;
+  planEating: string;
   motivationNote: string;
 }
 
@@ -568,18 +570,17 @@ export function TrainingPanel() {
       {/* ── the plan ─────────────────────────────────────────────────────── */}
       <section className="dg-panel p-3 space-y-1.5">
         <h3 className="text-[11px] uppercase tracking-wide text-dg-bevel">Plan</h3>
-        <ol className="text-xs text-dg-muted list-decimal list-inside space-y-0.5">
+        <ul className="text-xs text-dg-muted space-y-0.5">
           {data.plan.map((line) => (
             <li key={line}>{line}</li>
           ))}
-        </ol>
+        </ul>
         <p className="text-[11px] text-dg-bevel">
-          3 Sätze je Übung, 6–10 Wdh. Double progression: schaffst du bei allen 3 Sätzen 9–10 Wdh, geht
-          +2,5 kg drauf und du fängst wieder bei 7–8 an.
+          Double progression: schaffst du bei allen 3 Sätzen 9–10 Wdh, geht +2,5 kg drauf und du fängst
+          wieder bei 7–8 an.
         </p>
-        <p className="text-[11px] text-dg-bevel">
-          Essen: +250–400 kcal über Bedarf, 100–125 g Protein am Tag, +0,25–0,4 kg pro Woche auf der Waage.
-        </p>
+        <p className="text-[11px] text-dg-bevel">{data.planSafety}</p>
+        <p className="text-[11px] text-dg-bevel">{data.planEating}</p>
       </section>
     </div>
   );

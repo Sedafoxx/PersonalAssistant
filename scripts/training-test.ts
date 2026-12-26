@@ -178,6 +178,19 @@ async function main(): Promise<void> {
     /keine Messung/.test(ov.motivationNote),
     ov.motivationNote.slice(0, 48)
   );
+  check(
+    "5f. the plan is HIS split (Push/Pull/Legs), not the textbook full-body day",
+    ov.plan.length === 3 &&
+      /^Push/.test(ov.plan[0]) &&
+      /^Pull/.test(ov.plan[1]) &&
+      /^Legs/.test(ov.plan[2]),
+    ov.plan.join(" | ").slice(0, 80)
+  );
+  check(
+    "5g. the leg-press warning travels WITH the plan (his pinned chest-pressure sign)",
+    /Beinpresse/.test(ov.planSafety) && /abklären/.test(ov.planSafety),
+    ov.planSafety.slice(0, 64)
+  );
 
   // --- 6. delete ------------------------------------------------------------
   const removed = await deleteTrainingRow(lift.id);
