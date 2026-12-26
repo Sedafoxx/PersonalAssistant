@@ -168,3 +168,42 @@ springt nicht auf 6,5), und das Zielgewicht rastet auf ein 1,25-kg-Raster (8,75 
 Beinstrecke vom 29.11. (3×12 @ 12,5 kg, stand nur in `Sport › leg_extension`) ist in der Kurve. Der **Plan im Tab
 ist sein Push/Pull/Legs-Split** statt des Ganzkörper-Vorschlags, und `PLAN_SAFETY` druckt die Beinpresse-Warnung
 mit — ein Plan, der seinem eigenen Log widerspricht, wird ignoriert.
+
+## 9. Machen die Geräte und die Übungen Sinn? (seine Frage, 26.12.)
+
+**Kurz: ja, die Geräte sind für Muskelaufbau nicht schlechter als freie Gewichte.** Maschinen geben denselben
+Reiz, lassen sich sicher näher an die Grenze fahren und sind bei 63 kg sogar das bessere Werkzeug — seine
+Hammer-Curl-Hantel wiegt 4 kg, da ist der Sprung auf 6 kg ein halber Trainingsfortschritt, während ein Kabelturm
+1,25-kg-Schritte kann. Der Hebel liegt **nicht** in der Geräteauswahl, sondern in **Sätzen pro Muskel und Woche**
+und in den **Kalorien** (§4).
+
+**Was er pro Woche wirklich macht** (aus `training_log`, je 3 Sätze):
+
+| Tag | Übungen | Sätze |
+|---|---|---|
+| Push | Brustpresse, Schulterpresse, Reverse Fly, Trizeps | 12 |
+| Pull | Latzug, High Pull, Low Pull, Hammer Curl | ~12 |
+| Legs | Beinbeuger, Beinstrecker, Beinpresse | 9 |
+
+~33 Sätze/Woche — als Ganzes in Ordnung, **pro Muskel aber ungleich**:
+
+- **Brust: 3 Sätze** (nur die Presse). Genau das, was er am Bild will („vollere Brust"), bekommt am wenigsten
+  Reiz. Standard für Wachstum sind 10–20 harte Sätze pro Muskel und Woche (Anfänger eher 8–10) → **Presse auf
+  4–5 Sätze**, und wenn im Cleverfit vorhanden 2–3 Sätze **Butterfly / Pec Deck** dazu.
+- **Bizeps: 3** (Hammer Curl) → 4–5, gern am Kabelturm statt mit der 4-kg-Hantel.
+- **Beinbeuger: 3 → 4–5**, Beinstrecker 3–4. (Sitzender Beinbeuger ist für Hamstrings etwas besser als der
+  stehende, weil die Hüfte gebeugt ist — falls vorhanden.)
+- **Reverse Fly @ 10 kg × 3 Wdh:** zu schwer für einen kleinen Muskel. 12–15 Wdh mit weniger Gewicht bringen mehr;
+  drei Wiederholungen sind ein Test, kein Reiz.
+- **Schulterpresse 3, Latzug/High/Low Pull ~9, Trizeps 3** — passt, so lassen.
+
+**Frequenz:** Push/Pull/Legs 3×/Woche heißt 1× pro Muskel und Woche. Bei diesen Volumina geht das in Ordnung,
+2× pro Woche wäre leicht besser. Der Umbau lohnt **erst**, wenn die Sätze oben stehen — dann entweder
+Ober/Unter im Wechsel (U-B-U / B-U-B) oder ein vierter Tag. **Erst Menge, dann Split.** Sein eigener Vorsatz
+dazu steht schon im System: `Ziele › fitness_reassessment` = nach 3 Monaten per Foto/Maßband neu bewerten.
+
+**Beinpresse bleibt die Ausnahme** (§4): kein Progressionsdruck, solange der Druck in der Brust nicht abgeklärt
+ist. Beine wachsen trotzdem — Beinbeuger, Beinstrecker, langsames Tempo statt Last.
+
+**Was NICHT das Problem ist:** fehlende freie Gewichte, zu wenig Übungsauswahl, „Maschine ist schlechter".
+Die Hauptbremse ist das Essen: ohne +250–400 kcal und 100–125 g Protein passiert mit den Sätzen nichts (§4).
