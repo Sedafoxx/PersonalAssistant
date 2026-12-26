@@ -58,6 +58,7 @@
     "week:todos:test": "node --env-file=.env.local --import tsx scripts/week-todos-test.ts",
     "media:test": "node --env-file=.env.local --import tsx scripts/media-test.ts",
     "training:test": "node --env-file=.env.local --import tsx scripts/training-test.ts",
+    "qr:test": "node --env-file=.env.local --import tsx scripts/qr-test.ts",
     "training:image": "node --env-file=.env.local --import tsx scripts/training-image.ts",
     "routine:test": "node --env-file=.env.local --import tsx scripts/routine-test.ts",
     "claims:test": "node --env-file=.env.local --import tsx scripts/claim-check-test.ts",
@@ -165,6 +166,7 @@
     "ask-sdk-core": "^2.14.0",
     "ask-sdk-model": "^1.86.0",
     "googleapis": "^173.0.0",
+    "jsqr": "^1.4.0",
     "mammoth": "^1.9.0",
     "next": "^15.3.3",
     "next-auth": "^4.24.14",
@@ -173,11 +175,13 @@
     "pg": "^8.22.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sharp": "^0.35.6",
     "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/node": "^20",
     "@types/pg": "^8.20.0",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
@@ -187,6 +191,7 @@
     "eslint-config-next": "^15.3.3",
     "playwright-core": "^1.64.1",
     "postcss": "^8",
+    "qrcode": "^1.5.4",
     "tailwindcss": "^3.4.1",
     "tsx": "^4.19.0",
     "typescript": "^5"

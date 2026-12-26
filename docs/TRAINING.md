@@ -219,3 +219,28 @@ Die Hauptbremse ist das Essen: ohne +250–400 kcal und 100–125 g Protein pass
 - Geprüft mit `buildAssistantContext()`: Audit-Fakt, Studio-Fakt und die Faden-Zeile sind im Kontext.
   (`formatThread` druckt Subject + Faden + next step, **nicht** das Detail — der Inhalt steht deshalb im Fakt,
   nicht nur im Faden.)
+
+## 10. Der QR-Code am Gerät (Technogym, 2026-12-26)
+
+Sein Ask: *„es gibt auch den qr code zur technogym app wo das gerät halt steht und alle möglichen metriken. kann
+man vielleicht nova auch den code einscannen lassen können? kann aber sein, dass der qr code nur auf die app
+verweist… not sure"*.
+
+**Gebaut:** [`src/lib/qr.ts`](../src/lib/qr.ts) — `decodeQrCodes()` liest einen QR mit `sharp` (EXIF-Drehung,
+drei Größenstufen 1400 → 800 → 2200 px) und `jsqr`, mit einem eigenen Invertier-Versuch (jsQRs
+`inversionAttempts` feuerte im Test **nicht**, 5/6). Der Haken hängt in `describeImage()` (also in **jedem**
+Bildweg: `/api/upload` und `/api/media`): der Vision-Text bekommt einen eigenen Block
+
+```
+[QR-Code auf dem Bild — exakt dekodiert, nicht geraten]
+```
+
+und `IMAGE_PROMPT` sagt dem Modell ausdrücklich, dass es einen QR **nicht** lesen darf (ein erfundenes Link wäre
+schlimmer als keines). `scripts/qr-test.ts` (6 Checks) pinnt: exakte Nutzlast, kleiner Code im großen Bild,
+hell-auf-dunkel, kein QR → nichts, Block nur wenn Code.
+
+**Was wir noch nicht wissen:** was der Technogym-Code wirklich enthält. Vermutung: ein Deep-Link in die
+Technogym-/MyWellness-App, oft mit einer Geräte-ID in der URL. Die Messwerte selbst (Stack-Gewicht, Sitzposition)
+wären wahrscheinlich hinter seinem Login. Deshalb ist es ein **Leser, kein Abrufer**: `decodeQrCodes` folgt dem
+Link nicht, es gibt keine spekulative Anfrage aus einer Serverless-Function. Das erste echte Foto beantwortet die
+Frage in einer Sekunde — er schickt es, Nova sieht die dekodierte Nutzlast im Bildtext.
