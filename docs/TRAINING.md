@@ -207,3 +207,15 @@ ist. Beine wachsen trotzdem — Beinbeuger, Beinstrecker, langsames Tempo statt 
 
 **Was NICHT das Problem ist:** fehlende freie Gewichte, zu wenig Übungsauswahl, „Maschine ist schlechter".
 Die Hauptbremse ist das Essen: ohne +250–400 kcal und 100–125 g Protein passiert mit den Sätzen nichts (§4).
+
+**Nova weiß davon (26.12., auf seinen Wunsch „kannst du das nova irgendwie sagen"):**
+- `Sport › plan_audit` — der Audit in ihren Worten (Brust ist der Engpass, die Satz-Empfehlungen, „erst Menge,
+  dann Split", Beinpresse-Ausnahme, Essen als Hauptbremse).
+- `Sport › studio` — ergänzt um „viele Geräte dort hat er noch NICHT ausprobiert".
+- Ein offener Faden in `open_loops`: Subject `Training`, Faden „Neuer Trainingsplan beim nächsten Gym (Geräte,
+  die er noch nicht probiert hat)", `state='waiting'`, `waiting_on='you'`, next step: beim nächsten
+  Trainings-Gespräch fragen, was er am Gerät gesehen hat, und den Plan gemeinsam neu schreiben. Sein Satz dazu:
+  *„das nächste mal im gym machen wir einen neuen plan dann. es gibt viele geräte, die ich noch nicht ausprobiert hab"*.
+- Geprüft mit `buildAssistantContext()`: Audit-Fakt, Studio-Fakt und die Faden-Zeile sind im Kontext.
+  (`formatThread` druckt Subject + Faden + next step, **nicht** das Detail — der Inhalt steht deshalb im Fakt,
+  nicht nur im Faden.)
