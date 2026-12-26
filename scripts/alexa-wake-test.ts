@@ -47,11 +47,15 @@ async function main(): Promise<void> {
     `read=${readBack ?? "null"} afterDelete=${gone ?? "null"}`
   );
 
+  // SHAPE, NOT IDENTITY (2026-12-26): the migration seeded HIS first link, then he replaced it in the Routine tab
+  // with a playlist of his own (the editorial mix is one Alexa cannot call by name). Asserting the seed's id
+  // made this test red the moment he did the very thing the feature asks for.
   const seeded = await getSetting(SETTING_KEYS.playlistUrl);
+  const named = await getSetting(SETTING_KEYS.playlistName);
   check(
-    "1b. the migration seeded the playlist link he named",
-    !!seeded && seeded.includes("37i9dQZF1EIgtVfRcpEwjp"),
-    seeded ?? "(missing)"
+    "1b. a playlist link is set (Spotify playlist URL) and it has a name for Alexa",
+    !!seeded && /^https?:\/\/(open\.)?spotify\.com\/playlist\//i.test(seeded) && !!named?.trim(),
+    `${seeded ?? "(missing)"} · name=${named ?? "(none)"}`
   );
 
   const before = await wakePlaylist();
