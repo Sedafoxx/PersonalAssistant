@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { defaultRoutineFor } from "@/lib/routines";
 import { WakePlaylist } from "./WakePlaylist";
+import { LightControl } from "./LightControl";
 
 // THE ROUTINE TAB (2026-11-29). His ask, verbatim: "i can create a routine and i can build routine blocks. when i
 // then start the timer, the routine starts with the first routine block e.g. stretching. it is a timer going to 5
@@ -587,6 +588,7 @@ export function RoutinePanel() {
             </>
           )}
 
+          <LightControl />
           <WakePlaylist />
         </>
       )}
