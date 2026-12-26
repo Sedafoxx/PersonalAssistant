@@ -109,6 +109,14 @@ Seine vier Maschinen + zwei Ergänzungen, 3 Sätze je Übung, 6–10 Wdh.:
 - Ob er die Bulk-Phase wirklich will (67–69 kg) oder erst leaner werden möchte; die Projektion in Abschnitt 3 gilt
   nur mit Kalorienüberschuss.
 
+**Wer das fragt (seit 2026-12-26):** er, wörtlich: *„nova soll mich einfach fragen wenn das unklar ist"*. Also liegt
+zu diesen vier Punkten ein **offener Loop** in `open_loops` (Subject `Training`, Thread „Offene Fragen zum
+Trainingsplan …", `state='waiting'`, `waiting_on='you'`) — Nova sieht ihn in ihrem Kontext und stellt **eine**
+Frage, wenn das Gespräch auf Training kommt, nicht einen Fragenkatalog. Der Code fragt nichts: der Trainingstab
+rechnet mit Annahmen und der Doc sagt, welche (Abschnitt 1: „Maschine ≠ Langhantel, manche Stacks zeigen pro
+Seite"). Sobald er antwortet: Antwort in diesen Abschnitt, in `memory_facts` (Topic `Sport`) und — wo eine Zahl
+dazugehört, z. B. Körpergröße — in `training_log` bzw. den Plan.
+
 ## 8. Der Trainingstab (2026-12-26 gebaut)
 
 Sein Ask: *„ich will einen trainingstab mit zielen usw und tracking und auch diesem bild zur motivation"*. Der Tab
